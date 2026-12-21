@@ -1,0 +1,163 @@
+// End-to-end test of the Playground in headless Chrome over the DevTools protocol.
+//   node site/playground/tests/e2e.mjs <chrome> <base-url> <cli-binary> [screenshot-dir]
+// Checks: load, example switch, mode switch, rejection highlight, zip download
+// (unpacked and compared with the CLI), share link restore, language switch,
+// and that no request leaves the page's origin.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const [chrome, base, cli, shots] = process.argv.slice(2);
+const url = new URL('playground/', base).href;
+const origin = new URL(base).origin;
+const download = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-e2e-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-e2e-profile-'));
+const port = 9400 + Math.floor(Math.random() * 400);
+const proc = spawn(chrome, ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--lang=en-US', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let target;
+for (let i = 0; i < 80 && !target; i++) { await sleep(150); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch {} }
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let id = 0; const pending = new Map(); const requests = []; const errors = [];
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+  if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+});
+const send = (method, params = {}) => new Promise((r) => { pending.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+async function js(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.result.exceptionDetails) throw new Error(`${expression}: ${r.result.exceptionDetails.exception?.description}`);
+  return r.result.result.value;
+}
+async function until(expression, what, ms = 8000) {
+  for (let t = 0; t < ms; t += 100) { if (await js(expression)) return; await sleep(100); }
+  throw new Error(`timed out waiting for ${what}`);
+}
+let passed = 0;
+function check(condition, message) { if (!condition) throw new Error(`FAIL: ${message}`); passed++; console.log(`ok - ${message}`); }
+async function shot(name, scheme, width) {
+  if (!shots) return;
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 500 });
+  await sleep(400);
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(shots, { recursive: true });
+  fs.writeFileSync(path.join(shots, name), Buffer.from(r.result.data, 'base64'));
+}
+
+try {
+  await send('Network.enable'); await send('Runtime.enable'); await send('Page.enable');
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: download, eventsEnabled: true });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+  // Browser language detection: zh-CN first, then en-US for the rest of the run.
+  await send('Emulation.setLocaleOverride', { locale: 'zh-CN' });
+  await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 UnRattle-e2e', acceptLanguage: 'zh-CN' });
+  await send('Page.navigate', { url });
+  await until(`document.getElementById('status').classList.contains('ok')`, 'zh conversion');
+  check(await js(`navigator.language`) === 'zh-CN' && await js(`document.documentElement.lang`) === 'zh-CN', 'Chinese UI for a zh-CN browser');
+  check(await js(`document.querySelector('[data-i18n=share]').textContent`) === '分享链接', 'Chinese labels');
+  await shot('playground-1280-light-zh.png', 'light', 1280);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setLocaleOverride', { locale: 'en-US' });
+  await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 UnRattle-e2e', acceptLanguage: 'en-US' });
+  await send('Page.navigate', { url });
+  await until(`document.getElementById('status').classList.contains('ok')`, 'initial conversion');
+
+  // 1. Load: default sample converts and shows Rust.
+  check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
+  check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: Rust dialect (edition 2024)'), 'shows generated Rust');
+  check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
+  check(await js(`document.querySelector('[data-i18n=download]').textContent`) === 'Download .zip', 'English labels');
+
+  // 2. Example switch, including a multi-file crate.
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').textContent.includes('4 source file(s) convertible')`, 'modules example');
+  check(await js(`document.getElementById('file').options.length`) === 4, 'multi-file example lists 4 files');
+  check((await js(`document.getElementById('out').textContent`)).includes('// ===== src/geometry/mod.rs ====='), 'shows every generated file');
+
+  // 3. Mode switch: contract example is rejected in strict, still rejected in checked (non-equality), reported in audit.
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'rejected/contract'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').classList.contains('bad')`, 'contract rejection');
+  // 4. Rejection highlight with line numbers.
+  const badLines = await js(`[...document.querySelectorAll('#highlight .ln.bad')].map(e => +e.dataset.line)`);
+  check(JSON.stringify(badLines) === '[3,5]', `highlights rejected lines 3 and 5 (got ${badLines})`);
+  check(await js(`[...document.querySelectorAll('#gutter .bad')].map(e => e.textContent).join()`) === '3,5', 'gutter marks lines 3 and 5');
+  check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
+  await shot('playground-1280-light-error.png', 'light', 1280);
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=audit]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').textContent.includes('Audit')`, 'audit mode');
+  await js(`document.getElementById('tab-report').click()`);
+  check((await js(`document.getElementById('out').textContent`)).startsWith('# UnRattle migration\n\nMode: audit (strict eligibility).'), 'audit mode shows the report');
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('out').textContent.includes('Mode: checked.')`, 'checked mode');
+  check(true, 'checked mode updates the report');
+
+  // Live editing: fixing the code clears the highlight.
+  await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("hi"); }\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until(`document.getElementById('status').classList.contains('ok')`, 'edited code converts');
+  check(await js(`document.querySelectorAll('#highlight .ln.bad').length`) === 0, 'editing to valid code clears highlights');
+
+  // 5. Zip download: unpack and compare with the CLI on the same input.
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=strict]'); r.checked = true; r.dispatchEvent(new Event('change')); const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').classList.contains('ok')`, 'word_frequency');
+  await js(`document.getElementById('download').click()`);
+  const zipPath = path.join(download, 'word_frequency-rs.zip');
+  for (let t = 0; t < 50 && !fs.existsSync(zipPath); t++) await sleep(100);
+  check(fs.existsSync(zipPath), 'downloads word_frequency-rs.zip');
+  const unpacked = path.join(download, 'unzipped');
+  spawnSync('unzip', ['-q', zipPath, '-d', unpacked]);
+  const cliOut = path.join(download, 'cli');
+  const fixture = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../tests/fixtures/official/first_programs/word_frequency');
+  spawnSync(cli, ['convert', fixture, '--out', cliOut]);
+  const diff = spawnSync('diff', ['-r', path.join(unpacked, 'word_frequency-rs'), cliOut], { encoding: 'utf8' });
+  check(diff.status === 0, `zip contents equal the CLI's output directory ${diff.stdout}`);
+
+  // 6. Share link round trip in a fresh page load.
+  await js(`(() => { const a = document.getElementById('input'); a.value = a.value.replace('Words:', 'Total words:'); a.dispatchEvent(new Event('input')); })()`);
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
+  await js(`document.getElementById('share').click()`);
+  const shared = await js('location.href');
+  check(/#code=[A-Za-z0-9_-]+$/.test(shared), 'share puts the code in the URL hash');
+  await send('Page.navigate', { url: 'about:blank' });
+  await sleep(200);
+  await send('Page.navigate', { url: shared });
+  await until(`document.getElementById('status').classList.contains('ok')`, 'shared page');
+  check((await js(`document.getElementById('input').value`)).includes('Total words:'), 'shared link restores the edited code');
+  check(await js(`document.querySelector('input[name=mode]:checked').value`) === 'checked', 'shared link restores the mode');
+
+  // Language switch, persisted.
+  await js(`document.getElementById('lang').click()`);
+  check(await js(`document.querySelector('[data-i18n=download]').textContent`) === '下载 .zip', 'switches to Simplified Chinese');
+  check(await js(`document.documentElement.lang`) === 'zh-CN', 'sets lang=zh-CN');
+  await js(`document.getElementById('lang').click()`);
+
+  // Screenshots for the README and site.
+  await send('Page.navigate', { url });
+  await until(`document.getElementById('status').classList.contains('ok')`, 'reload');
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()`);
+  await sleep(200);
+  await shot('playground-1280-light.png', 'light', 1280);
+  await shot('playground-1280-dark.png', 'dark', 1280);
+  await shot('playground-360-light.png', 'light', 360);
+  await shot('playground-360-dark.png', 'dark', 360);
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'rejected/contract'; s.dispatchEvent(new Event('change')); })()`);
+  await sleep(200);
+  await shot('playground-1280-dark-error.png', 'dark', 1280);
+
+  // Privacy: nothing but this origin, and no JavaScript errors.
+  const foreign = requests.filter((r) => !r.startsWith(origin) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank');
+  check(foreign.length === 0, `no requests outside ${origin} (${foreign.join(', ')})`);
+  check(errors.length === 0, `no page errors (${errors.join('; ')})`);
+  console.log(`# ${passed} checks passed`);
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  ws.close(); proc.kill();
+  fs.rmSync(download, { recursive: true, force: true });
+}

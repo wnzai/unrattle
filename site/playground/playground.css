@@ -1,0 +1,58 @@
+:root{
+  color-scheme:light;
+  --bg:#fbf8f4;--panel:#fff;--code:#f3eee8;--line:#d6cdc2;--fg:#17191d;--mut:#4a505b;
+  --acc:#b4470f;--acc-ink:#fff;--bad:#b3141b;--bad-bg:#fde2e0;--ok:#11663a;--kw:#9a3a0a;--st:#11663a;--cm:#5c6370;--at:#2f55c4;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{color-scheme:dark;--bg:#0f1115;--panel:#171a21;--code:#0b0d10;--line:#2c323d;--fg:#e8ebf1;--mut:#a9b1bf;
+    --acc:#f08a4b;--acc-ink:#101216;--bad:#ff9a9a;--bad-bg:#3a1d1f;--ok:#9be0b6;--kw:#f0a35e;--st:#9be0b6;--cm:#8f98a8;--at:#9ab6ff}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);min-height:100vh;display:flex;flex-direction:column}
+a{color:var(--acc)}
+button,select{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.3rem .65rem;cursor:pointer}
+button:hover,select:hover{border-color:var(--acc)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.bar{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;border-bottom:1px solid var(--line)}
+.brand{display:inline-flex;gap:.5rem;align-items:center;font-weight:800;font-size:1.15rem;color:var(--fg);text-decoration:none}
+.brand .un{color:var(--acc)}
+.tag{font:600 .8rem var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:5px;padding:.1rem .4rem}
+.controls{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center}
+.controls label{display:inline-flex;gap:.4rem;align-items:center}
+.modes{display:inline-flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.modes label{font:.9rem var(--mono)}
+.privacy{margin:.5rem 1.25rem 0;color:var(--mut);font-size:.88rem}
+.panes{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:.75rem 1.25rem 1rem;min-height:0}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:30rem;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.pane-head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;padding:.5rem .75rem;border-bottom:1px solid var(--line)}
+.pane-head h2{margin:0;font-size:.95rem}
+.tabs{display:flex;gap:.25rem}
+.tabs button{font:.82rem var(--mono)}
+.tabs button[aria-selected=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.actions{display:flex;gap:.35rem;flex-wrap:wrap}
+.editor{flex:1;display:flex;min-height:0;overflow:auto;background:var(--code);font:13px/20px var(--mono);tab-size:4}
+.gutter{margin:0;padding:.75rem .5rem .75rem .75rem;text-align:right;color:var(--cm);user-select:none;min-width:3.2rem;border-right:1px solid var(--line)}
+.gutter .bad{color:var(--bad);font-weight:700}
+.code{position:relative;flex:1;min-width:max-content}
+.highlight,#input{margin:0;padding:.75rem;font:inherit;white-space:pre;tab-size:inherit;border:0;min-height:100%}
+.highlight{pointer-events:none;color:var(--fg)}
+#input{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--fg);outline:none}
+#input::selection{background:color-mix(in srgb,var(--acc) 30%,transparent);color:transparent}
+.highlight .ln{display:block}
+.highlight .ln.bad{background:var(--bad-bg);box-shadow:inset 3px 0 var(--bad)}
+.kw{color:var(--kw)}.st{color:var(--st)}.cm{color:var(--cm)}.at{color:var(--at)}
+.status{margin:0;padding:.5rem .75rem;font-size:.9rem;border-bottom:1px solid var(--line)}
+.status.bad{color:var(--bad)}.status.ok{color:var(--ok)}
+.problems{list-style:none;margin:0;padding:0;max-height:11rem;overflow:auto}
+.problems li{padding:.35rem .75rem;border-bottom:1px solid var(--line);font:.82rem/1.4 var(--mono);cursor:pointer}
+.problems li:hover{background:var(--bad-bg)}
+.problems b{color:var(--bad)}
+.out{flex:1;margin:0;padding:.75rem;overflow:auto;background:var(--code);font:13px/20px var(--mono);white-space:pre;tab-size:4}
+.foot{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;padding:.6rem 1.25rem 1rem;color:var(--mut);font-size:.85rem}
+@media (max-width:860px){
+  .panes{grid-template-columns:minmax(0,1fr)}
+  .pane{min-height:22rem}
+}

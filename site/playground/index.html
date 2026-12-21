@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Try UnRattle in your browser. The converter runs locally as WebAssembly; your code is never uploaded.">
+<!-- Same-origin only: no CDNs, no analytics, no network calls except loading this page's own files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>UnRattle Playground</title>
+<link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="logo-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="playground.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../"><img src="logo-mark.svg" width="28" height="28" alt=""><span><span class="un">Un</span>Rattle</span> <span class="tag" data-i18n="title">Playground</span></a>
+  <div class="controls">
+    <label><span data-i18n="example">Example</span>
+      <select id="example"></select></label>
+    <div class="modes" role="radiogroup" aria-labelledby="mode-label">
+      <span id="mode-label" data-i18n="mode">Mode</span>
+      <label><input type="radio" name="mode" value="strict" checked> strict</label>
+      <label><input type="radio" name="mode" value="checked"> checked</label>
+      <label><input type="radio" name="mode" value="audit"> audit</label>
+    </div>
+    <button id="lang" type="button" aria-label="Language">中文</button>
+  </div>
+</header>
+
+<p class="privacy" data-i18n="privacy">Runs entirely in your browser as WebAssembly. Your code never leaves this page.</p>
+
+<main class="panes">
+  <section class="pane source" aria-labelledby="source-title">
+    <div class="pane-head">
+      <h2 id="source-title" data-i18n="source">Rattle source</h2>
+      <select id="file" aria-label="File"></select>
+    </div>
+    <div class="editor">
+      <pre class="gutter" id="gutter" aria-hidden="true"></pre>
+      <div class="code">
+        <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+        <textarea id="input" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Rattle source"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane output" aria-labelledby="output-title">
+    <div class="pane-head">
+      <h2 id="output-title" class="sr-only" data-i18n="output">Output</h2>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-rust" aria-selected="true" data-tab="rust">Rust</button>
+        <button role="tab" id="tab-report" aria-selected="false" data-tab="report">MIGRATION.md</button>
+        <button role="tab" id="tab-manifest" aria-selected="false" data-tab="manifest">Cargo.toml</button>
+      </div>
+      <div class="actions">
+        <button id="copy" type="button" data-i18n="copy">Copy</button>
+        <button id="download" type="button" data-i18n="download">Download .zip</button>
+        <button id="share" type="button" data-i18n="share">Share link</button>
+      </div>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <ul id="problems" class="problems"></ul>
+    <pre id="out" class="out" tabindex="0"></pre>
+  </section>
+</main>
+
+<footer class="foot">
+  <span data-i18n="foot">Generated Rust carries none of Rattle's proofs. Review MIGRATION.md before use.</span>
+  <a href="https://github.com/wunianze666-netizen/unrattle">GitHub</a>
+  <span id="version"></span>
+</footer>
+<script type="module" src="playground.js"></script>
+</body>
+</html>

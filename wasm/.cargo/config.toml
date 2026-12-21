@@ -1,0 +1,7 @@
+# Offline build from the repository's shared vendor/ directory.
+# Run cargo from wasm/ so this file applies.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "../vendor"
