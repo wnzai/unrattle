@@ -1,0 +1,6 @@
+#![dialect(Rust)]
+
+fn main() -> u8 {
+    println!("failing on purpose");
+    3
+}

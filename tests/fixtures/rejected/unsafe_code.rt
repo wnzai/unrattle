@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+
+fn main() {
+    let values = [1, 2, 3];
+    let first = unsafe { *values.as_ptr() };
+    println!("{first}");
+}

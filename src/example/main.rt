@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+
+// An example Rattle crate in the Rust dialect, written by `unrattle new`.
+// Convert it with: unrattle convert <this dir> --out <new dir>
+
+mod shapes;
+
+use shapes::Shape;
+
+fn main() {
+    let shapes = [Shape::Square(3), Shape::Rectangle(2, 5)];
+    let total: u32 = shapes.iter().map(Shape::area).sum();
+    for shape in &shapes {
+        println!("{shape:?} has area {}", shape.area());
+    }
+    println!("total area {total}");
+}

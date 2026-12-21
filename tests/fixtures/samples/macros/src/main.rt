@@ -1,0 +1,35 @@
+#![dialect(Rust)]
+
+macro_rules! square {
+    ($x:expr) => {
+        $x * $x
+    };
+}
+
+macro_rules! max_of {
+    ($x:expr) => { $x };
+    ($x:expr, $($rest:expr),+) => {{
+        let rest = max_of!($($rest),+);
+        if $x > rest { $x } else { rest }
+    }};
+}
+
+macro_rules! make_getters {
+    ($name:ident { $($field:ident: $ty:ty),* }) => {
+        struct $name { $($field: $ty),* }
+        impl $name {
+            $(fn $field(&self) -> &$ty { &self.$field })*
+        }
+    };
+}
+
+make_getters!(Book { title: String, pages: u32 });
+
+fn main() {
+    println!("{}", square!(3 + 1));
+    println!("{}", max_of!(4, 17, 9, 2));
+    let book = Book { title: String::from("Dune"), pages: 412 };
+    println!("{} has {} pages", book.title(), book.pages());
+    println!("{}", stringify!(a + b));
+    assert_eq!(vec![1, 2], [1, 2]);
+}

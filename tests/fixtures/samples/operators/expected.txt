@@ -1,0 +1,4 @@
+Money { cents: 1125 } Money { cents: -425 }
+true
+-1073741824
+None 255

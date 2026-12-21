@@ -1,0 +1,47 @@
+#![dialect(Rust)]
+
+struct Parser<'a> {
+    input: &'a str,
+    position: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(input: &'a str) -> Self {
+        Parser { input, position: 0 }
+    }
+
+    fn next_word(&mut self) -> Option<&'a str> {
+        let rest = self.input[self.position..].trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+        let start = self.input.len() - rest.len();
+        let end = rest.find(' ').map_or(self.input.len(), |offset| start + offset);
+        self.position = end;
+        Some(&self.input[start..end])
+    }
+}
+
+fn longer<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.len() >= b.len() { a } else { b }
+}
+
+fn bump_all(values: &mut [u32]) {
+    for value in values.iter_mut() {
+        *value += 1;
+    }
+}
+
+fn main() {
+    let text = String::from("  borrow   check  me ");
+    let mut parser = Parser::new(&text);
+    let mut words = Vec::new();
+    while let Some(word) = parser.next_word() {
+        words.push(word);
+    }
+    println!("{words:?}");
+    println!("{}", longer(words[0], words[1]));
+    let mut values = [1, 2, 3];
+    bump_all(&mut values);
+    println!("{values:?}");
+}

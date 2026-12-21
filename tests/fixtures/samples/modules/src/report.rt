@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+
+use crate::geometry::Area;
+
+pub fn print(shapes: &[Box<dyn Area>]) {
+    let mut total = 0.0;
+    for shape in shapes {
+        println!("{:>6}: {:.2}", shape.name(), shape.area());
+        total += shape.area();
+    }
+    println!(" total: {total:.2}");
+}

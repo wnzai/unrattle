@@ -1,0 +1,44 @@
+#![dialect(Rust)]
+
+use std::cmp::Ordering;
+use std::fmt::Debug;
+
+fn largest<T: PartialOrd + Copy>(items: &[T]) -> Option<T> {
+    let mut best = *items.first()?;
+    for &item in items {
+        if item > best {
+            best = item;
+        }
+    }
+    Some(best)
+}
+
+#[derive(Debug)]
+struct Pair<T> {
+    left: T,
+    right: T,
+}
+
+impl<T: Ord + Debug> Pair<T> {
+    fn ordered(self) -> Pair<T> {
+        match self.left.cmp(&self.right) {
+            Ordering::Greater => Pair { left: self.right, right: self.left },
+            _ => self,
+        }
+    }
+}
+
+fn show_all<I>(items: I) -> String
+where
+    I: IntoIterator,
+    I::Item: Debug,
+{
+    items.into_iter().map(|item| format!("{item:?}")).collect::<Vec<_>>().join(", ")
+}
+
+fn main() {
+    println!("{:?} {:?}", largest(&[3, 9, 2]), largest::<f64>(&[]));
+    println!("{:?}", largest(&['q', 'z', 'a']));
+    println!("{:?}", Pair { left: "pear", right: "apple" }.ordered());
+    println!("{}", show_all(vec![Some(1), None]));
+}

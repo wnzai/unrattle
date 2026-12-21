@@ -1,0 +1,45 @@
+#![dialect(Rust)]
+
+#[derive(Debug)]
+enum Command {
+    Push(i64),
+    Pop,
+    Add,
+    Mul,
+    Print,
+}
+
+fn parse(token: &str) -> Option<Command> {
+    match token {
+        "pop" => Some(Command::Pop),
+        "+" => Some(Command::Add),
+        "*" => Some(Command::Mul),
+        "." => Some(Command::Print),
+        number => number.parse().ok().map(Command::Push),
+    }
+}
+
+fn main() {
+    let mut stack: Vec<i64> = Vec::new();
+    for token in "3 4 + 5 * . 2 pop . x".split_whitespace() {
+        match parse(token) {
+            Some(Command::Push(n)) => stack.push(n),
+            Some(Command::Pop) => {
+                stack.pop();
+            }
+            Some(Command::Add) | Some(Command::Mul) => {
+                let (Some(b), Some(a)) = (stack.pop(), stack.pop()) else {
+                    println!("stack underflow");
+                    continue;
+                };
+                let op = parse(token).unwrap();
+                stack.push(if matches!(op, Command::Add) { a + b } else { a * b });
+            }
+            Some(Command::Print) => println!("top {:?}", stack.last()),
+            None => println!("unknown token {token:?}"),
+        }
+    }
+    if let [only] = stack.as_slice() {
+        println!("one value left: {only}");
+    }
+}

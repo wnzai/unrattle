@@ -1,0 +1,4 @@
+{"brown": 1, "dog": 1, "end": 1, "fox": 1, "jumps": 1, "lazy": 1, "over": 1, "quick": 1, "the": 3}
+pangram true
+0 1 2 3 4 5 6 
+[[0, 0, 0], [0, 0, 9]]

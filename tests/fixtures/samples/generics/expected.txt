@@ -1,0 +1,4 @@
+Some(9) None
+Some('z')
+Pair { left: "apple", right: "pear" }
+Some(1), None

@@ -39,6 +39,8 @@ pub struct Conversion {
     pub rust: String,
     pub main: bool,
     pub findings: Vec<Finding>,
+    /// Out-of-line `mod name;` declarations: line and module path below this file.
+    pub modules: Vec<(usize, Vec<String>)>,
 }
 
 struct Token<'a> {
@@ -135,13 +137,17 @@ fn finding(
     message: impl Into<String>,
 ) -> Finding {
     Finding {
-        line: 1 + source.as_bytes()[..offset]
-            .iter()
-            .filter(|&&b| b == b'\n')
-            .count(),
+        line: line_at(source, offset),
         disposition,
         message: message.into(),
     }
+}
+
+fn line_at(source: &str, offset: usize) -> usize {
+    1 + source.as_bytes()[..offset]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
 }
 
 fn mask(bytes: &mut [u8], range: Range<usize>) {
@@ -336,6 +342,16 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
                 Rejected,
                 "Unsupported ghost/proof-only syntax.",
             )),
+            "&" if token_at(i + 1) == Some("pin")
+                && matches!(token_at(i + 2), Some("mut" | "const")) =>
+            {
+                findings.push(finding(
+                    source,
+                    token.range.start,
+                    Rejected,
+                    "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
+                ));
+            }
             "unsafe" => findings.push(finding(
                 source,
                 token.range.start,
@@ -368,7 +384,9 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
     let masked = String::from_utf8(masked).expect("mask preserves UTF-8");
     let parsed = syn::parse_file(&masked);
     let mut main = false;
+    let mut modules = Vec::new();
     if let Ok(file) = &parsed {
+        out_of_line_modules(source, &file.items, &mut Vec::new(), &mut modules);
         if let Some(main_fn) = file.items.iter().find_map(|item| match item {
             syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
             _ => None,
@@ -475,6 +493,7 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
             rust: String::new(),
             main,
             findings,
+            modules,
         };
     }
     let rust = edit(source, &mut changes);
@@ -490,7 +509,50 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
         rust,
         main,
         findings,
+        modules,
     }
+}
+
+/// Records `mod name;` items that Cargo must find as files. A `cfg` gate may
+/// legitimately name a file that is absent on this target, so gated items are skipped.
+fn out_of_line_modules(
+    source: &str,
+    items: &[syn::Item],
+    inline: &mut Vec<String>,
+    modules: &mut Vec<(usize, Vec<String>)>,
+) {
+    for item in items {
+        let syn::Item::Mod(module) = item else {
+            continue;
+        };
+        if module.attrs.iter().any(|attr| attr.path().is_ident("cfg")) {
+            continue;
+        }
+        inline.push(module.ident.to_string());
+        match &module.content {
+            None => modules.push((
+                line_at(source, position(module.ident.span())),
+                inline.clone(),
+            )),
+            Some((_, items)) => out_of_line_modules(source, items, inline, modules),
+        }
+        inline.pop();
+    }
+}
+
+/// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
+pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
+    // rustc_lexer emits `::` as two `:` tokens.
+    let tokens = tokens(source);
+    let text = |i: usize| tokens.get(i).map(|token| token.text);
+    tokens.iter().enumerate().find_map(|(i, token)| {
+        let previous = i.checked_sub(1).and_then(text);
+        (token.text == name
+            && text(i + 1) == Some(":")
+            && text(i + 2) == Some(":")
+            && !matches!(previous, Some(":" | "." | "$")))
+        .then(|| line_at(source, token.range.start))
+    })
 }
 
 struct Functions<'a>(Vec<&'a syn::ItemFn>);

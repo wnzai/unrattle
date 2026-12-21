@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+
+mod helpers;
+
+fn main() {
+    helpers::run();
+}

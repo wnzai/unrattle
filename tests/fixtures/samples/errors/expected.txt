@@ -1,0 +1,4 @@
+"width=3, height=4": area 12
+"width=3": missing key height
+"width=x, height=2": bad number: invalid digit found in string
+"width=70000, height=1": bad number: number too large to fit in target type

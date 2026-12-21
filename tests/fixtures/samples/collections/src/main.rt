@@ -1,0 +1,32 @@
+#![dialect(Rust)]
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+fn main() {
+    let text = "the quick brown fox jumps over the lazy dog the end";
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+    let sorted: BTreeMap<&str, usize> = counts.into_iter().collect();
+    println!("{sorted:?}");
+
+    let letters: HashSet<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
+    println!("pangram {}", letters.len() == 26);
+
+    let mut queue: VecDeque<u32> = VecDeque::new();
+    queue.push_back(1);
+    queue.push_back(2);
+    queue.push_front(0);
+    while let Some(next) = queue.pop_front() {
+        if next < 4 {
+            queue.push_back(next + 3);
+        }
+        print!("{next} ");
+    }
+    println!();
+
+    let mut grid = vec![vec![0u8; 3]; 2];
+    grid[1][2] = 9;
+    println!("{grid:?}");
+}

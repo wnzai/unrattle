@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+
+const GREETING: &str = env!("GREETING");
+
+fn main() {
+    println!("{GREETING}");
+}

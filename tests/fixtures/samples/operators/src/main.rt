@@ -1,0 +1,49 @@
+#![dialect(Rust)]
+
+use std::ops::{Add, Mul, Neg, Index};
+
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+struct Money {
+    cents: i64,
+}
+
+impl Add for Money {
+    type Output = Money;
+    fn add(self, other: Money) -> Money {
+        Money { cents: self.cents + other.cents }
+    }
+}
+
+impl Mul<i64> for Money {
+    type Output = Money;
+    fn mul(self, times: i64) -> Money {
+        Money { cents: self.cents * times }
+    }
+}
+
+impl Neg for Money {
+    type Output = Money;
+    fn neg(self) -> Money {
+        Money { cents: -self.cents }
+    }
+}
+
+struct Ledger(Vec<Money>);
+
+impl Index<usize> for Ledger {
+    type Output = Money;
+    fn index(&self, index: usize) -> &Money {
+        &self.0[index]
+    }
+}
+
+fn main() {
+    let coffee = Money { cents: 350 };
+    let cake = Money { cents: 425 };
+    let bill = coffee * 2 + cake;
+    let ledger = Ledger(vec![bill, -cake]);
+    println!("{:?} {:?}", ledger[0], ledger[1]);
+    println!("{}", coffee < cake);
+    println!("{}", 7i32.wrapping_mul(1 << 30));
+    println!("{:?} {:?}", 250u8.checked_add(10), 250u8.saturating_add(10));
+}

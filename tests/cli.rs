@@ -159,7 +159,7 @@ fn migrates_directory_and_preserves_enum_struct_and_impl() {
 
     let repeated = migrate(&fixture("project"), &project, None);
     assert!(!repeated.status.success());
-    assert!(String::from_utf8_lossy(&repeated.stderr).contains("new or empty"));
+    assert!(String::from_utf8_lossy(&repeated.stderr).contains("never overwrites"));
 }
 
 #[test]
@@ -221,43 +221,45 @@ fn strict_report_lists_each_rejected_attribute_and_contract() {
 fn upstream_corpus() {
     let temp = Scratch::new();
     let upstream = fixture("official");
-    let mut passes = 0;
-    let mut failures = 0;
-    for (name, expected_error) in [
-        ("prime_explorer", None),
-        ("sequences", None),
-        ("settings_parser", None),
-        ("shape_report", None),
+    for (name, expected) in [
         (
             "early_return",
-            Some("early_return.rt:8: Rattle's numeric main exit status"),
+            "early_return.rt:8: Rattle's numeric main exit status",
         ),
         (
             "unwrapping-sure",
-            Some("unwrapping-sure.rt:6: Unsupported Rattle attribute"),
+            "unwrapping-sure.rt:6: Unsupported Rattle attribute",
         ),
     ] {
         let project = temp.0.join(name);
         let result = migrate(&upstream.join(format!("{name}.rt")), &project, None);
-        if let Some(expected) = expected_error {
-            assert!(!result.status.success(), "{name}");
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            assert!(stderr.contains(expected), "{stderr}");
-            assert!(!project.exists());
-            eprintln!("{name}: {expected}");
-            failures += 1;
-        } else {
-            success(result);
-            let run = cargo(&project, "run", &["--quiet"]);
-            let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
-            success(run);
-            let expected =
-                fs::read_to_string(upstream.join(format!("expected/{name}.txt"))).unwrap();
-            assert_eq!(stdout, expected, "{name} output differs from upstream");
-            passes += 1;
-        }
+        assert!(!result.status.success(), "{name}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!project.exists());
     }
-    eprintln!("Official corpus: {passes} migrated and ran, {failures} blocked.");
+
+    // Every upstream first program, converted as a crate directory.
+    let programs = upstream.join("first_programs");
+    let mut names: Vec<_> = fs::read_dir(&programs)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 26);
+    for name in &names {
+        let project = temp.0.join(name);
+        success(migrate(&programs.join(name), &project, None));
+        let run = cargo(&project, "run", &["--quiet"]);
+        let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+        // Six upstream programs end in a deliberate panic; only stdout is compared.
+        let expected = fs::read_to_string(programs.join(name).join("expected.txt")).unwrap();
+        assert_eq!(stdout, expected, "{name} output differs from upstream");
+    }
+    eprintln!(
+        "Official corpus: {} first programs matched upstream output, 2 single files blocked.",
+        names.len()
+    );
 }
 
 #[test]
@@ -287,4 +289,220 @@ fn unsafe_attributes_and_unsatisfiable_contracts_block_conversion() {
             "{report}"
         );
     }
+}
+
+fn unrattle(args: &[&std::ffi::OsStr], dir: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn samples_convert_build_and_match_expected_output() {
+    let temp = Scratch::new();
+    let samples = fixture("samples");
+    let mut names: Vec<_> = fs::read_dir(&samples)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert!(names.len() >= 10, "{names:?}");
+    for name in &names {
+        let project = temp.0.join(name);
+        success(migrate(&samples.join(name), &project, None));
+        let run = cargo(&project, "run", &["--quiet"]);
+        let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+        success(run);
+        let expected = fs::read_to_string(samples.join(name).join("expected.txt")).unwrap();
+        assert_eq!(stdout, expected, "{name} output differs");
+    }
+    eprintln!("Samples: {} converted, built and matched.", names.len());
+}
+
+#[test]
+fn unsupported_features_are_rejected_with_line_and_reason() {
+    let temp = Scratch::new();
+    let rejected = fixture("rejected");
+    for (input, expected) in [
+        ("build_macro.rt", "build_macro.rt:3: Build-dependent macro"),
+        ("contract.rt", "contract.rt:5: ensures requires migration"),
+        ("exit_status.rt", "exit_status.rt:3: Rattle's numeric main"),
+        ("linear_drop.rt", "linear_drop.rt:3: Rattle's Drop derive"),
+        ("no_dialect.rt", "no_dialect.rt:1: Each .rt file needs"),
+        (
+            "pinned.rt",
+            "pinned.rt:11: Rattle's built-in pinned reference `&pin`",
+        ),
+        ("unsafe_code.rt", "unsafe_code.rt:5: Unsafe Rust"),
+        (
+            "missing_module",
+            "src/main.rt:3: mod helpers; has no source file; expected helpers.rt",
+        ),
+        (
+            "nested_crate",
+            "src/main.rs:2: uses crate `below` from below/",
+        ),
+        (
+            "old_edition",
+            "BUILD.bazel:5: crate_edition selects an older edition",
+        ),
+    ] {
+        let project = temp.0.join(input);
+        let result = migrate(&rejected.join(input), &project, None);
+        assert_eq!(result.status.code(), Some(1), "{input}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains(expected) && line.ends_with("[rejected]")),
+            "{input}: {stderr}"
+        );
+        assert!(stderr.ends_with("No project written.\n"), "{stderr}");
+        assert!(!project.exists(), "{input}");
+    }
+}
+
+#[test]
+fn single_file_with_out_of_line_module_points_to_directory_conversion() {
+    let temp = Scratch::new();
+    let project = temp.0.join("project");
+    let result = migrate(
+        &fixture("rejected/missing_module/src/main.rt"),
+        &project,
+        None,
+    );
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains(
+            "main.rt:3: mod helpers; refers to another file; convert the crate directory"
+        )
+    );
+}
+
+#[test]
+fn symlinked_sources_are_followed() {
+    let temp = Scratch::new();
+    let crate_dir = temp.0.join("linked");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    let target = fixture("samples/strings/src/main.rt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, crate_dir.join("src/main.rt")).unwrap();
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&target, crate_dir.join("src/main.rt")).is_err() {
+        return; // Creating symlinks needs developer mode on Windows.
+    }
+    let project = temp.0.join("project");
+    success(migrate(&crate_dir, &project, None));
+    assert!(project.join("src/main.rs").is_file());
+}
+
+#[test]
+fn package_is_named_after_the_input_directory() {
+    let temp = Scratch::new();
+    let project = temp.0.join("project");
+    success(migrate(&fixture("samples/modules"), &project, None));
+    let manifest = fs::read_to_string(project.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("name = \"modules\""), "{manifest}");
+}
+
+#[test]
+fn cli_help_version_usage_errors_and_exit_codes() {
+    let temp = Scratch::new();
+    let arg = |text: &'static str| std::ffi::OsStr::new(text);
+    for args in [
+        vec!["--help"],
+        vec!["-h"],
+        vec!["help"],
+        vec!["convert", "--help"],
+    ] {
+        let args: Vec<_> = args.into_iter().map(arg).collect();
+        let output = unrattle(&args, &temp.0);
+        success(output.clone());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("unrattle new <dir>") && stdout.contains("Exit status:"));
+    }
+    let version = unrattle(&[arg("--version")], &temp.0);
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout),
+        format!("unrattle {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    for (args, message) in [
+        (vec![], "missing command"),
+        (vec!["frobnicate"], "unknown command \"frobnicate\""),
+        (vec!["convert", "x.rt"], "convert needs --out <dir>"),
+        (vec!["convert", "--out", "o"], "convert needs an input"),
+        (
+            vec!["convert", "x.rt", "--out", "o", "--fast"],
+            "unknown option --fast",
+        ),
+        (
+            vec!["convert", "x.rt", "--out", "o", "--checked", "--audit"],
+            "cannot be combined",
+        ),
+        (vec!["convert", "missing.rt", "--out", "o"], "missing.rt:"),
+    ] {
+        let args: Vec<_> = args.into_iter().map(arg).collect();
+        let output = unrattle(&args, &temp.0);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    // Options may come in any order, and --out=<dir> is accepted.
+    let input = fixture("plain.rt");
+    let output = unrattle(
+        &[arg("convert"), arg("--out=reordered"), input.as_os_str()],
+        &temp.0,
+    );
+    success(output);
+    assert!(temp.0.join("reordered/Cargo.toml").is_file());
+}
+
+#[test]
+fn new_writes_an_example_that_converts_and_runs_and_never_overwrites() {
+    let temp = Scratch::new();
+    let arg = std::ffi::OsStr::new;
+    let created = unrattle(&[arg("new"), arg("hello")], &temp.0);
+    success(created.clone());
+    assert!(
+        String::from_utf8_lossy(&created.stdout).contains("unrattle convert hello --out hello-rs")
+    );
+    let again = unrattle(&[arg("new"), arg("hello")], &temp.0);
+    assert_eq!(again.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&again.stderr).contains("not empty"));
+
+    let converted = unrattle(
+        &[arg("convert"), arg("hello"), arg("--out"), arg("hello-rs")],
+        &temp.0,
+    );
+    success(converted.clone());
+    assert!(String::from_utf8_lossy(&converted.stdout).contains("Next: cd hello-rs && cargo run"));
+    let run = cargo(&temp.0.join("hello-rs"), "run", &["--quiet"]);
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    success(run);
+    assert!(stdout.ends_with("total area 19\n"), "{stdout}");
+
+    let before = fs::read_to_string(temp.0.join("hello-rs/src/main.rs")).unwrap();
+    let overwrite = unrattle(
+        &[arg("convert"), arg("hello"), arg("--out"), arg("hello-rs")],
+        &temp.0,
+    );
+    assert_eq!(overwrite.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&overwrite.stderr).contains("never overwrites"));
+    assert_eq!(
+        fs::read_to_string(temp.0.join("hello-rs/src/main.rs")).unwrap(),
+        before
+    );
+
+    let inside = unrattle(
+        &[arg("convert"), arg("hello"), arg("--out"), arg("hello/out")],
+        &temp.0,
+    );
+    assert_eq!(inside.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&inside.stderr).contains("outside the input directory"));
+    assert!(!temp.0.join("hello/out").exists());
 }

@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+
+mod geometry;
+mod report;
+
+use geometry::shapes::{Circle, Square};
+use geometry::Area;
+
+fn main() {
+    let shapes: Vec<Box<dyn Area>> = vec![Box::new(Square(2.0)), Box::new(Circle(1.0))];
+    report::print(&shapes);
+}

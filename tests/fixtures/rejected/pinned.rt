@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+
+use std::future::Future;
+use std::task::{Context, Poll};
+
+struct Ready;
+
+impl Future for Ready {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+}
+
+fn main() {}

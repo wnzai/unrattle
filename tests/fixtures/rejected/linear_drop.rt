@@ -1,0 +1,11 @@
+#![dialect(Rust)]
+
+#[derive(Drop)]
+struct Pause {
+    is_over: bool,
+}
+
+fn main() {
+    let pause = Pause { is_over: false };
+    println!("{}", pause.is_over);
+}

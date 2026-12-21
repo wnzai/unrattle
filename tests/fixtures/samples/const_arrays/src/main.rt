@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+
+const SIZE: usize = 4;
+static GREETING: &str = "grid";
+
+struct Grid<const N: usize> {
+    cells: [[u8; N]; N],
+}
+
+impl<const N: usize> Grid<N> {
+    fn diagonal() -> Self {
+        let mut cells = [[0; N]; N];
+        for (i, row) in cells.iter_mut().enumerate() {
+            row[i] = 1;
+        }
+        Grid { cells }
+    }
+
+    fn trace(&self) -> u32 {
+        (0..N).map(|i| u32::from(self.cells[i][i])).sum()
+    }
+}
+
+fn main() {
+    let grid = Grid::<SIZE>::diagonal();
+    println!("{GREETING} {}x{} trace {}", SIZE, SIZE, grid.trace());
+    for row in &grid.cells {
+        let line: String = row.iter().map(|&c| if c == 1 { '#' } else { '.' }).collect();
+        println!("{line}");
+    }
+    let [first, .., last] = [10, 20, 30, 40];
+    println!("{first} {last}");
+}

@@ -1,0 +1,7 @@
+evens [2, 4, 6, 8, 10]
+sum of squares 385, product of first five 120
+ticks [3, 6, 9, 12]
+applied 17
+longest charlie, charlie at Some(2)
+chunk 0: delta+alpha
+chunk 1: charlie+bravo

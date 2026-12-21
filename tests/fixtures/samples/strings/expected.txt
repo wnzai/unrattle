@@ -1,0 +1,7 @@
+Khoor, Udwwoh! -> Hello, Rattle!
+"A man, a plan, a canal: Panama" palindrome: true
+"Rust" palindrome: false
+ada  |  92
+alan |  87
+>abc 4 Some(2)
+2

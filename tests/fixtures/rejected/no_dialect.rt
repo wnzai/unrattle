@@ -1,0 +1,5 @@
+// A .rt file without #![dialect(Rust)] is plain Rattle, which needs proofs.
+
+fn main() {
+    println!("plain Rattle");
+}

@@ -1,0 +1,61 @@
+#![dialect(Rust)]
+
+use std::fmt;
+use std::num::ParseIntError;
+use std::str::FromStr;
+
+#[derive(Debug)]
+enum ConfigError {
+    Missing(&'static str),
+    BadNumber(ParseIntError),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConfigError::Missing(key) => write!(f, "missing key {key}"),
+            ConfigError::BadNumber(error) => write!(f, "bad number: {error}"),
+        }
+    }
+}
+
+impl From<ParseIntError> for ConfigError {
+    fn from(error: ParseIntError) -> Self {
+        ConfigError::BadNumber(error)
+    }
+}
+
+#[derive(Debug)]
+struct Config {
+    width: u16,
+    height: u16,
+}
+
+impl FromStr for Config {
+    type Err = ConfigError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let value = |key: &'static str| {
+            text.split(',')
+                .find_map(|pair| pair.trim().strip_prefix(key)?.strip_prefix('='))
+                .ok_or(ConfigError::Missing(key))
+        };
+        let width = value("width")?.parse()?;
+        let height = value("height")?.parse()?;
+        Ok(Config { width, height })
+    }
+}
+
+fn area(text: &str) -> Result<u32, ConfigError> {
+    let config: Config = text.parse()?;
+    Ok(u32::from(config.width) * u32::from(config.height))
+}
+
+fn main() {
+    for input in ["width=3, height=4", "width=3", "width=x, height=2", "width=70000, height=1"] {
+        match area(input) {
+            Ok(area) => println!("{input:?}: area {area}"),
+            Err(error) => println!("{input:?}: {error}"),
+        }
+    }
+}

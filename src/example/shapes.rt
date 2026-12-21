@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+
+#[derive(Debug)]
+pub enum Shape {
+    Square(u32),
+    Rectangle(u32, u32),
+}
+
+impl Shape {
+    pub fn area(&self) -> u32 {
+        match self {
+            Shape::Square(side) => side * side,
+            Shape::Rectangle(width, height) => width * height,
+        }
+    }
+}

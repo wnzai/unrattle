@@ -1,0 +1,47 @@
+#![dialect(Rust)]
+
+use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+impl Point {
+    fn new(x: i32, y: i32) -> Self {
+        Point { x, y }
+    }
+
+    fn manhattan(&self, other: &Point) -> u32 {
+        self.x.abs_diff(other.x) + self.y.abs_diff(other.y)
+    }
+}
+
+impl fmt::Display for Point {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "({}, {})", self.x, self.y)
+    }
+}
+
+trait Describe {
+    fn describe(&self) -> String;
+
+    fn shout(&self) -> String {
+        self.describe().to_uppercase()
+    }
+}
+
+impl Describe for Point {
+    fn describe(&self) -> String {
+        format!("point at {self}")
+    }
+}
+
+fn main() {
+    let a = Point::new(1, -2);
+    let b = Point { x: 4, ..a };
+    println!("{a} {b} {:?}", a == b);
+    println!("distance {}", a.manhattan(&b));
+    println!("{}", b.shout());
+}

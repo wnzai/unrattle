@@ -1,0 +1,40 @@
+#![dialect(Rust)]
+
+fn caesar(text: &str, shift: u8) -> String {
+    text.chars()
+        .map(|c| match c {
+            'a'..='z' => (b'a' + (c as u8 - b'a' + shift) % 26) as char,
+            'A'..='Z' => (b'A' + (c as u8 - b'A' + shift) % 26) as char,
+            _ => c,
+        })
+        .collect()
+}
+
+fn is_palindrome(text: &str) -> bool {
+    let letters: Vec<char> = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    letters.iter().eq(letters.iter().rev())
+}
+
+fn main() {
+    let secret = caesar("Hello, Rattle!", 3);
+    println!("{secret} -> {}", caesar(&secret, 23));
+    for text in ["A man, a plan, a canal: Panama", "Rust"] {
+        println!("{text:?} palindrome: {}", is_palindrome(text));
+    }
+    let csv = "name,score\nada,92\nalan,87";
+    for line in csv.lines().skip(1) {
+        if let Some((name, score)) = line.split_once(',') {
+            println!("{:<5}|{:>4}", name, score);
+        }
+    }
+    let mut owned = String::with_capacity(8);
+    owned.push_str("ab");
+    owned.push('c');
+    owned.insert(0, '>');
+    println!("{owned} {} {:?}", owned.len(), owned.find('b'));
+    println!("{}", "é".len());
+}

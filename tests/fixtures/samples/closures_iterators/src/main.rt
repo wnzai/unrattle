@@ -1,0 +1,37 @@
+#![dialect(Rust)]
+
+fn make_counter(step: u32) -> impl FnMut() -> u32 {
+    let mut total = 0;
+    move || {
+        total += step;
+        total
+    }
+}
+
+fn apply<F: Fn(u32) -> u32>(f: F, value: u32) -> u32 {
+    f(value)
+}
+
+fn main() {
+    let numbers: Vec<u32> = (1..=10).collect();
+    let evens: Vec<u32> = numbers.iter().copied().filter(|n| n % 2 == 0).collect();
+    let squares: u32 = numbers.iter().map(|n| n * n).sum();
+    let product = numbers.iter().take(5).fold(1u64, |acc, &n| acc * u64::from(n));
+    println!("evens {evens:?}");
+    println!("sum of squares {squares}, product of first five {product}");
+
+    let mut counter = make_counter(3);
+    let ticks: Vec<u32> = (0..4).map(|_| counter()).collect();
+    println!("ticks {ticks:?}");
+
+    let offset = 7;
+    println!("applied {}", apply(|x| x * 2 + offset, 5));
+
+    let words = ["delta", "alpha", "charlie", "bravo"];
+    let longest = words.iter().max_by_key(|word| word.len()).unwrap();
+    let position = words.iter().position(|&word| word == "charlie");
+    println!("longest {longest}, charlie at {position:?}");
+    for (index, pair) in words.chunks(2).enumerate() {
+        println!("chunk {index}: {}", pair.join("+"));
+    }
+}
