@@ -1,0 +1,112 @@
+"""Render docs/assets/hero.svg and hero-dark.svg from a real conversion.
+
+    python3 -I scripts/brand/hero.py <unrattle-binary>
+
+The left pane is upstream tests/first_programs/word_frequency/src/main.rt
+(lines 4-21). The right pane is the same lines of the src/main.rs that the
+given binary writes. Figures come from the README's upstream measurements.
+"""
+import html
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "tests/fixtures/official/first_programs/word_frequency"
+FIRST, LAST = 4, 21  # 1-based line numbers shown in both panes
+MATCHED, RUNNABLE, MS_PER_KLOC = 76, 97, "10.7"
+
+with tempfile.TemporaryDirectory() as temp:
+    out = pathlib.Path(temp) / "wf"
+    subprocess.run([sys.argv[1], "convert", str(SOURCE), "--out", str(out)],
+                   check=True, capture_output=True)
+    rust = (out / "src/main.rs").read_text().splitlines()
+rattle = (SOURCE / "src/main.rt").read_text().splitlines()
+assert len(rattle) == len(rust)
+
+KEYWORDS = {"fn", "let", "mut", "const", "struct", "for", "in", "match", "use", "impl", "pub"}
+
+
+def highlight(line, theme):
+    """Small tokenizer: comments, strings, attributes and keywords."""
+    out, i = [], 0
+    while i < len(line):
+        rest = line[i:]
+        if rest.startswith("/*") or rest.startswith("//"):
+            out.append(("cm", rest)); break
+        if rest.startswith("#") and "[" in rest[:3]:
+            end = rest.find("]") + 1
+            out.append(("at", rest[:end])); i += end; continue
+        if rest[0] == '"':
+            end = rest.find('"', 1) + 1 or len(rest)
+            out.append(("st", rest[:end])); i += end; continue
+        if rest[0].isalpha() or rest[0] == "_":
+            j = 0
+            while j < len(rest) and (rest[j].isalnum() or rest[j] == "_"):
+                j += 1
+            word = rest[:j]
+            out.append(("kw" if word in KEYWORDS else "tx", word)); i += j; continue
+        out.append(("tx", rest[0])); i += 1
+    return "".join(f'<tspan class="{k}">{html.escape(t)}</tspan>' if k != "tx" else html.escape(t)
+                   for k, t in out)
+
+
+THEMES = {
+    "hero.svg": dict(bg="#fbf8f4", panel="#ffffff", line="#d6cdc2", fg="#17191d", mut="#4a505b",
+                     acc="#b4470f", kw="#9a3a0a", st="#11663a", cm="#5c6370", at="#2f55c4",
+                     hl="#fde9dc", ok="#11663a", tile="#17191d", tileStroke="none"),
+    "hero-dark.svg": dict(bg="#0f1115", panel="#171a21", line="#2c323d", fg="#e8ebf1", mut="#a9b1bf",
+                          acc="#f08a4b", kw="#f0a35e", st="#9be0b6", cm="#8f98a8", at="#9ab6ff",
+                          hl="#3a2416", ok="#9be0b6", tile="#17191d", tileStroke="#3a3f4a"),
+}
+
+W, H = 1200, 620
+PANE_W, PANE_Y, PANE_H, ROW = 500, 150, 368, 16.5
+for name, c in THEMES.items():
+    s = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d">
+<title id="t">UnRattle: Rattle source in, portable Rust out</title>
+<desc id="d">Upstream Rattle word_frequency source next to the Rust that UnRattle generates. The only change is the dialect line. {MATCHED} of {RUNNABLE} upstream programs print identical output after conversion; conversion takes {MS_PER_KLOC} ms per 1000 lines.</desc>
+<style>
+.mono{{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}}
+.sans{{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}}
+.kw{{fill:{c["kw"]}}}.st{{fill:{c["st"]}}}.cm{{fill:{c["cm"]}}}.at{{fill:{c["at"]}}}
+</style>
+<rect width="{W}" height="{H}" fill="{c["bg"]}"/>
+<g transform="translate(48 40)">
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="{c["tile"]}" stroke="{c["tileStroke"]}" stroke-width="2"/>
+  <rect x="7" y="22" width="10" height="20" rx="5" fill="#efe3cf"/>
+  <rect x="20" y="15" width="12" height="34" rx="6" fill="#efe3cf"/>
+  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#e8692c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="130" y="80" class="sans" font-size="40" font-weight="800" letter-spacing="-1" fill="{c["fg"]}"><tspan fill="{c["acc"]}">Un</tspan>Rattle</text>
+<text x="132" y="108" class="sans" font-size="19" fill="{c["mut"]}">Rattle's Rust dialect in, a plain Cargo project out. Offline, with a line-by-line report.</text>''']
+    for k, (x, title, lines) in enumerate([(48, "word_frequency/src/main.rt · Rattle", rattle),
+                                          (652, "wf-rs/src/main.rs · Rust 2024", rust)]):
+        s.append(f'<rect x="{x}" y="{PANE_Y}" width="{PANE_W}" height="{PANE_H}" rx="12" fill="{c["panel"]}" stroke="{c["line"]}"/>')
+        s.append(f'<text x="{x + 18}" y="{PANE_Y + 26}" class="mono" font-size="13" fill="{c["mut"]}">{html.escape(title)}</text>')
+        s.append(f'<line x1="{x}" y1="{PANE_Y + 40}" x2="{x + PANE_W}" y2="{PANE_Y + 40}" stroke="{c["line"]}"/>')
+        y = PANE_Y + 62
+        for number in range(FIRST, LAST + 1):
+            text = lines[number - 1]
+            changed = rattle[number - 1] != rust[number - 1]
+            if changed:
+                s.append(f'<rect x="{x + 1}" y="{y - 12.5}" width="{PANE_W - 2}" height="{ROW}" fill="{c["hl"]}"/>')
+            shown = text if len(text) <= 52 else text[:51] + "…"
+            s.append(f'<text x="{x + 18}" y="{y}" class="mono" font-size="12.5" fill="{c["mut"]}" opacity=".7">{number:>2}</text>'
+                     f'<text x="{x + 46}" y="{y}" class="mono" font-size="12.5" fill="{c["fg"]}" xml:space="preserve">{highlight(shown, c)}</text>')
+            y += ROW
+    s.append(f'''<circle cx="600" cy="{PANE_Y + PANE_H / 2}" r="34" fill="{c["bg"]}" stroke="{c["line"]}"/>
+<path d="M588 {PANE_Y + PANE_H / 2 - 16} L606 {PANE_Y + PANE_H / 2} L588 {PANE_Y + PANE_H / 2 + 16}" fill="none" stroke="{c["acc"]}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="{c["acc"]}">{MATCHED}/{RUNNABLE}</text>
+<text x="160" y="580" class="sans" font-size="15" fill="{c["fg"]}">upstream Rattle programs print</text>
+<text x="160" y="599" class="sans" font-size="15" fill="{c["fg"]}">byte-identical output after conversion</text>
+<text x="440" y="588" class="sans" font-size="30" font-weight="800" fill="{c["acc"]}">{MS_PER_KLOC} ms</text>
+<text x="560" y="580" class="sans" font-size="15" fill="{c["fg"]}">per 1,000 lines converted</text>
+<text x="560" y="599" class="sans" font-size="15" fill="{c["fg"]}">(rattle/library/std, 76,975 lines)</text>
+<text x="1152" y="580" text-anchor="end" class="sans" font-size="15" fill="{c["mut"]}">Highlighted: the only changed line.</text>
+<text x="1152" y="599" text-anchor="end" class="sans" font-size="15" fill="{c["mut"]}">Proofs are reported, not carried over.</text>
+</svg>
+''')
+    (ROOT / "docs/assets" / name).write_text("\n".join(s))
+    print("wrote", name)
