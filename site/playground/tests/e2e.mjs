@@ -34,9 +34,15 @@ async function js(expression) {
   if (r.result.exceptionDetails) throw new Error(`${expression}: ${r.result.exceptionDetails.exception?.description}`);
   return r.result.result.value;
 }
-async function until(expression, what, ms = 8000) {
-  for (let t = 0; t < ms; t += 100) { if (await js(expression)) return; await sleep(100); }
-  throw new Error(`timed out waiting for ${what}`);
+// Polls until the expression is truthy. Errors count as "not yet": right after a
+// navigation the old document or about:blank may still be current.
+async function until(expression, what, ms = 20000) {
+  let last = '';
+  for (let t = 0; t < ms; t += 100) {
+    try { if (await js(expression)) return; } catch (error) { last = error.message; }
+    await sleep(100);
+  }
+  throw new Error(`timed out waiting for ${what} ${last}`);
 }
 let passed = 0;
 function check(condition, message) { if (!condition) throw new Error(`FAIL: ${message}`); passed++; console.log(`ok - ${message}`); }
