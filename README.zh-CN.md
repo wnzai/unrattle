@@ -110,6 +110,10 @@ cargo test --offline --locked -- --nocapture
 集成测试会离线构建并运行生成的项目。
 [.github/workflows/ci.yml](.github/workflows/ci.yml) 运行同样的两条命令。
 
+[安装与发布说明](docs/installation.md) · [架构](docs/architecture.md) ·
+[支持矩阵](docs/support-matrix.md) · [迁移指南](docs/migration-guide.md) ·
+[静态官网部署](site/README.md)
+
 ## 演示
 
 [demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从

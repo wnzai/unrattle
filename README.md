@@ -111,6 +111,10 @@ dialect context. See [fixture provenance](tests/fixtures/official/README.md).
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the same two
 commands.
 
+[Installation and release guide](docs/installation.md) · [Architecture](docs/architecture.md) ·
+[Support matrix](docs/support-matrix.md) · [Migration guide](docs/migration-guide.md) ·
+[Static site deployment](site/README.md)
+
 ## Demo
 
 [demo/index.html](demo/index.html) is a single static page with no external

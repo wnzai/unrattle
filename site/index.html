@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Convert a narrow subset of Rattle's Rust dialect to Rust 2024 and review each migration finding.">
+  <title>UnRattle · Rattle to Rust</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="./">UnRattle</a>
+    <nav aria-label="Main navigation">
+      <a href="#install">Install</a>
+      <a href="#reports">Reports</a>
+      <a href="#examples">Examples</a>
+      <a href="#limits">Limits</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Move Rattle code<br>to Rust 2024.</h1>
+        <p>Convert a narrow subset of Rattle’s Rust dialect into a Cargo project with a file-by-file migration report. The CLI runs locally, offline.</p>
+        <a class="button" href="demo/">Open the demo</a>
+        <span class="caption">Static walkthrough with captured output</span>
+      </div>
+      <div class="terminal">
+        <p>Audit a project</p>
+        <pre><code>unrattle convert project --out audit --audit</code></pre>
+        <p>Review <code>audit/MIGRATION.md</code> for changes and blockers.</p>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Install the CLI</h2>
+      <p>Build from the repository with Rust 1.88 or later:</p>
+      <pre><code>git clone https://github.com/wunianze666-netizen/unrattle.git
+cd unrattle
+cargo install --locked --offline --path .
+unrattle --help</code></pre>
+      <p>See the <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/installation.md">binary installation guide</a> for release archives and SHA-256 verification.</p>
+    </section>
+
+    <section id="reports">
+      <h2>Choose a report mode</h2>
+      <dl>
+        <dt>Strict · default</dt>
+        <dd>Writes a Cargo project and <code>MIGRATION.md</code> when all inputs pass.</dd>
+        <dt>Checked · <code>--checked</code></dt>
+        <dd>Adds runtime assertions for eligible unsigned integer equality contracts.</dd>
+        <dt>Audit · <code>--audit</code></dt>
+        <dd>Writes only <code>MIGRATION.md</code>, including any strict-mode blockers.</dd>
+      </dl>
+    </section>
+
+    <section id="examples">
+      <h2>Four of six official fixtures</h2>
+      <p>Four pinned upstream Rattle fixtures converted and ran in strict mode. The other two were blocked by a numeric entry point and by verification attributes, postconditions, and missing standalone dialect context, respectively.</p>
+      <p><a href="https://github.com/wunianze666-netizen/unrattle/blob/main/tests/fixtures/official/README.md">See the fixture results</a> or <a href="demo/">view example reports</a>.</p>
+    </section>
+
+    <section id="limits">
+      <h2>Plan for manual migration</h2>
+      <p>AnTT, complex proofs, and platform-specific libraries need manual migration. Generated Rust is syntax-checked. Build and test it on your target platforms and verify proof obligations separately.</p>
+      <p><a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/support-matrix.md">Support matrix</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/migration-guide.md">Migration guide</a></p>
+    </section>
+  </main>
+
+  <footer><a href="https://github.com/wunianze666-netizen/unrattle">Source on GitHub</a></footer>
+</body>
+</html>

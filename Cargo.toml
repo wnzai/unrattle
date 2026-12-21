@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
+description = "Convert a subset of Rattle's Rust dialect into Cargo projects with migration reports"
+repository = "https://github.com/wunianze666-netizen/unrattle"
+readme = "README.md"
+keywords = ["rattle", "rust", "migration", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 publish = false
 
 [dependencies]

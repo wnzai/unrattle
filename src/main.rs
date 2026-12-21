@@ -28,6 +28,10 @@ fn run() -> Result<bool, String> {
         println!("{USAGE}");
         return Ok(true);
     }
+    if matches!(args.as_slice(), [version] if version == "--version" || version == "-V") {
+        println!("unrattle {}", env!("CARGO_PKG_VERSION"));
+        return Ok(true);
+    }
     let (input, out, mode) = match args.as_slice() {
         [command, input, flag, out, rest @ ..] if command == "convert" && flag == "--out" => {
             let mode = match rest {
