@@ -19,4 +19,4 @@ cargo test
 
 Strict conversion reports blockers on stderr and writes nothing if blocked. If you need runtime assertions for eligible contracts, run the conversion with `--checked` and review the inserted assertions in the generated code. Recheck dependency declarations and platform-specific APIs, and run representative workloads on the deployment targets. Formal verification requires a separate review and verification step.
 
-For a small example, see [prime_explorer.rt](../tests/fixtures/official/prime_explorer.rt) and the [fixture results](../tests/fixtures/official/README.md).
+For a small example, see [prime_explorer](../tests/fixtures/official/first_programs/prime_explorer/src/main.rt) and the [fixture results](../tests/fixtures/official/README.md).

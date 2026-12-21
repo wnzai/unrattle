@@ -23,11 +23,32 @@ Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一�
   时检查。
 - **只做语法检查。** 生成的代码只经过 Rust 语法检查。Cargo 依赖解析、宏展开、
   模块解析、目标平台相关行为，以及 Rattle 标准库差异都需要人工复核。
-- **实测数字。** `tests/cli.rs` 中有 8 个集成测试。仓库固定了 6 个未修改的上游
-  Rattle 官方样例：4 个在 strict 模式下转换并运行成功，标准输出与上游
-  `expected.txt` 逐字节一致；2 个按预期被拒绝，
-  `early_return.rt` 使用了 Rattle 的数字型 `main` 退出码，`unwrapping-sure.rt`
-  含验证属性和 `ensures` 后置条件，且没有显式 `#![dialect(Rust)]` 声明。
+- **实测数字。** 在上游 Rattle 提交 `3237c14` 上，`rattle/tests` 与 `rattle/examples`
+  中带 `expected.txt` 和 `src/` 的 97 个程序里，76 个（78%）转换、构建后输出与上游
+  完全一致，19 个被拒绝并给出报告，2 个转换后无法构建。`tests/cli.rs` 有 15 个集成
+  测试，覆盖全部 26 个上游 `first_programs`、12 个示例 crate 和 10 个必须被拒绝的
+  输入。测量方法与转换速度见 [README](README.md#upstream-measurements)。
+
+## 快速开始
+
+需要 Rust 工具链（`cargo`，Rust 1.88+，可用 [rustup](https://rustup.rs) 安装）来构建生成的项目。
+
+```sh
+# 1. 安装发布版（Linux x86_64、macOS Apple Silicon），会校验 SHA-256
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+# 2. 生成示例 Rattle crate（也可以用你自己的 crate 目录）
+unrattle new hello
+# 3. 转换并运行
+unrattle convert hello --out hello-rs
+cd hello-rs && cargo run
+```
+
+`unrattle new` 已在 `main` 分支，将随下一个版本发布；v0.1.0 用户请从源码构建，或跳过第 2 步直接转换自己的 crate。
+
+遇到无法翻译的写法时，`convert` 不写任何文件，按 `文件:行号: 原因 [rejected]`
+逐条报告并以状态 1 退出；用法或 I/O 错误退出码为 2。`--out` 必须是输入目录之外的
+新目录或空目录，UnRattle 从不覆盖已有文件。
 
 ## 安装
 

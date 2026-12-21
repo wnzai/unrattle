@@ -4,7 +4,13 @@
 
 Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases) once a version is published. Each archive has a companion `.sha256` file. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
 
-On Linux or macOS, from a checkout of this repository:
+On Linux x86_64 or macOS arm64, without a checkout:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+```
+
+Or from a checkout of this repository:
 
 ```sh
 sh scripts/install.sh
@@ -13,7 +19,7 @@ sh scripts/install.sh v0.1.0
 "$HOME/.local/bin/unrattle" --version
 ```
 
-The installer uses public HTTPS downloads and verifies SHA-256 before replacing the executable. It installs to `$HOME/.local/bin` by default. Set `UNRATTLE_BIN_DIR` to an absolute path to use a different directory. Add the chosen directory to `PATH` to run `unrattle` by name. No API key is required.
+The installer uses public HTTPS downloads and verifies SHA-256 before replacing the executable. It installs to `$HOME/.local/bin` by default. Set `UNRATTLE_BIN_DIR` to an absolute path to use a different directory. Add the chosen directory to `PATH` to run `unrattle` by name. No API key is required. Building the converted project needs a Rust toolchain with `cargo` (Rust 1.88 or later), for example from [rustup](https://rustup.rs).
 
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 

@@ -15,33 +15,68 @@ carryover.
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
 
-Install from source (Rust 1.88+, offline) or use a release archive, see the
-[installation guide](docs/installation.md):
+## Quick start
+
+You need a Rust toolchain (`cargo`, Rust 1.88 or later, from
+[rustup](https://rustup.rs)) to build the generated project. UnRattle itself is
+a single binary with no other dependencies.
+
+**1. Install** the release binary (Linux x86_64, macOS Apple Silicon). The
+script verifies the archive's SHA-256 and installs to `~/.local/bin`:
 
 ```sh
-cargo install --locked --offline --path .
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+unrattle --version
 ```
+
+On Windows, or to build from source, see the [installation guide](docs/installation.md).
+
+**2. Create** an example Rattle crate, or use your own crate directory
+(`src/main.rt` or `src/lib.rt`, each `.rt` file starting with `#![dialect(Rust)]`):
 
 ```sh
-cargo build --offline --locked
-./target/debug/unrattle convert input.rt --out migrated      # strict (default)
-./target/debug/unrattle convert input-dir --out checked --checked
-./target/debug/unrattle convert input-dir --out audit --audit
+unrattle new hello
 ```
 
-What it is, at a glance:
+`unrattle new` is on `main` and will ship in the next release. With v0.1.0,
+[build from source](docs/installation.md#install-from-source) or skip this step
+and convert your own crate.
+
+**3. Convert and run:**
+
+```sh
+unrattle convert hello --out hello-rs
+cd hello-rs && cargo run
+```
+
+If a file uses something UnRattle cannot translate, `convert` writes nothing,
+prints each blocker as `file:line: reason [rejected]` and exits with status 1.
+Add `--audit` to write that report to `MIGRATION.md` instead.
+
+| Command | Result |
+| --- | --- |
+| `unrattle convert <file-or-dir> --out <dir>` | Strict conversion (default) |
+| `unrattle convert <file-or-dir> --out <dir> --checked` | Also lowers simple contracts to runtime assertions |
+| `unrattle convert <file-or-dir> --out <dir> --audit` | Writes only `MIGRATION.md` |
+| `unrattle new <dir>` | Writes an example crate |
+| `unrattle --help`, `unrattle --version` | Usage, version |
+
+Exit status is 0 on success, 1 when conversion is blocked, and 2 for usage or
+I/O errors. `--out` must be a new or empty directory outside the input, and
+UnRattle never overwrites existing files.
+
+## At a glance
 
 - **Narrow scope.** It handles a restricted subset of Rattle's *Rust dialect*
-  (`#![dialect(Rust)]`). AnTT files, ghost syntax, verification attributes and
-  complex proofs are reported for manual migration. They are not translated.
+  (`#![dialect(Rust)]` or `.rs` files). AnTT files, ghost syntax, verification
+  attributes and complex proofs are reported for manual migration. They are not translated.
 - **Auditable.** Each retained attribute, lowered marker, added assertion and
   rejected construct is listed with its file, line and reason.
-- **Measured on a small corpus.** Six unmodified upstream Rattle samples are
-  checked by the integration tests. Four convert and run in strict mode, with
-  stdout identical to upstream's expected output. Two are
-  rejected as expected: one uses a numeric `main` exit status, the other has
-  verification attributes, postconditions and no `#![dialect(Rust)]`
-  declaration.
+- **Measured on upstream.** On Rattle commit `3237c14`, 76 of the 97 upstream
+  programs that have an `expected.txt` and a `src/` convert, build and print
+  exactly the expected output. 19 are blocked with a report and 2 convert but
+  fail to build. See [Upstream measurements](#upstream-measurements).
 - **No proof carryover.** Rattle's formal guarantees do not transfer to the
   generated Rust. Checked mode adds runtime assertions for one narrow contract
   pattern, and they only fire on executed calls.
@@ -69,9 +104,19 @@ custom entry filename. A custom entry with a top-level `main` becomes a binary.
 Other custom entries become libraries. Generated Cargo targets use project-relative paths.
 The converter keeps source-relative module paths and changes `.rt` extensions
 to `.rs`. Each `.rt` file must declare `#![dialect(Rust)]` explicitly.
-A single input file is treated as a standalone Cargo target.
+A single input file is treated as a standalone Cargo target, so a file with
+`mod name;` is rejected; convert its crate directory instead. Every `mod name;`
+must have a matching `name.rt`, `name.rs` or `name/mod.*` file. Symlinked source
+files are followed. The Cargo package is named after the input directory when
+that is a valid crate name, otherwise `migrated-rattle`.
 
-The output path must be new or empty. A converted project contains
+Library crates nested in the input, such as Bazel dependencies under
+`name/src/lib.rs`, are not converted as dependencies. A source that refers to
+one (`name::item`) is rejected. A `BUILD.bazel` next to the input that sets
+`crate_edition`, `crate_features`, `crate_env` or `debug_assertions` is rejected
+too, because those settings change the program's meaning.
+
+The output path must be new or empty and outside the input directory. A converted project contains
 `Cargo.toml`, `src/…` and `MIGRATION.md`. Generated projects enable overflow
 checks and abort on panics in Cargo's dev and release profiles:
 
@@ -114,16 +159,49 @@ cargo fmt --check
 cargo test --offline --locked -- --nocapture
 ```
 
-`tests/cli.rs` holds 8 integration tests. They also build and run generated
-projects offline. The pinned upstream corpus includes six unmodified sources.
-Four converted and ran successfully in strict mode, and each program's stdout
-matches the upstream `expected.txt` byte for byte. Two were blocked:
-`early_return.rt` uses Rattle's numeric entry point, and `unwrapping-sure.rt`
-has verification attributes and `ensures` postconditions and no explicit
-`#![dialect(Rust)]` declaration. See [fixture provenance](tests/fixtures/official/README.md).
+`tests/cli.rs` holds 15 integration tests. They build and run generated projects
+offline:
+
+- all 26 upstream `tests/first_programs`, unmodified, whose stdout must match
+  upstream's `expected.txt` byte for byte ([provenance](tests/fixtures/official/README.md));
+- the 12 example crates in [`tests/fixtures/samples`](tests/fixtures/samples), one per
+  language area, against their `expected.txt`;
+- the 10 inputs in [`tests/fixtures/rejected`](tests/fixtures/rejected), each of which must
+  fail with a specific line and reason and write nothing;
+- CLI help, version, usage errors, exit codes, `unrattle new` and overwrite protection.
+
+The [support matrix](docs/support-matrix.md) lists each sample and rejection.
 
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the same two
 commands.
+
+## Upstream measurements
+
+Measured on 2026-12-22 against [anthropics/rattle](https://github.com/anthropics/rattle)
+at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release build:
+
+| Corpus | Result |
+| --- | --- |
+| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76 match upstream output (78%), 19 blocked with a report, 2 convert but fail to build, 0 print different output |
+| `tests/first_programs` (26) | 26 match upstream output |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 166 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
+
+The two build failures are `language/futures/many_awaits` (a future that is
+`Send` in Rattle but not in Rust) and `language/hidden/stores` (an `async fn` in
+a trait used as `dyn`). UnRattle checks syntax only, so it cannot detect these.
+
+Speed: converting all 690 crate directories, 76,595 source lines, takes 2.97 s,
+38.8 ms per 1,000 lines including one process start per crate. On a single large
+input, `rattle/library/std` (76,975 lines, audit mode), it takes 0.82 s, 10.7 ms
+per 1,000 lines.
+
+To reproduce:
+
+```sh
+git clone https://github.com/anthropics/rattle.git /tmp/rattle
+cargo build --release --offline --locked
+sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
+```
 
 [Installation and release guide](docs/installation.md) · [Architecture](docs/architecture.md) ·
 [Support matrix](docs/support-matrix.md) · [Migration guide](docs/migration-guide.md) ·
