@@ -1,13 +1,10 @@
-mod convert;
-
-use convert::{Conversion, Disposition, Mode};
-use std::collections::BTreeMap;
 use std::env;
-use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use unrattle::convert::Mode;
+use unrattle::project::{self, Input, SourceFile, extension, slash};
 
 const USAGE: &str = "Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
        unrattle new <dir>
@@ -138,20 +135,6 @@ fn run() -> Result<bool, Failure> {
     }
 }
 
-fn extension(path: &Path) -> Option<&str> {
-    path.extension().and_then(OsStr::to_str)
-}
-
-/// Report paths use `/` on every platform so MIGRATION.md is identical across hosts.
-fn slash(path: &Path) -> String {
-    let text = path.display().to_string();
-    if std::path::MAIN_SEPARATOR == '\\' {
-        text.replace('\\', "/")
-    } else {
-        text
-    }
-}
-
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -177,378 +160,74 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-fn has_root(dir: &Path) -> bool {
-    ["main.rt", "main.rs", "lib.rt", "lib.rs"]
-        .iter()
-        .any(|name| dir.join(name).is_file())
-}
-
-fn source_layout<'a>(
-    input: &'a Path,
-    nested_src: &'a Path,
-    files: &[PathBuf],
-) -> (&'a Path, Option<PathBuf>) {
-    if has_root(nested_src) {
-        return (nested_src, None);
-    }
-    if has_root(input) {
-        return (input, None);
-    }
-    for base in [nested_src, input] {
-        let mut sources = files.iter().filter(|file| {
-            file.parent() == Some(base) && matches!(extension(file), Some("rt" | "rs"))
-        });
-        if let (Some(file), None) = (sources.next(), sources.next()) {
-            return (base, Some(file.clone()));
-        }
-    }
-    (input, None)
-}
-
-fn cargo_target(path: &Path, binary: bool) -> Option<String> {
-    let path = path.to_str()?;
-    if path.chars().any(char::is_control) {
-        return None;
-    }
-    let path = path.replace('\\', "\\\\").replace('"', "\\\"");
-    let section = if binary {
-        "[[bin]]\nname = \"PACKAGE\""
-    } else {
-        "[lib]"
-    };
-    Some(format!("\n{section}\npath = \"src/{path}\"\n"))
-}
-
-/// A Cargo package name derived from the input directory, so programs that
-/// print module paths or type names see the original crate name.
-fn package_name(input: &Path, is_dir: bool) -> String {
-    let fallback = || "migrated-rattle".to_owned();
-    if !is_dir {
-        return fallback();
-    }
-    let Some(name) = fs::canonicalize(input)
-        .ok()
-        .and_then(|path| path.file_name()?.to_str().map(str::to_owned))
-    else {
-        return fallback();
-    };
-    let valid = name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        && !matches!(
-            name.as_str(),
-            "std" | "core" | "alloc" | "test" | "proc_macro" | "proc-macro" | "build"
-        );
-    if valid { name } else { fallback() }
-}
-
-/// Library crates nested in the input tree, such as Bazel dependencies under
-/// `below/src/lib.rs`, keyed by their Rust crate name.
-fn nested_crates(input: &Path, base: &Path, files: &[PathBuf]) -> BTreeMap<String, PathBuf> {
-    let mut crates = BTreeMap::new();
-    for file in files {
-        if file.starts_with(base) || !matches!(extension(file), Some("rt" | "rs")) {
-            continue;
-        }
-        if file.file_stem() == Some(OsStr::new("lib"))
-            && let Some(src) = file.parent().filter(|dir| dir.ends_with("src"))
-            && let Some(root) = src.parent()
-            && let Some(name) = root.file_name().and_then(OsStr::to_str)
-        {
-            let relative = root.strip_prefix(input).unwrap_or(root).to_path_buf();
-            crates.insert(name.replace('-', "_"), relative);
-        }
-    }
-    crates
-}
-
-/// Where Cargo looks for `mod` files declared in `file`, relative to the source root.
-fn module_dir(file: &Path, crate_root: bool) -> PathBuf {
-    let parent = file.parent().unwrap_or(Path::new("")).to_path_buf();
-    if crate_root || file.file_stem() == Some(OsStr::new("mod")) {
-        parent
-    } else {
-        parent.join(file.file_stem().unwrap_or_default())
-    }
-}
-
 fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, Failure> {
     let kind =
         fs::metadata(input).map_err(|error| Failure(format!("{}: {error}", input.display())))?;
+    let mut paths = Vec::new();
     if kind.is_dir() {
         check_output_outside(input, out)?;
-    }
-    let mut files = Vec::new();
-    let nested_src = input.join("src");
-    let (base, custom_root) = if kind.is_dir() {
-        collect(input, &mut files)
+        collect(input, &mut paths)
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
-        source_layout(input, &nested_src, &files)
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
-        files.push(input.to_path_buf());
-        (input.parent().unwrap_or_else(|| Path::new("")), None)
+        paths.push(input.to_path_buf());
     } else {
         return Err(Failure(format!(
             "{}: expected a .rt, .rs, .antt file or directory",
             input.display()
         )));
-    };
-    files.sort();
-
-    let mut destinations = BTreeMap::new();
-    if kind.is_dir() {
-        for file in &files {
-            if matches!(extension(file), Some("rt" | "rs"))
-                && let Ok(relative) = file.strip_prefix(base)
-            {
-                *destinations
-                    .entry(relative.with_extension("rs"))
-                    .or_insert(0) += 1;
-            }
-        }
     }
-    let crates = if kind.is_dir() {
-        nested_crates(input, base, &files)
-    } else {
-        BTreeMap::new()
-    };
-    let package = package_name(input, kind.is_dir());
-    let mut output = Vec::new();
-    let mut project_issues = 0;
-    let mut entries = String::new();
-    let mut manifest = MANIFEST.replace("migrated-rattle", &package);
-    let mut migrated = 0;
-    let mut blocked = 0;
-    let mut proof_files = 0;
-    let mut saw_source = false;
-    for file in files {
-        let display = if kind.is_dir() {
-            file.strip_prefix(input).unwrap_or(&file)
-        } else {
-            Path::new(file.file_name().unwrap_or(file.as_os_str()))
-        };
-        if extension(&file) == Some("antt") {
-            proof_files += 1;
-            entries.push_str(&format!(
-                "    {}:1: AnTT proof/specification file requires manual migration. [rejected]\n",
-                slash(display)
-            ));
-            continue;
-        }
-        let Ok(relative) = file.strip_prefix(base) else {
-            entries.push_str(&format!(
-                "    {}: outside the selected source root. [excluded]\n",
-                slash(display)
-            ));
-            continue;
-        };
-        saw_source = true;
-        let stem = relative.file_stem();
-        let single_library = kind.is_file() && stem == Some(OsStr::new("lib"));
-        let custom = custom_root.as_ref() == Some(&file);
-        let entry = (kind.is_file() && !single_library)
-            || relative.with_extension("rs") == Path::new("main.rs")
-            || custom;
-        let source = fs::read_to_string(&file);
-        let mut converted = match &source {
-            Ok(source) => convert::convert(source, extension(&file) == Some("rt"), entry, mode),
-            Err(error) => Conversion {
-                rust: String::new(),
-                main: false,
-                findings: vec![convert::Finding {
-                    line: 1,
-                    disposition: Disposition::Rejected,
-                    message: format!("Cannot read source as UTF-8: {error}."),
-                }],
-                modules: Vec::new(),
-            },
-        };
-        let crate_root =
-            entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
-        let dir = module_dir(relative, crate_root);
-        for (line, path) in &converted.modules {
-            let module = path.iter().fold(dir.clone(), |dir, name| dir.join(name));
-            let found = kind.is_dir()
-                && [module.with_extension("rs"), module.join("mod.rs")]
-                    .iter()
-                    .any(|candidate| destinations.contains_key(candidate));
-            if !found {
-                let name = path.join("::");
-                let message = if kind.is_dir() {
-                    format!(
-                        "mod {name}; has no source file; expected {} or {} (.rt or .rs) under the source root.",
-                        slash(&module.with_extension("rt")),
-                        slash(&module.join("mod.rt"))
-                    )
-                } else {
-                    format!(
-                        "mod {name}; refers to another file; convert the crate directory instead of this single file."
-                    )
-                };
-                converted.findings.push(convert::Finding {
-                    line: *line,
-                    disposition: Disposition::Rejected,
-                    message,
-                });
-            }
-        }
-        if let Ok(source) = &source {
-            for (name, root) in &crates {
-                let local = converted.modules.iter().any(|(_, path)| path[0] == *name);
-                if !local && let Some(line) = convert::path_root_line(source, name) {
-                    converted.findings.push(convert::Finding {
-                        line,
-                        disposition: Disposition::Rejected,
-                        message: format!(
-                            "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
-                            slash(root)
-                        ),
-                    });
-                }
-            }
-        }
-        converted.findings.sort_by_key(|item| item.line);
-        let target = if kind.is_file() {
-            PathBuf::from(
-                if !single_library && (converted.main || stem == Some(OsStr::new("main"))) {
-                    "main.rs"
-                } else {
-                    "lib.rs"
-                },
-            )
-        } else {
-            relative.with_extension("rs")
-        };
-        let mut failed = false;
-        for finding in converted.findings {
-            entries.push_str(&format!(
-                "    {}:{}: {} [{}]\n",
-                slash(display),
-                finding.line,
-                finding.message,
-                finding.disposition.label()
-            ));
-            failed |= finding.disposition == Disposition::Rejected;
-        }
-        if destinations.get(&target).is_some_and(|count| *count > 1) {
-            entries.push_str(&format!(
-                "    {}:1: multiple sources map to src/{}. [rejected]\n",
-                slash(display),
-                slash(&target)
-            ));
-            failed = true;
-        }
-        let binary = target == Path::new("main.rs") || (custom && converted.main);
-        if !failed && (binary || custom || target == Path::new("lib.rs")) {
-            if let Some(section) = cargo_target(&target, binary) {
-                manifest.push_str(&section.replace("PACKAGE", &package));
+    let files = paths
+        .into_iter()
+        .map(|path| SourceFile {
+            text: fs::read_to_string(&path).map_err(|error| error.to_string()),
+            path: if kind.is_dir() {
+                path.strip_prefix(input).unwrap_or(&path).to_path_buf()
             } else {
-                entries.push_str(&format!(
-                    "    {}:1: Cargo target path needs UTF-8 without control characters. [rejected]\n",
-                    slash(display)
-                ));
-                failed = true;
-            }
-        }
-        if failed {
-            blocked += 1;
-        } else {
-            migrated += 1;
-            entries.push_str(&format!(
-                "    {} -> src/{}\n",
-                slash(display),
-                slash(&target)
-            ));
-            output.push((target, converted.rust));
-        }
-    }
-    if !saw_source {
-        project_issues += 1;
-        entries.push_str("    .:1: no .rt or .rs source files found. [rejected]\n");
-    } else if kind.is_dir() && custom_root.is_none() && !has_root(base) {
-        project_issues += 1;
-        entries.push_str("    .:1: directory needs a conventional main/lib entry or exactly one top-level source in the selected source root. [rejected]\n");
-    }
-    if kind.is_dir() {
-        for (line, message) in build_settings(&input.join("BUILD.bazel")) {
-            project_issues += 1;
-            entries.push_str(&format!("    BUILD.bazel:{line}: {message} [rejected]\n"));
-        }
-    }
-
-    let summary = format!(
-        "{migrated} source file(s) convertible, {blocked} blocked, {proof_files} AnTT file(s) requiring review, {project_issues} project issue(s)."
-    );
-    let mode_name = match mode {
-        Mode::Strict => "strict",
-        Mode::Checked => "checked",
-        Mode::Audit => "audit (strict eligibility)",
+                PathBuf::from(path.file_name().unwrap_or(path.as_os_str()))
+            },
+        })
+        .collect();
+    let package = if kind.is_dir() {
+        let name = fs::canonicalize(input).ok();
+        project::package_name(
+            name.as_deref()
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str()),
+        )
+    } else {
+        project::package_name(None)
     };
-    let write = mode == Mode::Audit || (blocked == 0 && proof_files == 0 && project_issues == 0);
-    let source_root = if base == nested_src { "src/" } else { "." };
-    let report = format!(
-        "# UnRattle migration\n\nMode: {mode_name}.\n\n{summary}\n\n\
-         Source root: {source_root}. Input paths are relative to the input directory or shown as the input filename. \
-         Retained and lowered entries describe eligible edits, including in audits and failed conversions.\n\n\
-         Formal proofs and verification guarantees do not carry over to Rust. \
-         Runtime assertions only check the listed subset on executed calls. \
-         UnRattle checks Rust syntax. Review dependencies, module resolution, Rattle's \
-         standard-library behavior, and target-specific assumptions in the generated project.\n\n\
-         ## Files\n\n{entries}"
+    let migration = project::migrate(
+        Input {
+            directory: kind.is_dir(),
+            files,
+            build_bazel: kind
+                .is_dir()
+                .then(|| fs::read_to_string(input.join("BUILD.bazel")).ok())
+                .flatten(),
+            package,
+        },
+        mode,
     );
-    if !write {
-        eprintln!("{report}\nNo project written.");
+    if !migration.write {
+        eprintln!("{}\nNo project written.", migration.report);
         return Ok(false);
     }
-    write_project(out, mode, &report, &manifest, &output)
-        .map_err(|error| Failure(format!("{}: {error}", out.display())))?;
-    println!("{summary}");
+    write_project(
+        out,
+        mode,
+        &migration.report,
+        &migration.manifest,
+        &migration.files,
+    )
+    .map_err(|error| Failure(format!("{}: {error}", out.display())))?;
+    println!("{}", migration.summary);
     if mode == Mode::Audit {
         println!("Wrote {}.", slash(&out.join("MIGRATION.md")));
     } else {
         println!("Wrote {}. Next: cd {} && cargo run", slash(out), slash(out));
     }
     Ok(true)
-}
-
-/// Bazel rule settings that change what the program means. The generated
-/// project always uses edition 2024 with no features or build environment.
-fn build_settings(path: &Path) -> Vec<(usize, &'static str)> {
-    let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let settings: [(&str, &str); 4] = [
-        (
-            "crate_edition",
-            "crate_edition selects an older edition, which changes drop order; the generated project uses edition 2024.",
-        ),
-        (
-            "crate_features",
-            "crate_features turns on cfg features that the generated Cargo.toml does not declare.",
-        ),
-        (
-            "crate_env",
-            "crate_env supplies env! values that the generated project does not set.",
-        ),
-        (
-            "debug_assertions",
-            "debug_assertions changes cfg(debug_assertions); Cargo's profiles decide it instead.",
-        ),
-    ];
-    let mut found = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or("").trim_start();
-        for (name, message) in settings {
-            if code
-                .strip_prefix(name)
-                .is_some_and(|rest| rest.trim_start().starts_with('='))
-            {
-                found.push((index + 1, message));
-            }
-        }
-    }
-    found
 }
 
 /// Converting a tree into a directory inside it would feed earlier output back
@@ -640,21 +319,6 @@ fn write_project(
     }
     result
 }
-
-const MANIFEST: &str = r#"[package]
-name = "migrated-rattle"
-version = "0.1.0"
-edition = "2024"
-publish = false
-
-[profile.dev]
-overflow-checks = true
-panic = "abort"
-
-[profile.release]
-overflow-checks = true
-panic = "abort"
-"#;
 
 const EXAMPLE: &[(&str, &str)] = &[
     ("src/main.rt", include_str!("example/main.rt")),
