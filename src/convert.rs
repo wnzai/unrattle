@@ -251,6 +251,13 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
                         Rejected,
                         format!("Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."),
                     ));
+                } else if names.contains(&"unsafe") {
+                    findings.push(finding(
+                        source,
+                        start,
+                        Rejected,
+                        format!("Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."),
+                    ));
                 } else if names.first() == Some(&"path") {
                     findings.push(finding(
                         source,
@@ -509,6 +516,19 @@ fn primitive(ty: &syn::Type) -> Option<String> {
     .then_some(name)
 }
 
+/// A contract constant outside the parameter or return type can never hold.
+fn fits(ty: &str, number: u128) -> bool {
+    let max = match ty {
+        "u8" => u8::MAX.into(),
+        "u16" => u16::MAX.into(),
+        "u32" => u32::MAX.into(),
+        "u64" => u64::MAX.into(),
+        "usize" => usize::MAX as u128,
+        _ => u128::MAX,
+    };
+    number <= max
+}
+
 fn position(span: Span) -> usize {
     span.byte_range().start
 }
@@ -563,6 +583,9 @@ fn check_clause(
             }
             primitive(&arg.ty)
         })?;
+        if !fits(&ty, number) {
+            return None;
+        }
         let at = function.block.brace_token.span.open().byte_range().end;
         let assertion = format!(
             "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!(value as ::core::primitive::u128 == {number}u128, {message:?}); }}\n"
@@ -579,6 +602,9 @@ fn check_clause(
         return None;
     };
     let ty = primitive(ty)?;
+    if !fits(&ty, number) {
+        return None;
+    }
     let [syn::Stmt::Expr(expression, None)] = function.block.stmts.as_slice() else {
         return None;
     };

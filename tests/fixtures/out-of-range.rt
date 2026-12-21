@@ -1,0 +1,14 @@
+#![dialect(Rust)]
+
+fn narrow(x: u8) -> u8
+    requires { x ≡ 300 }
+{x}
+
+fn wide() -> u8
+    ensures { result ≡ 256 }
+{7}
+
+fn main() {
+    narrow(7);
+    wide();
+}

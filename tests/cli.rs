@@ -254,3 +254,32 @@ fn upstream_corpus() {
     }
     eprintln!("Official corpus: {passes} migrated and ran, {failures} blocked.");
 }
+
+#[test]
+fn unsafe_attributes_and_unsatisfiable_contracts_block_conversion() {
+    let temp = Scratch::new();
+    let project = temp.0.join("unsafe");
+    let failed = migrate(&fixture("unsafe-attribute.rt"), &project, None);
+    assert!(!failed.status.success());
+    assert!(!project.exists());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr)
+            .contains("unsafe-attribute.rt:3: Unsafe attribute \"#[unsafe(no_mangle)]\"")
+    );
+
+    let project = temp.0.join("range");
+    let failed = migrate(&fixture("out-of-range.rt"), &project, Some("--checked"));
+    assert!(!failed.status.success());
+    assert!(!project.exists());
+    let report = String::from_utf8_lossy(&failed.stderr);
+    for line in [4, 8] {
+        assert!(
+            report.lines().any(|entry| {
+                entry.contains(&format!("out-of-range.rt:{line}:"))
+                    && entry.contains("falls outside")
+                    && entry.ends_with("[rejected]")
+            }),
+            "{report}"
+        );
+    }
+}
