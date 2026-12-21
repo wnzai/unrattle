@@ -1,13 +1,39 @@
-# Deploy the static site
+# Static site
 
-Stage the landing page and existing demo together. The demo is a static walkthrough with captured output.
+`site/index.html` is a single self-contained page: CSS and SVG are inline, and it
+loads no fonts, scripts, analytics or other network resources. It links to the
+offline demo at `demo/` and to the public GitHub repository.
+
+## Preview locally
+
+Stage the page with the demo and preview images, the same layout the Pages
+workflow publishes:
 
 ```sh
 site_output=$(mktemp -d)
-cp site/index.html site/styles.css "$site_output/"
-mkdir "$site_output/demo"
+mkdir -p "$site_output/demo" "$site_output/assets"
+cp site/index.html "$site_output/"
 cp demo/index.html "$site_output/demo/"
+cp docs/assets/social-preview.svg docs/assets/social-preview.png "$site_output/assets/"
 python3 -m http.server 8000 --directory "$site_output"
 ```
 
-Preview the site at `http://localhost:8000/`. Publish the contents of the staging directory to the root of any static site or to a project path on GitHub Pages. For GitHub Pages, the directory can be uploaded as a Pages artifact with GitHub Actions. The relative demo and stylesheet links work under a project path. The source and documentation links target the public repository's `main` branch and depend on the corresponding files being present there.
+Open `http://localhost:8000/`. All in-page links are relative, so the site also
+works under a GitHub Pages project path.
+
+## GitHub Pages
+
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) stages the same
+files and deploys them with the official `actions/configure-pages`,
+`actions/upload-pages-artifact` and `actions/deploy-pages` actions. The build job
+only reads the repository; the deploy job alone gets `pages: write` and
+`id-token: write`. It runs on manual dispatch or on pushes to `main` that touch
+the site, demo or preview images. Enable Pages with "GitHub Actions" as the
+source in the repository settings first. This repository does not claim a live
+deployment until that workflow has run successfully.
+
+## Preview images
+
+`docs/assets/social-preview.svg` is the 1280×640 source for the GitHub social
+preview. `docs/assets/social-preview.png` is rendered from it locally with a
+headless browser. Upload the PNG under Settings → General → Social preview.

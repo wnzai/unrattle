@@ -4,10 +4,14 @@
 Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一处拒绝。** 不联网，
 不需要 Rattle 编译器，也不继承任何形式化证明。
 
-[English](README.md) · [离线演示](demo/index.html) ·
+[English](README.md) · [官网源码](site/index.html) ·
+[安装](docs/installation.md) · [离线演示](demo/index.html) ·
 [样例来源](tests/fixtures/official/README.md)
 
-![UnRattle：Rattle 到 Rust，可审计](demo/social-preview.svg)
+![UnRattle：把 Rattle 迁移为可移植 Rust](docs/assets/social-preview.svg)
+
+> **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
+> 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
 
 ## 范围与边界
 
@@ -28,6 +32,12 @@ Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一�
 
 需要 Rust 1.88 或更高版本。Cargo 依赖已放在 `vendor/` 中，
 `.cargo/config.toml` 会把 crates.io 指向它，因此构建无需联网。
+
+从源码安装（离线）；发布包与 SHA-256 校验见[安装说明](docs/installation.md)：
+
+```sh
+cargo install --locked --offline --path .
+```
 
 ```sh
 cargo build --offline --locked
@@ -112,14 +122,18 @@ cargo test --offline --locked -- --nocapture
 
 [安装与发布说明](docs/installation.md) · [架构](docs/architecture.md) ·
 [支持矩阵](docs/support-matrix.md) · [迁移指南](docs/migration-guide.md) ·
-[静态官网部署](site/README.md)
+[官网与 Pages 部署](site/README.md)
 
-## 演示
+## 官网与演示
+
+[site/index.html](site/index.html) 是自包含的官网页面，CSS 和 SVG 均内嵌，不发出
+网络请求。本地预览和可选的 GitHub Pages workflow 见 [site/README.md](site/README.md)。
 
 [demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从
 磁盘打开。页面中的代码和报告都是快照，输入取自 `tests/fixtures/`，输出来自对这些
-文件运行 `unrattle convert` 的结果。`demo/social-preview.svg` 和
-`demo/social-preview.png` 是社交预览图，内容取自同一 fixture 并做了删节。
+文件运行 `unrattle convert` 的结果。`docs/assets/social-preview.svg` 和
+`docs/assets/social-preview.png`（1280×640）是 GitHub 社交预览图，内容取自同一
+fixture 并做了删节。原 `demo/social-preview.*` 保留以兼容已有链接。
 
 ## 许可证
 

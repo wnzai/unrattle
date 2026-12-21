@@ -1,0 +1,51 @@
+name: Pages
+
+# Builds the static site from site/ plus demo/ and deploys it to GitHub Pages.
+# Runs manually or when site content changes on main. Requires Pages to be
+# enabled with "GitHub Actions" as the source in the repository settings.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'demo/**'
+      - 'docs/assets/**'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage static files
+        run: |
+          mkdir -p _site/demo _site/assets
+          cp site/index.html _site/
+          cp demo/index.html _site/demo/
+          cp docs/assets/social-preview.svg docs/assets/social-preview.png _site/assets/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

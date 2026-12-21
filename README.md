@@ -5,10 +5,22 @@ project, locally and offline, and writes a `MIGRATION.md` that records every
 edit and every rejection.** No network, no Rattle compiler, and no proof
 carryover.
 
-[中文说明](README.zh-CN.md) · [Offline demo](demo/index.html) ·
+[中文说明](README.zh-CN.md) · [Website source](site/index.html) ·
+[Install](docs/installation.md) · [Offline demo](demo/index.html) ·
 [Fixture provenance](tests/fixtures/official/README.md)
 
-![UnRattle: Rattle to Rust, audited](demo/social-preview.svg)
+![UnRattle: migrate Rattle to portable Rust](docs/assets/social-preview.svg)
+
+> **Proofs are not inherited.** The generated Rust carries none of Rattle's
+> formal guarantees. AnTT files and complex proofs must be migrated by hand;
+> UnRattle reports them and does not translate them.
+
+Install from source (Rust 1.88+, offline) or use a release archive, see the
+[installation guide](docs/installation.md):
+
+```sh
+cargo install --locked --offline --path .
+```
 
 ```sh
 cargo build --offline --locked
@@ -113,15 +125,20 @@ commands.
 
 [Installation and release guide](docs/installation.md) · [Architecture](docs/architecture.md) ·
 [Support matrix](docs/support-matrix.md) · [Migration guide](docs/migration-guide.md) ·
-[Static site deployment](site/README.md)
+[Website and Pages deployment](site/README.md)
 
-## Demo
+## Website and demo
+
+[site/index.html](site/index.html) is a self-contained landing page with inline
+CSS and SVG and no network requests. [site/README.md](site/README.md) explains
+local preview and the optional GitHub Pages workflow.
 
 [demo/index.html](demo/index.html) is a single static page with no external
 requests. Open it straight from disk. Its code samples come from
 `tests/fixtures/` and the converter's output for those files. Nothing on the
-page is computed live. `demo/social-preview.svg` and `demo/social-preview.png`
-(1280×640) are social preview images, abridged from the same fixture.
+page is computed live. `docs/assets/social-preview.svg` and `docs/assets/social-preview.png`
+(1280×640) are the GitHub social preview, abridged from the same fixture. The
+earlier `demo/social-preview.*` images are kept for existing links.
 
 ## License
 
