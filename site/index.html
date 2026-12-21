@@ -6,13 +6,19 @@
 <meta name="description" content="UnRattle migrates a narrow subset of Rattle's Rust dialect to a portable Rust 2024 Cargo project and records every edit and rejection in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Migrate Rattle to portable Rust</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f0a35e'/%3E%3Cpath d='M9 9v9a7 7 0 0 0 14 0V9' fill='none' stroke='%23101216' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
+<meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
+<meta property="og:image" content="https://wunianze666-netizen.github.io/unrattle/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 :root{
   color-scheme:dark;
   --bg:#0f1115;--panel:#171a21;--code:#0b0d10;--line:#2c323d;
-  --fg:#e8ebf1;--mut:#a9b1bf;--acc:#f0a35e;--acc-ink:#101216;
-  --ok:#9be0b6;--bad:#ff9a9a;--kw:#f0a35e;--cm:#8f98a8;
+  --fg:#e8ebf1;--mut:#a9b1bf;--acc:#f08a4b;--acc-ink:#101216;
+  --ok:#9be0b6;--bad:#ff9a9a;--kw:#f0a35e;--cream:#efe3cf;--cm:#8f98a8;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   font:17px/1.6 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
 }
@@ -42,6 +48,11 @@ p{margin:0 0 1rem;max-width:44rem}
 .lede{font-size:1.15rem;color:var(--mut)}
 .hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:2.5rem;align-items:center;padding-block:4rem 3.5rem}
 .hero-art{width:100%;height:auto;display:block}
+.hero{grid-template-columns:minmax(0,1fr)}
+.hero-media img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line)}
+.brand .un{color:var(--acc)}
+.term{margin:1.5rem 0 0;overflow-x:auto;border-radius:12px}
+.term img{width:100%;min-width:640px;height:auto;display:block;border-radius:12px}
 .cta{display:flex;flex-wrap:wrap;gap:.75rem;margin:1.5rem 0 1rem}
 .btn{display:inline-block;padding:.7rem 1.15rem;border-radius:8px;font-weight:700;text-decoration:none;border:2px solid var(--acc)}
 .btn.primary{background:var(--acc);color:var(--acc-ink)}
@@ -94,7 +105,7 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
   pre{font-size:.76rem}
 }
 @media (prefers-color-scheme:light){
-  :root{color-scheme:light;--bg:#fbf8f4;--panel:#fff;--code:#f3eee8;--line:#d6cdc2;--fg:#17191d;--mut:#4a505b;--acc:#a8460c;--acc-ink:#fff;--ok:#11663a;--bad:#b3141b;--kw:#a8460c;--cm:#5c6370}
+  :root{color-scheme:light;--bg:#fbf8f4;--panel:#fff;--code:#f3eee8;--line:#d6cdc2;--fg:#17191d;--mut:#4a505b;--acc:#b4470f;--acc-ink:#fff;--ok:#11663a;--bad:#b3141b;--kw:#9a3a0a;--cm:#5c6370}
   pre{color:#1d2128}
   .limits{background:#fff3f2}
   .limits h2{color:#8a0f14}
@@ -112,8 +123,8 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar wrap">
   <a class="brand" href="./" aria-label="UnRattle home">
-    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#f0a35e"/><path d="M9 9v9a7 7 0 0 0 14 0V9" fill="none" stroke="#101216" stroke-width="4" stroke-linecap="round"/></svg>
-    UnRattle
+    <img src="favicon.svg" width="32" height="32" alt="">
+    <span><span class="un">Un</span>Rattle</span>
   </a>
   <nav aria-label="Main">
     <ul>
@@ -137,42 +148,17 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
         <a class="btn ghost" href="https://github.com/wunianze666-netizen/unrattle">View on GitHub</a>
       </div>
       <ul class="facts" aria-label="Key properties">
+        <li>76/97 upstream programs match</li>
+        <li>10.7 ms per 1,000 lines</li>
         <li>No network</li>
         <li>No Rattle compiler</li>
         <li>No proof carryover</li>
       </ul>
     </div>
-    <svg class="hero-art" viewBox="0 0 520 360" role="img" aria-labelledby="art-t art-d">
-      <title id="art-t">Rattle source becomes a Rust Cargo project plus a migration report</title>
-      <desc id="art-d">A Rattle file, contracts.rt, flows through unrattle convert into src/main.rs, Cargo.toml and MIGRATION.md.</desc>
-      <defs>
-        <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f0a35e"/></marker>
-      </defs>
-      <rect x="10" y="40" width="190" height="230" rx="12" fill="#171a21" stroke="#2c323d"/>
-      <text x="28" y="72" fill="#a9b1bf" font-family="ui-monospace,Menlo,monospace" font-size="14">contracts.rt</text>
-      <line x1="10" y1="86" x2="200" y2="86" stroke="#2c323d"/>
-      <g font-family="ui-monospace,Menlo,monospace" font-size="13">
-        <text x="28" y="116" fill="#f0a35e">#![dialect(Rust)]</text>
-        <text x="28" y="146" fill="#d8dde7"><tspan fill="#f0a35e">fn</tspan> only_seven(x)</text>
-        <text x="40" y="172" fill="#ff9a9a">requires { x ≡ 7 }</text>
-        <text x="40" y="198" fill="#ff9a9a">ensures { … }</text>
-        <text x="28" y="224" fill="#d8dde7">{x}</text>
-      </g>
-      <path d="M212 155 H300" stroke="#f0a35e" stroke-width="4" marker-end="url(#ah)"/>
-      <text x="256" y="138" text-anchor="middle" fill="#a9b1bf" font-family="ui-monospace,Menlo,monospace" font-size="12">convert</text>
-      <g font-family="ui-monospace,Menlo,monospace" font-size="13">
-        <rect x="312" y="40" width="198" height="62" rx="10" fill="#171a21" stroke="#f0a35e"/>
-        <text x="328" y="66" fill="#e8ebf1">src/main.rs</text>
-        <text x="328" y="88" fill="#a9b1bf">Rust 2024</text>
-        <rect x="312" y="124" width="198" height="62" rx="10" fill="#171a21" stroke="#2c323d"/>
-        <text x="328" y="150" fill="#e8ebf1">Cargo.toml</text>
-        <text x="328" y="172" fill="#a9b1bf">overflow-checks</text>
-        <rect x="312" y="208" width="198" height="62" rx="10" fill="#171a21" stroke="#9be0b6"/>
-        <text x="328" y="234" fill="#e8ebf1">MIGRATION.md</text>
-        <text x="328" y="256" fill="#9be0b6">[lowered] <tspan fill="#ff9a9a">[rejected]</tspan></text>
-      </g>
-      <text x="10" y="320" fill="currentColor" font-family="system-ui,sans-serif" font-size="14">Proofs are not carried over. Every change is listed.</text>
-    </svg>
+    <picture class="hero-media">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+      <img src="assets/hero.svg" width="1200" height="620" alt="Upstream Rattle word_frequency source next to the Rust that UnRattle generates; only the dialect line changes. 76 of 97 upstream programs print identical output after conversion, at 10.7 ms per 1,000 lines.">
+    </picture>
   </section>
 
   <section id="example" class="wrap" aria-labelledby="example-title">
@@ -232,7 +218,16 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
   </section>
 
   <section id="install" class="wrap" aria-labelledby="install-title">
-    <h2 id="install-title">Install</h2>
+    <h2 id="install-title">Install and try it</h2>
+    <p>You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
+    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+<span class="p">$ </span>unrattle new hello
+<span class="p">$ </span>unrattle convert hello --out hello-rs
+<span class="p">$ </span>cd hello-rs &amp;&amp; cargo run</code></pre></div>
+    <p class="note"><code>unrattle new</code> ships with the next release; with v0.1.0, build from source or convert your own crate.</p>
+    <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">
+      <img src="assets/terminal.svg" width="1000" height="719" loading="lazy" alt="Recorded terminal session: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3.">
+    </figure>
     <div class="two">
       <div>
         <h3>From source</h3>
@@ -254,20 +249,18 @@ unrattle --help</code></pre></div>
   <section id="evidence" class="wrap" aria-labelledby="evidence-title">
     <h2 id="evidence-title">What has been measured</h2>
     <ul class="stats">
-      <li><strong>8</strong><span>integration tests in <code>tests/cli.rs</code>, which also build and run generated projects offline</span></li>
-      <li><strong>4 of 6</strong><span>unmodified upstream Rattle fixtures converted and ran in strict mode</span></li>
-      <li><strong>2 of 6</strong><span>rejected by strict mode, as expected</span></li>
+      <li><strong>76/97</strong><span>upstream programs with <code>expected.txt</code> convert, build and print byte-identical output (Rattle <code>3237c14</code>)</span></li>
+      <li><strong>26/26</strong><span>upstream <code>tests/first_programs</code> match, checked by the integration suite on every push</span></li>
+      <li><strong>10.7 ms</strong><span>per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
     </ul>
     <table>
-      <caption class="note" style="text-align:left;caption-side:bottom;padding-top:.6rem">Fixtures pinned to an upstream Rattle commit. <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/tests/fixtures/official/README.md">Fixture provenance</a>.</caption>
-      <thead><tr><th scope="col">Fixture</th><th scope="col">Strict-mode result</th></tr></thead>
+      <caption class="note" style="text-align:left;caption-side:bottom;padding-top:.6rem">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wunianze666-netizen/unrattle#upstream-measurements">upstream measurements</a>.</caption>
+      <thead><tr><th scope="col">Upstream programs (97)</th><th scope="col">Result</th></tr></thead>
       <tbody>
-        <tr><td><code>prime_explorer.rt</code></td><td>Converted and ran</td></tr>
-        <tr><td><code>sequences.rt</code></td><td>Converted and ran</td></tr>
-        <tr><td><code>settings_parser.rt</code></td><td>Converted and ran</td></tr>
-        <tr><td><code>shape_report.rt</code></td><td>Converted and ran</td></tr>
-        <tr><td><code>early_return.rt</code></td><td>Rejected: numeric entry point</td></tr>
-        <tr><td><code>unwrapping-sure.rt</code></td><td>Rejected: verification attributes, postconditions, no standalone Rust dialect declaration</td></tr>
+        <tr><td>76</td><td>Output matches upstream <code>expected.txt</code></td></tr>
+        <tr><td>19</td><td>Rejected with file, line and reason, nothing written</td></tr>
+        <tr><td>2</td><td>Convert but fail to build (Rust-only <code>Send</code> and dyn rules)</td></tr>
+        <tr><td>0</td><td>Print different output</td></tr>
       </tbody>
     </table>
   </section>

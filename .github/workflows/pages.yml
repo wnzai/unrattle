@@ -28,9 +28,15 @@ jobs:
       - name: Stage static files
         run: |
           mkdir -p _site/demo _site/assets
-          cp site/index.html _site/
+          cp site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png _site/
           cp demo/index.html _site/demo/
-          cp docs/assets/social-preview.svg docs/assets/social-preview.png _site/assets/
+          cp docs/assets/social-preview.svg docs/assets/social-preview.png \
+             docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg _site/assets/
+          # Fail the build if the page references a file that was not staged.
+          for ref in $(grep -oE '(src|srcset|href)="[^"#:]+"' _site/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
+            case "$ref" in demo/|./) continue ;; esac
+            test -e "_site/$ref" || { echo "missing $ref"; exit 1; }
+          done
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

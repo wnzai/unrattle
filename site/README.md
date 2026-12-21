@@ -1,7 +1,8 @@
 # Static site
 
-`site/index.html` is a single self-contained page: CSS and SVG are inline, and it
-loads no fonts, scripts, analytics or other network resources. It links to the
+`site/index.html` is a single page with inline CSS. It loads only local files
+(favicon, hero and terminal images) and no fonts, scripts, analytics or other
+network resources. It links to the
 offline demo at `demo/` and to the public GitHub repository.
 
 ## Preview locally
@@ -12,9 +13,10 @@ workflow publishes:
 ```sh
 site_output=$(mktemp -d)
 mkdir -p "$site_output/demo" "$site_output/assets"
-cp site/index.html "$site_output/"
+cp site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
 cp demo/index.html "$site_output/demo/"
-cp docs/assets/social-preview.svg docs/assets/social-preview.png "$site_output/assets/"
+cp docs/assets/social-preview.svg docs/assets/social-preview.png \
+   docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg "$site_output/assets/"
 python3 -m http.server 8000 --directory "$site_output"
 ```
 
@@ -32,8 +34,24 @@ the site, demo or preview images. Enable Pages with "GitHub Actions" as the
 source in the repository settings first. This repository does not claim a live
 deployment until that workflow has run successfully.
 
-## Preview images
+## Brand assets
 
-`docs/assets/social-preview.svg` is the 1280×640 source for the GitHub social
-preview. `docs/assets/social-preview.png` is rendered from it locally with a
-headless browser. Upload the PNG under Settings → General → Social preview.
+All images are under `docs/assets/`. The SVGs are hand-written; the scripts in
+`scripts/brand/` generate or export the rest.
+
+| File | What it is | Made by |
+| --- | --- | --- |
+| `logo-mark.svg` | Icon only: two rattle segments and a forward chevron, on a dark tile so it reads on any background | hand-written |
+| `logo.svg`, `logo-dark.svg` | Icon and wordmark for light and dark backgrounds | hand-written |
+| `logo-mark-{16,32,48,180,512}.png`, `logo.png`, `logo-dark.png`, `favicon.ico` | Raster exports | `sh scripts/brand/export.sh` |
+| `hero.svg`, `hero-dark.svg` | Upstream `word_frequency` source next to the converter's real output, plus measured numbers | `python3 -I scripts/brand/hero.py target/release/unrattle` |
+| `terminal.svg` | Terminal session rendered from real command output | `python3 -I scripts/brand/terminal.py target/release/unrattle docs/assets/terminal.svg` |
+| `social-preview.svg`, `social-preview.png` | 1280×640 GitHub social preview | hand-written SVG, PNG from `export.sh` |
+
+Colors: rust orange `#e8692c` in the mark, `#b4470f` on light and `#f08a4b` on
+dark for text; cream `#efe3cf`; ink `#17191d`. The mark deliberately avoids the
+Rust gear logo and any Anthropic mark.
+
+Upload `docs/assets/social-preview.png` under Settings → General → Social preview.
+The PNG is rendered by `export.sh` with headless Chrome. The earlier
+`demo/social-preview.*` images are kept for existing links.
