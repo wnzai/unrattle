@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+
+pub struct Degrees(pub u8);
+pub enum Reading {
+    Missing,
+    Degrees(Degrees),
+}
+
+impl Reading {
+    pub fn value(&self) -> u8 {
+        match self {
+            Self::Missing => 0,
+            Self::Degrees(Degrees(value)) => *value,
+        }
+    }
+}

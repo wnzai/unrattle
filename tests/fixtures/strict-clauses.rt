@@ -1,0 +1,14 @@
+#![dialect(Rust)]
+
+#[total]
+#[inline]
+fn constrained(x: u8) -> u8
+    total_if { x ≡ 7 }
+    requires input { x ≡ 7 }
+    requires io { io.old ≡ [] }
+    always io { io.old ≡ io.new }
+    ensures* { specs.bytes_at x }
+    ensures { result ≡ 7 }
+{
+    x
+}

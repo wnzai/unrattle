@@ -1,0 +1,7 @@
+#![dialect(Rust)]
+mod model;
+
+fn main() {
+    assert_eq!(model::Reading::Degrees(model::Degrees(5)).value(), 5);
+    assert_eq!(model::Reading::Missing.value(), 0);
+}

@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+
+fn only_seven(x: u8) -> u8
+    requires { x ≡ 7 }
+    ensures { result ≡ 7 }
+{x}
+
+fn broken(x: u8) -> u8
+    ensures { result ≡ 7 }
+{x}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("pre") => { only_seven(0); }
+        Some("post") => { broken(0); }
+        _ => assert_eq!(only_seven(7), 7),
+    }
+}

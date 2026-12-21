@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+ghost { from native.Nat use lt };
+
+#[total]
+fn unsupported(x: u8) -> u8
+    ensures { result ≡ specs.migrate x }
+{
+    x
+}

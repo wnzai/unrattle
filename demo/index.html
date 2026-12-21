@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UnRattle offline demo</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#2a2f3a;--fg:#e6e8ee;--mut:#9aa3b2;--acc:#f0a35e;--ok:#5fc98f;--bad:#ef6b6b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:32px 24px 48px}
+header h1{margin:0;font-size:30px;letter-spacing:-.01em}
+header h1 b{color:var(--acc)}
+header p{margin:6px 0 0;color:var(--mut)}
+.badge{display:inline-block;font:600 11px/1 var(--mono);padding:4px 7px;border-radius:4px;border:1px solid var(--line);color:var(--mut);margin-right:6px;text-transform:uppercase;letter-spacing:.04em}
+.badge.demo{color:var(--acc);border-color:#5a4128}
+.notice{margin:18px 0 22px;padding:10px 14px;border-left:3px solid var(--acc);background:#1b1712;color:#e9d6c2;font-size:14px}
+nav{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+nav button{font:600 14px system-ui,sans-serif;background:var(--panel);color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+nav button[aria-selected=true]{color:var(--fg);border-color:var(--acc)}
+.tab{display:none}.tab.on{display:block}
+.cmd{font:13px var(--mono);background:#0b0d10;border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0 0 12px;color:#cfd6e3;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cmd .exit{color:var(--mut)}.exit .z{color:var(--ok)}.exit .nz{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
+.pane h2{margin:0;padding:8px 12px;font:600 12px var(--mono);color:var(--mut);border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.pane h2 span:last-child{font-weight:400}
+pre{margin:0;padding:12px;font:12.5px/1.55 var(--mono);overflow:auto;white-space:pre;color:#d8dde7}
+.report pre{white-space:pre-wrap;word-break:break-word}
+.rej{color:#ff9a9a}.low{color:#9be0b6}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:26px 0 0}
+@media(max-width:860px){.summary{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0;color:var(--mut);font-size:13.5px}
+table{width:100%;border-collapse:collapse;margin-top:26px;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--mut);font-weight:600}
+td code,p code{font:12.5px var(--mono)}
+.okc{color:var(--ok)}.badc{color:var(--bad)}
+footer{margin-top:28px;color:var(--mut);font-size:12.5px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <span class="badge">offline</span><span class="badge">static</span><span class="badge demo">snapshot</span>
+  <h1><b>unrattle convert</b>: Rattle → Rust, locally, with a report</h1>
+  <p>It converts a narrow subset of Rattle's Rust dialect into a Rust 2024 Cargo project and writes <code>MIGRATION.md</code> listing every edit and every rejection.</p>
+</header>
+
+<div class="notice">Demo page. All code and reports are a static snapshot: the inputs are files under <code>tests/fixtures/</code>, and the outputs come from running <code>unrattle convert</code> on them. Nothing is computed in the browser and nothing is fetched from the network. Rattle's formal proofs do <strong>not</strong> carry over to the generated Rust.</div>
+
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-t="strict">Strict (default)</button>
+  <button role="tab" aria-selected="false" data-t="checked">--checked</button>
+  <button role="tab" aria-selected="false" data-t="audit">--audit</button>
+  <button role="tab" aria-selected="false" data-t="plain">Plain Rust dialect</button>
+</nav>
+
+<section class="tab on" id="strict">
+  <div class="cmd"><span>$ unrattle convert tests/fixtures/contracts.rt --out migrated</span><span class="exit">exit <span class="nz">1</span> · no project written</span></div>
+  <div class="grid">
+    <div class="pane"><h2><span>tests/fixtures/contracts.rt</span><span>Rattle input</span></h2><pre>#![dialect(Rust)]
+
+fn only_seven(x: u8) -&gt; u8
+    requires { x ≡ 7 }
+    ensures { result ≡ 7 }
+{x}
+
+fn broken(x: u8) -&gt; u8
+    ensures { result ≡ 7 }
+{x}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some(&quot;pre&quot;) =&gt; { only_seven(0); }
+        Some(&quot;post&quot;) =&gt; { broken(0); }
+        _ =&gt; assert_eq!(only_seven(7), 7),
+    }
+}
+</pre></div>
+    <div class="pane report"><h2><span>stderr: migration report</span><span>strict</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+<span class="rej">contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: &quot;x ≡ 7&quot; [rejected]</span>
+<span class="rej">contracts.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span>
+<span class="rej">contracts.rt:9: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span></pre></div>
+  </div>
+</section>
+
+<section class="tab" id="checked">
+  <div class="cmd"><span>$ unrattle convert tests/fixtures/contracts.rt --out checked --checked</span><span class="exit">exit <span class="z">0</span> · Cargo project written</span></div>
+  <div class="grid">
+    <div class="pane"><h2><span>tests/fixtures/contracts.rt</span><span>Rattle input</span></h2><pre>#![dialect(Rust)]
+
+fn only_seven(x: u8) -&gt; u8
+    requires { x ≡ 7 }
+    ensures { result ≡ 7 }
+{x}
+
+fn broken(x: u8) -&gt; u8
+    ensures { result ≡ 7 }
+{x}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some(&quot;pre&quot;) =&gt; { only_seven(0); }
+        Some(&quot;post&quot;) =&gt; { broken(0); }
+        _ =&gt; assert_eq!(only_seven(7), 7),
+    }
+}
+</pre></div>
+    <div class="pane"><h2><span>checked/src/main.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: Rust dialect (edition 2024). */
+
+fn only_seven(x: u8) -&gt; u8
+    /* UnRattle: requires checked at runtime. */
+    /* UnRattle: ensures checked at runtime. */
+{
+    { let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle requires failed&quot;); }
+{ let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle ensures failed&quot;); value }}
+
+fn broken(x: u8) -&gt; u8
+    /* UnRattle: ensures checked at runtime. */
+{{ let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle ensures failed&quot;); value }}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some(&quot;pre&quot;) =&gt; { only_seven(0); }
+        Some(&quot;post&quot;) =&gt; { broken(0); }
+        _ =&gt; assert_eq!(only_seven(7), 7),
+    }
+}
+</pre></div>
+    <div class="pane report"><h2><span>checked/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+<span class="low">contracts.rt:4: Added runtime requires assertion for &quot;x ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
+<span class="low">contracts.rt:5: Added runtime ensures assertion for &quot;result ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
+<span class="low">contracts.rt:9: Added runtime ensures assertion for &quot;result ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
+contracts.rt -&gt; src/main.rs</pre></div>
+    <div class="pane"><h2><span>checked/Cargo.toml</span><span>generated</span></h2><pre>[package]
+name = &quot;migrated-rattle&quot;
+version = &quot;0.1.0&quot;
+edition = &quot;2024&quot;
+publish = false
+
+[profile.dev]
+overflow-checks = true
+panic = &quot;abort&quot;
+
+[profile.release]
+overflow-checks = true
+panic = &quot;abort&quot;
+
+[[bin]]
+name = &quot;migrated-rattle&quot;
+path = &quot;src/main.rs&quot;
+</pre></div>
+  </div>
+</section>
+
+<section class="tab" id="audit">
+  <div class="cmd"><span>$ unrattle convert tests/fixtures/unsupported.rt --out audit --audit</span><span class="exit">exit <span class="z">0</span> · MIGRATION.md only</span></div>
+  <div class="grid">
+    <div class="pane"><h2><span>tests/fixtures/unsupported.rt</span><span>Rattle input</span></h2><pre>#![dialect(Rust)]
+ghost { from native.Nat use lt };
+
+#[total]
+fn unsupported(x: u8) -&gt; u8
+    ensures { result ≡ specs.migrate x }
+{
+    x
+}
+</pre></div>
+    <div class="pane report"><h2><span>audit/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">unsupported.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+<span class="rej">unsupported.rt:2: Unsupported ghost/proof-only syntax. [rejected]</span>
+<span class="rej">unsupported.rt:2: Unsupported or invalid Rust syntax: expected `!`. [rejected]</span>
+<span class="rej">unsupported.rt:4: Unsupported Rattle attribute &quot;#[total]&quot;; Rust cannot enforce its verification obligations. [rejected]</span>
+<span class="rej">unsupported.rt:6: Unconverted ensures: &quot;result ≡ specs.migrate x&quot;; surrounding source did not parse as Rust. [rejected]</span></pre></div>
+  </div>
+</section>
+
+<section class="tab" id="plain">
+  <div class="cmd"><span>$ unrattle convert tests/fixtures/plain.rt --out plain</span><span class="exit">exit <span class="z">0</span> · Cargo library written</span></div>
+  <div class="grid">
+    <div class="pane"><h2><span>tests/fixtures/plain.rt</span><span>Rattle input</span></h2><pre>#![dialect(Rust)] pub fn add_one(value: u32) -&gt; u32 { value + 1 }
+
+pub fn literal() -&gt; &amp;&#x27;static str {
+    /* Nested /* ghost requires { ignored } */ comment */
+    r#&quot;requires { do not edit } #![dialect(Rattle)]&quot;#
+}
+
+pub fn c_literal() -&gt; &amp;&#x27;static core::ffi::CStr {
+    cr#&quot;quote &quot; and ghost and ensures { ignored }&quot;#
+}
+</pre></div>
+    <div class="pane"><h2><span>plain/src/lib.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: Rust dialect (edition 2024). */ pub fn add_one(value: u32) -&gt; u32 { value + 1 }
+
+pub fn literal() -&gt; &amp;&#x27;static str {
+    /* Nested /* ghost requires { ignored } */ comment */
+    r#&quot;requires { do not edit } #![dialect(Rattle)]&quot;#
+}
+
+pub fn c_literal() -&gt; &amp;&#x27;static core::ffi::CStr {
+    cr#&quot;quote &quot; and ghost and ensures { ignored }&quot;#
+}
+</pre></div>
+  </div>
+</section>
+
+<div class="summary">
+  <div class="card"><h3>Strict</h3><p>Default mode. Any unsupported construct stops the run with a nonzero exit before anything is written.</p></div>
+  <div class="card"><h3>Checked</h3><p>Turns <code>requires { x ≡ N }</code> / <code>ensures { result ≡ N }</code> on unsigned free functions into runtime assertions. They only fire on executed calls.</p></div>
+  <div class="card"><h3>Audit</h3><p>Writes only <code>MIGRATION.md</code> with strict eligibility. Exits 0 once the audit completes, even if inputs are blocked.</p></div>
+</div>
+
+<table>
+  <caption style="text-align:left;color:var(--mut);font-size:13px;padding-bottom:6px">Upstream corpus in <code>tests/fixtures/official/</code> (6 unmodified Rattle samples, checked by <code>tests/cli.rs</code>, strict mode)</caption>
+  <thead><tr><th>Fixture</th><th>Result</th><th>Reason</th></tr></thead>
+  <tbody>
+    <tr><td><code>prime_explorer.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
+    <tr><td><code>sequences.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
+    <tr><td><code>settings_parser.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
+    <tr><td><code>shape_report.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
+    <tr><td><code>early_return.rt</code></td><td class="badc">rejected (expected)</td><td>Numeric <code>main</code> exit status needs manual migration to <code>ExitCode</code>.</td></tr>
+    <tr><td><code>unwrapping-sure.rt</code></td><td class="badc">rejected (expected)</td><td><code>#[total]</code>, <code>#[never_panics]</code>, <code>ensures</code> postconditions, and no <code>#![dialect(Rust)]</code> declaration.</td></tr>
+  </tbody>
+</table>
+
+<footer>Not supported, so it needs manual migration: AnTT files, ghost syntax, Rattle verification attributes, complex proofs, unsafe code. Output is syntax-checked only. Review dependencies, macros, module resolution and Rattle standard-library differences. Upstream fixtures © Anthropic PBC, Apache-2.0.</footer>
+</main>
+<script>
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));
+}));
+</script>
+</body>
+</html>

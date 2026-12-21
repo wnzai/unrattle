@@ -1,0 +1,123 @@
+# UnRattle
+
+**`unrattle convert` 在本地、离线地把 Rattle `.rt` 源码转换成普通的 Rust 2024
+Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一处拒绝。** 不联网，
+不需要 Rattle 编译器，也不继承任何形式化证明。
+
+[English](README.md) · [离线演示](demo/index.html) ·
+[样例来源](tests/fixtures/official/README.md)
+
+![UnRattle：Rattle 到 Rust，可审计](demo/social-preview.svg)
+
+## 范围与边界
+
+- **只支持窄子集。** 仅处理 Rattle *Rust dialect*（`#![dialect(Rust)]`）中的
+  受限子集。AnTT 文件、ghost 语法、Rattle 验证属性（如 `#[total]`、
+  `#[never_panics]`）和复杂 proof 只会被报告，需要人工迁移，不会被翻译。
+- **证明不会自动继承。** Rattle 的形式化证明和验证保证不会转移到生成的 Rust
+  代码中。checked 模式只对一种很窄的契约写法生成运行时断言，且只在调用实际执行
+  时检查。
+- **只做语法检查。** 生成的代码只经过 Rust 语法检查。Cargo 依赖解析、宏展开、
+  模块解析、目标平台相关行为，以及 Rattle 标准库差异都需要人工复核。
+- **实测数字。** `tests/cli.rs` 中有 7 个集成测试。仓库固定了 6 个未修改的上游
+  Rattle 官方样例：4 个在 strict 模式下转换并运行成功；2 个按预期被拒绝，
+  `early_return.rt` 使用了 Rattle 的数字型 `main` 退出码，`unwrapping-sure.rt`
+  含验证属性和 `ensures` 后置条件，且没有显式 `#![dialect(Rust)]` 声明。
+
+## 安装
+
+需要 Rust 1.88 或更高版本。Cargo 依赖已放在 `vendor/` 中，
+`.cargo/config.toml` 会把 crates.io 指向它，因此构建无需联网。
+
+```sh
+cargo build --offline --locked
+./target/debug/unrattle --help
+# Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
+```
+
+## 运行示例
+
+```sh
+./target/debug/unrattle convert input.rt --out migrated              # strict（默认）
+./target/debug/unrattle convert input-dir --out checked --checked
+./target/debug/unrattle convert input-dir --out audit --audit
+```
+
+## 三种模式
+
+| 模式 | 参数 | 输出 | 退出码 |
+| --- | --- | --- | --- |
+| Strict | 默认 | 所有输入均可转换时，写出 Cargo 项目和 `MIGRATION.md` | 有任何阻断项即非零退出，报告输出到 stderr，不写任何项目 |
+| Checked | `--checked` | 同 strict，但把受支持的契约降级为运行时断言 | 仍有阻断项时非零退出 |
+| Audit | `--audit` | 只写 `MIGRATION.md`，按 strict 规则判定可转换性 | 审计完成即返回 `0`，即使存在阻断项 |
+
+**Checked** 支持的写法：参数为普通无符号整数时的 `requires { x ≡ 7 }`，以及
+返回类型为无符号整数、函数体只有一个整数字面量或标识符时的
+`ensures { result ≡ 7 }`。`≡` 两侧必须有空格。仅限普通自由函数，断言在 release
+构建中同样生效。其他契约仍会阻断转换。
+
+## 输入目录
+
+目录根部或 `src/` 下应包含 `main.rt`、`lib.rt`、`main.rs` 或 `lib.rs`。
+如果这两个位置之一恰好只有一个顶层源文件，可以使用自定义入口文件名：含顶层
+`main` 的自定义入口生成 binary，否则生成 library。转换器保留源码相对的模块路径，
+并把 `.rt` 扩展名改为 `.rs`。每个 `.rt` 文件都必须显式声明 `#![dialect(Rust)]`。
+单个输入文件被视为独立的 Cargo target。
+
+## Cargo 输出
+
+输出路径必须不存在或为空目录。转换后的项目包含 `Cargo.toml`、`src/…` 和
+`MIGRATION.md`。生成的 `Cargo.toml` 在 dev 和 release profile 中都开启溢出检查，
+panic 时 abort：
+
+```toml
+[profile.dev]
+overflow-checks = true
+panic = "abort"
+
+[profile.release]
+overflow-checks = true
+panic = "abort"
+```
+
+## 迁移报告
+
+`MIGRATION.md` 记录保留的属性、被降级的 dialect 标记和断言，以及被拒绝的结构，
+每条都带输入相对路径、行号和原因。以下是 `tests/fixtures/contracts.rt` 在 strict
+模式下的报告片段：
+
+```text
+contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
+```
+
+对目录输入，转换器会在整个目录树中查找 AnTT 附属文件；单文件输入只检查该文件。
+
+## 限制
+
+- 不支持、需人工迁移：AnTT 文件、ghost 语法、Rattle 验证属性、复杂 proof、
+  unsafe 代码、Rattle 的数字型 `main` 退出码。
+- 不继承形式化证明，运行时断言只覆盖上面列出的契约子集。
+- 生成项目只经过语法检查，依赖、宏、模块解析和标准库差异需人工复核。
+
+## 离线测试与 CI
+
+```sh
+cargo fmt --check
+cargo test --offline --locked -- --nocapture
+```
+
+集成测试会离线构建并运行生成的项目。
+[.github/workflows/ci.yml](.github/workflows/ci.yml) 运行同样的两条命令。
+
+## 演示
+
+[demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从
+磁盘打开。页面中的代码和报告都是快照，输入取自 `tests/fixtures/`，输出来自对这些
+文件运行 `unrattle convert` 的结果。`demo/social-preview.svg` 和
+`demo/social-preview.png` 是社交预览图，内容取自同一 fixture 并做了删节。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。`tests/fixtures/official/` 中的上游样例保留其
+Apache-2.0 许可证和 NOTICE。

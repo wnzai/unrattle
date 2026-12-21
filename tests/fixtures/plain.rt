@@ -1,0 +1,10 @@
+#![dialect(Rust)] pub fn add_one(value: u32) -> u32 { value + 1 }
+
+pub fn literal() -> &'static str {
+    /* Nested /* ghost requires { ignored } */ comment */
+    r#"requires { do not edit } #![dialect(Rattle)]"#
+}
+
+pub fn c_literal() -> &'static core::ffi::CStr {
+    cr#"quote " and ghost and ensures { ignored }"#
+}
