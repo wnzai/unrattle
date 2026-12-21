@@ -51,6 +51,16 @@ fn extension(path: &Path) -> Option<&str> {
     path.extension().and_then(OsStr::to_str)
 }
 
+/// Report paths use `/` on every platform so MIGRATION.md is identical across hosts.
+fn slash(path: &Path) -> String {
+    let text = path.display().to_string();
+    if std::path::MAIN_SEPARATOR == '\\' {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -165,14 +175,14 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, String> {
             proof_files += 1;
             entries.push_str(&format!(
                 "    {}:1: AnTT proof/specification file requires manual migration. [rejected]\n",
-                display.display()
+                slash(display)
             ));
             continue;
         }
         let Ok(relative) = file.strip_prefix(base) else {
             entries.push_str(&format!(
                 "    {}: outside the selected source root. [excluded]\n",
-                display.display()
+                slash(display)
             ));
             continue;
         };
@@ -210,7 +220,7 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, String> {
         for finding in converted.findings {
             entries.push_str(&format!(
                 "    {}:{}: {} [{}]\n",
-                display.display(),
+                slash(display),
                 finding.line,
                 finding.message,
                 finding.disposition.label()
@@ -220,8 +230,8 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, String> {
         if destinations.get(&target).is_some_and(|count| *count > 1) {
             entries.push_str(&format!(
                 "    {}:1: multiple sources map to src/{}. [rejected]\n",
-                display.display(),
-                target.display()
+                slash(display),
+                slash(&target)
             ));
             failed = true;
         }
@@ -232,7 +242,7 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, String> {
             } else {
                 entries.push_str(&format!(
                     "    {}:1: Cargo target path needs UTF-8 without control characters. [rejected]\n",
-                    display.display()
+                    slash(display)
                 ));
                 failed = true;
             }
@@ -243,8 +253,8 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, String> {
             migrated += 1;
             entries.push_str(&format!(
                 "    {} -> src/{}\n",
-                display.display(),
-                target.display()
+                slash(display),
+                slash(&target)
             ));
             output.push((target, converted.rust));
         }
