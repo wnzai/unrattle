@@ -22,7 +22,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             executable: unrattle
             format: tar.gz
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             executable: unrattle
             format: tar.gz
@@ -52,15 +52,17 @@ jobs:
       - name: Check CLI and package binaries
         run: |
           binary="target/$TARGET/release/$EXECUTABLE"
+          PYTHON=python3
+          "$PYTHON" -c 'import sys' 2>/dev/null || PYTHON=python
           "$binary" --help | tr -d '\r' | grep -Fx 'Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]'
-          VERSION="$(cargo +"$RUST_VERSION" metadata --offline --locked --no-deps --format-version 1 | python -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+          VERSION="$(cargo +"$RUST_VERSION" metadata --offline --locked --no-deps --format-version 1 | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           export VERSION
           test "$("$binary" --version | tr -d '\r')" = "unrattle $VERSION"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
             test "$GITHUB_REF_NAME" = "v$VERSION"
           fi
-          python - <<'PY'
+          "$PYTHON" - <<'PY'
           import hashlib
           import os
           from pathlib import Path
@@ -87,7 +89,7 @@ jobs:
               f"{digest}  {archive.name}\n".encode("ascii")
           )
           PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02c # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unrattle-${{ matrix.target }}
           path: dist/

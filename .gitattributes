@@ -1,0 +1,3 @@
+# Keep checkouts byte-identical on every platform. Vendored crates are verified
+# against .cargo-checksum.json, and fixtures are compared byte for byte.
+* -text
