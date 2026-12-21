@@ -51,6 +51,7 @@ p{margin:0 0 1rem;max-width:44rem}
 .hero{grid-template-columns:minmax(0,1fr)}
 .hero-media img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line)}
 .brand .un{color:var(--acc)}
+.pg-shot img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line);margin:1rem 0}
 .term{margin:1.5rem 0 0;overflow-x:auto;border-radius:12px}
 .term img{width:100%;min-width:640px;height:auto;display:block;border-radius:12px}
 .cta{display:flex;flex-wrap:wrap;gap:.75rem;margin:1.5rem 0 1rem}
@@ -128,6 +129,7 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
   </a>
   <nav aria-label="Main">
     <ul>
+      <li><a href="playground/">Playground</a></li>
       <li><a href="#example">Example</a></li>
       <li><a href="#modes">Modes</a></li>
       <li><a href="#install">Install</a></li>
@@ -143,7 +145,8 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
       <h1 id="hero-title">Migrate Rattle to <em>portable Rust</em>.</h1>
       <p class="lede"><code>unrattle convert</code> turns a narrow subset of Rattle’s Rust dialect into a plain Rust 2024 Cargo project. It runs locally and offline, and writes <code>MIGRATION.md</code> with every edit and every rejection.</p>
       <div class="cta">
-        <a class="btn primary" href="#install">Install the CLI</a>
+        <a class="btn primary" href="playground/">▶ Try it in your browser</a>
+        <a class="btn ghost" href="#install">Install the CLI</a>
         <a class="btn ghost" href="demo/">Open the offline demo</a>
         <a class="btn ghost" href="https://github.com/wunianze666-netizen/unrattle">View on GitHub</a>
       </div>
@@ -159,6 +162,18 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
       <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
       <img src="assets/hero.svg" width="1200" height="620" alt="Upstream Rattle word_frequency source next to the Rust that UnRattle generates; only the dialect line changes. 76 of 97 upstream programs print identical output after conversion, at 10.7 ms per 1,000 lines.">
     </picture>
+  </section>
+
+  <section id="playground" class="wrap" aria-labelledby="playground-title">
+    <h2 id="playground-title">Try it in your browser</h2>
+    <p>The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
+    <a class="pg-shot" href="playground/">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/playground-dark.png">
+        <img src="assets/playground.png" width="1280" height="820" loading="lazy" alt="UnRattle Playground: Rattle source on the left with rejected lines 3 and 5 highlighted, the strict-mode report on the right.">
+      </picture>
+    </a>
+    <p class="note">239 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
   </section>
 
   <section id="example" class="wrap" aria-labelledby="example-title">

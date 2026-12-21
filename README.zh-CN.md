@@ -16,7 +16,7 @@
 [![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
 [![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
 
-**[快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/) · [支持矩阵](docs/support-matrix.md) · [上游实测](README.md#upstream-measurements) · [离线演示](demo/index.html)**
+**[▶ 在线试用](https://wunianze666-netizen.github.io/unrattle/playground/) · [快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/) · [支持矩阵](docs/support-matrix.md) · [上游实测](README.md#upstream-measurements) · [离线演示](demo/index.html)**
 
 </div>
 
@@ -28,6 +28,21 @@
 </div>
 
 <p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/"><b>▶ 在浏览器里直接试用</b></a>
+  <br />
+  <sub>无需安装。转换器以 WebAssembly 在本地运行，代码不会上传。</sub>
+</p>
+
+<p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
+      <img src="docs/assets/playground.png" alt="UnRattle 在线试用：左侧为 Rattle 源码，第 3、5 行被标为拒绝；右侧为 strict 模式报告，可切换 strict、checked、audit 三种模式。" width="900" />
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <img src="docs/assets/terminal.gif" alt="终端动图：unrattle new、unrattle convert、cargo run 输出与上游 expected.txt 一致，以及 strict 模式拒绝 linear_drop.rt 第 3 行。" width="860" />
   <br />
   <sub>终端动图，用 <a href="https://github.com/asciinema/agg">agg</a> 根据真实命令输出生成（<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>）：<code>new</code>、转换、<code>cargo run</code> 与上游一致、strict 模式报出行号的拒绝。</sub>
@@ -35,6 +50,26 @@
 
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
 > 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
+
+## 在线试用
+
+[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/) 在浏览器中运行转换器。它和 CLI 是同一份
+`unrattle::project::migrate` 代码，编译为 WebAssembly（`wasm/`），页面不向自身以外的任何地址发请求。
+
+- 左侧编辑 Rattle 源码，右侧实时显示生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒绝的行会高亮并给出原因。
+- 可切换 strict、checked、audit；内置 12 个示例、6 个上游 `first_programs` 和 4 个故意被拒绝的输入。
+- 可把生成的 Cargo 项目下载为 `.zip`，或用 URL hash 分享代码。
+- 界面有英文和简体中文，跟随浏览器语言；亮暗主题跟随系统。
+
+2026-12-22 在 Apple M5、无界面 Chrome、release 构建下实测：
+
+| | |
+| --- | --- |
+| WebAssembly 体积 | 895,875 字节，**gzip -9 后 239 KB**（`unrattle_wasm_bg.wasm`），另有 2.8 KB（gzip）JS 胶水代码 |
+| 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 10.7 ms） |
+| wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 177/177 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
+
+复现命令见 [README](README.md#playground)。
 
 ## 范围与边界
 

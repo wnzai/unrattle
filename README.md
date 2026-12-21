@@ -16,7 +16,7 @@
 [![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
 [![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
 
-**[Quick start](#quick-start) · [Install](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html)**
+**[▶ Try in browser](https://wunianze666-netizen.github.io/unrattle/playground/) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html)**
 
 </div>
 
@@ -28,6 +28,21 @@
 </div>
 
 <p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/"><b>▶ Try it in your browser</b></a>
+  <br />
+  <sub>No install. The converter runs locally as WebAssembly; your code is never uploaded.</sub>
+</p>
+
+<p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
+      <img src="docs/assets/playground.png" alt="UnRattle Playground: Rattle source on the left with rejected lines 3 and 5 highlighted, the strict-mode report on the right, and strict, checked and audit mode switches." width="900" />
+    </picture>
+  </a>
+</p>
+
+<p align="center">
   <img src="docs/assets/terminal.gif" alt="Animated terminal recording: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3." width="860" />
   <br />
   <sub>Recording rendered with <a href="https://github.com/asciinema/agg">agg</a> from real command output (<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>): <code>new</code>, convert, <code>cargo run</code> matching upstream, and a strict rejection with its line number.</sub>
@@ -36,6 +51,40 @@
 > **Proofs are not inherited.** The generated Rust carries none of Rattle's
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
+
+## Playground
+
+[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/) runs the converter in the browser. It is the
+same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
+(`wasm/`), and the page makes no requests outside its own origin.
+
+- Edit Rattle source on the left; the generated Rust, `MIGRATION.md` and
+  `Cargo.toml` update on the right. Rejected lines are highlighted with their reason.
+- Switch between strict, checked and audit. Pick one of 12 samples, 6 upstream
+  `first_programs`, or 4 inputs that are rejected on purpose.
+- Download the generated Cargo project as a `.zip`, or share the code in the URL hash.
+- English and Simplified Chinese, following the browser language; light and dark follow the system.
+
+Measured on 2026-12-22, Apple M5, Chrome headless, release build:
+
+| | |
+| --- | --- |
+| WebAssembly size | 895,875 bytes, **239 KB with gzip -9** (`unrattle_wasm_bg.wasm`), plus 2.8 KB gzipped JS glue |
+| Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 10.7 ms) |
+| wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 177/177 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
+
+Reproduce:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.130
+cargo build --release --offline --locked
+sh scripts/build-wasm.sh                      # prints raw and gzip sizes
+node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle tests/fixtures/samples/*
+node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/rattle/library/std audit
+python3 -m http.server 8770 --directory site &
+node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
+```
 
 ## Quick start
 
