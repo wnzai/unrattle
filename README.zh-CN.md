@@ -1,14 +1,37 @@
-# UnRattle
+<div align="center">
 
-**`unrattle convert` 在本地、离线地把 Rattle `.rt` 源码转换成普通的 Rust 2024
-Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一处拒绝。** 不联网，
-不需要 Rattle 编译器，也不继承任何形式化证明。
+[English](README.md) · **简体中文**
 
-[English](README.md) · [官网源码](site/index.html) ·
-[安装](docs/installation.md) · [离线演示](demo/index.html) ·
-[样例来源](tests/fixtures/official/README.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+</picture>
 
-![UnRattle：把 Rattle 迁移为可移植 Rust](docs/assets/social-preview.svg)
+### 输入 Rattle 的 Rust dialect，输出普通的 Rust 2024 Cargo 项目。
+
+`unrattle convert` 在本地离线运行，并生成 `MIGRATION.md`，逐条记录每一处修改和拒绝及其文件和行号。不联网，不需要 Rattle 编译器，也不继承任何形式化证明。
+
+[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+
+**[快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/) · [支持矩阵](docs/support-matrix.md) · [上游实测](README.md#upstream-measurements) · [离线演示](demo/index.html)**
+
+</div>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
+  <img src="docs/assets/hero.svg" alt="上游 Rattle word_frequency 源码与 UnRattle 生成的 Rust 对照，只有 dialect 一行发生变化。97 个上游程序中 76 个转换后输出完全一致，速度为每千行 10.7 ms。" width="1200" />
+</picture>
+</div>
+
+<p align="center">
+  <img src="docs/assets/terminal.svg" alt="终端录制：unrattle new、unrattle convert、cargo run 输出与上游 expected.txt 一致，以及 strict 模式拒绝 linear_drop.rt 第 3 行。" width="860" />
+  <br />
+  <sub>终端录制，由 <a href="scripts/brand/terminal.py"><code>scripts/brand/terminal.py</code></a> 根据真实命令输出生成：<code>new</code>、转换、<code>cargo run</code> 与上游一致、strict 模式报出行号的拒绝。</sub>
+</p>
 
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
 > 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
@@ -148,14 +171,17 @@ cargo test --offline --locked -- --nocapture
 
 ## 官网与演示
 
-[site/index.html](site/index.html) 是自包含的官网页面，CSS 和 SVG 均内嵌，不发出
-网络请求。本地预览和可选的 GitHub Pages workflow 见 [site/README.md](site/README.md)。
+[site/index.html](site/index.html) 是官网页面，发布在
+<https://wunianze666-netizen.github.io/unrattle/>。CSS 内嵌，只加载自身的图片，
+不向第三方发出请求。本地预览、Pages workflow 和品牌资产说明见 [site/README.md](site/README.md)。
 
 [demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从
 磁盘打开。页面中的代码和报告都是快照，输入取自 `tests/fixtures/`，输出来自对这些
-文件运行 `unrattle convert` 的结果。`docs/assets/social-preview.svg` 和
-`docs/assets/social-preview.png`（1280×640）是 GitHub 社交预览图，内容取自同一
-fixture 并做了删节。原 `demo/social-preview.*` 保留以兼容已有链接。
+文件运行 `unrattle convert` 的结果。
+
+logo、主视觉、终端录制和 1280×640 社交预览图都在 [docs/assets/](docs/assets/)，
+生成脚本在 [scripts/brand/](scripts/brand/)，文件清单见
+[site/README.md](site/README.md#brand-assets)。
 
 ## 许可证
 

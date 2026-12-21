@@ -1,15 +1,37 @@
-# UnRattle
+<div align="center">
 
-**`unrattle convert` turns Rattle `.rt` sources into a plain Rust 2024 Cargo
-project, locally and offline, and writes a `MIGRATION.md` that records every
-edit and every rejection.** No network, no Rattle compiler, and no proof
-carryover.
+**English** · [简体中文](README.zh-CN.md)
 
-[中文说明](README.zh-CN.md) · [Website source](site/index.html) ·
-[Install](docs/installation.md) · [Offline demo](demo/index.html) ·
-[Fixture provenance](tests/fixtures/official/README.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+</picture>
 
-![UnRattle: migrate Rattle to portable Rust](docs/assets/social-preview.svg)
+### Rattle's Rust dialect in, a plain Rust 2024 Cargo project out.
+
+`unrattle convert` runs locally and offline, and writes a `MIGRATION.md` that records every edit and every rejection with its file and line. No network, no Rattle compiler, and no proof carryover.
+
+[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+
+**[Quick start](#quick-start) · [Install](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html)**
+
+</div>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
+  <img src="docs/assets/hero.svg" alt="Upstream Rattle word_frequency source next to the Rust that UnRattle generates; only the dialect line changes. 76 of 97 upstream programs print identical output after conversion, at 10.7 ms per 1,000 lines." width="1200" />
+</picture>
+</div>
+
+<p align="center">
+  <img src="docs/assets/terminal.svg" alt="Recorded terminal session: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3." width="860" />
+  <br />
+  <sub>Recorded session, generated from real command output by <a href="scripts/brand/terminal.py"><code>scripts/brand/terminal.py</code></a>: <code>new</code>, convert, <code>cargo run</code> matching upstream, and a strict rejection with its line number.</sub>
+</p>
 
 > **Proofs are not inherited.** The generated Rust carries none of Rattle's
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
@@ -209,16 +231,19 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 ## Website and demo
 
-[site/index.html](site/index.html) is a self-contained landing page with inline
-CSS and SVG and no network requests. [site/README.md](site/README.md) explains
-local preview and the optional GitHub Pages workflow.
+[site/index.html](site/index.html) is the landing page, published at
+<https://wunianze666-netizen.github.io/unrattle/>. It uses inline CSS, loads only
+its own images, and makes no third-party requests. [site/README.md](site/README.md)
+explains local preview, the Pages workflow, and the brand assets.
 
 [demo/index.html](demo/index.html) is a single static page with no external
 requests. Open it straight from disk. Its code samples come from
 `tests/fixtures/` and the converter's output for those files. Nothing on the
-page is computed live. `docs/assets/social-preview.svg` and `docs/assets/social-preview.png`
-(1280×640) are the GitHub social preview, abridged from the same fixture. The
-earlier `demo/social-preview.*` images are kept for existing links.
+page is computed live.
+
+Logo, hero, terminal recording and the 1280×640 social preview are in
+[docs/assets/](docs/assets/). The generators are in [scripts/brand/](scripts/brand/),
+and [site/README.md](site/README.md#brand-assets) lists each file.
 
 ## License
 
