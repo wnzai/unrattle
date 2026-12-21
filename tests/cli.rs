@@ -248,7 +248,12 @@ fn upstream_corpus() {
             failures += 1;
         } else {
             success(result);
-            success(cargo(&project, "run", &[]));
+            let run = cargo(&project, "run", &["--quiet"]);
+            let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+            success(run);
+            let expected =
+                fs::read_to_string(upstream.join(format!("expected/{name}.txt"))).unwrap();
+            assert_eq!(stdout, expected, "{name} output differs from upstream");
             passes += 1;
         }
     }

@@ -4,6 +4,10 @@ The Rattle source files here are unmodified copies from
 [anthropics/rattle at 3237c1496bb7566637d2bacf51c67d8c984d4e56](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56).
 They retain their Apache-2.0 license and notice.
 
+`expected/*.txt` are the upstream `expected.txt` files for the four programs
+that convert; the integration test compares each migrated program's stdout
+with them.
+
 | Fixture | Upstream path | Strict-mode result |
 | --- | --- | --- |
 | `prime_explorer.rt` | `rattle/tests/first_programs/prime_explorer/src/main.rt` | Converted and ran |
