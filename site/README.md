@@ -16,7 +16,7 @@ mkdir -p "$site_output/demo" "$site_output/assets"
 cp site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
 cp demo/index.html "$site_output/demo/"
 cp docs/assets/social-preview.svg docs/assets/social-preview.png \
-   docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg "$site_output/assets/"
+   docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif "$site_output/assets/"
 python3 -m http.server 8000 --directory "$site_output"
 ```
 
@@ -45,7 +45,8 @@ All images are under `docs/assets/`. The SVGs are hand-written; the scripts in
 | `logo.svg`, `logo-dark.svg` | Icon and wordmark for light and dark backgrounds | hand-written |
 | `logo-mark-{16,32,48,180,512}.png`, `logo.png`, `logo-dark.png`, `favicon.ico` | Raster exports | `sh scripts/brand/export.sh` |
 | `hero.svg`, `hero-dark.svg` | Upstream `word_frequency` source next to the converter's real output, plus measured numbers | `python3 -I scripts/brand/hero.py target/release/unrattle` |
-| `terminal.svg` | Terminal session rendered from real command output | `python3 -I scripts/brand/terminal.py target/release/unrattle docs/assets/terminal.svg` |
+| `terminal.gif` | Animated terminal session (README and site), rendered by [agg](https://github.com/asciinema/agg) from `terminal.cast` | `sh scripts/brand/gif.sh target/release/unrattle <agg>` |
+| `terminal.cast`, `terminal.svg` | The same real command output as an asciicast and as a static SVG | `scripts/brand/terminal.py`, run by `gif.sh` |
 | `social-preview.svg`, `social-preview.png` | 1280×640 GitHub social preview | hand-written SVG, PNG from `export.sh` |
 
 Colors: rust orange `#e8692c` in the mark, `#b4470f` on light and `#f08a4b` on

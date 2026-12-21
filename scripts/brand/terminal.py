@@ -1,6 +1,12 @@
 """Run the README demo commands for real and render their output as an SVG terminal.
 
-    python3 -I scripts/brand/terminal.py <unrattle-binary> docs/assets/terminal.svg
+    python3 -I scripts/brand/terminal.py <unrattle-binary> docs/assets/terminal.svg [terminal.cast]
+
+With a third argument it also writes an asciicast v2 recording of the same
+captured output, typed out command by command. Render it to a GIF with agg
+(https://github.com/asciinema/agg), headless:
+
+    agg --font-size 15 --theme 101216,c9d1dc terminal.cast docs/assets/terminal.gif
 
 Needs cargo on PATH. Every line in the image is captured from these commands;
 the reject step is filtered to the report lines with grep-like matching.
@@ -16,6 +22,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = str(pathlib.Path(sys.argv[1]).resolve())
 OUT = pathlib.Path(sys.argv[2])
+CAST = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
 
 work = pathlib.Path(tempfile.mkdtemp())
 shutil.copytree(ROOT / "tests/fixtures/official/first_programs/word_frequency", work / "word_frequency")
@@ -57,12 +64,13 @@ for index, (title, commands) in enumerate(steps):
     for shown, lines, code in commands:
         rows.append(("cmd", shown, index))
         for line in lines:
+            kind = "bad" if "[rejected]" in line else "out"
             while len(line) > CHARS:
                 cut = line.rfind(" ", 0, CHARS)
                 cut = cut if cut > 40 else CHARS
-                rows.append(("out", line[:cut], index))
+                rows.append((kind, line[:cut], index))
                 line = "  " + line[cut:].lstrip()
-            rows.append(("bad" if "[rejected]" in line else "out", line, index))
+            rows.append((kind, line, index))
         rows.append(("exit", f"exit {code}", index))
     rows.append(("gap", "", index))
 rows.pop()
@@ -95,3 +103,36 @@ for kind, text, index in rows:
 parts.append("</svg>\n")
 OUT.write_text("\n".join(parts))
 print(f"wrote {OUT} ({len(rows)} rows)")
+
+if CAST:
+    import json
+
+    ESC = "\x1b["
+    color = {"title": "90", "cmd": "97", "out": "37", "bad": "91", "exit": "92", "nz": "91"}
+    events, clock = [], 0.5
+
+    def emit(text, pause):
+        global clock
+        events.append([round(clock, 3), "o", text])
+        clock += pause
+
+    # Replay the same wrapped rows as the SVG, typing each command.
+    for kind, text, _ in rows:
+        if kind == "cmd":
+            emit(f"{ESC}38;5;209m$ {ESC}0m", 0.25)
+            for char in text:
+                emit(f"{ESC}{color['cmd']}m{char}{ESC}0m", 0.035)
+            emit("\r\n", 0.5)
+        elif kind == "exit":
+            emit(f"{ESC}{color['exit' if text == 'exit 0' else 'nz']}m[{text}]{ESC}0m\r\n", 1.0)
+        elif kind == "gap":
+            emit("\r\n", 0.4)
+        else:
+            emit(f"{ESC}{color[kind]}m{text}{ESC}0m\r\n", 0.6 if kind == "title" else 0.06)
+    emit("", 2.5)
+    width = max(len(text) for _, text, _ in rows) + 2
+    # One spare row for the cursor, so the first line never scrolls away.
+    header = {"version": 2, "width": max(width, 80), "height": len(rows) + 1,
+              "title": "unrattle — recorded session", "env": {"TERM": "xterm-256color"}}
+    CAST.write_text("\n".join([json.dumps(header)] + [json.dumps(event) for event in events]) + "\n")
+    print(f"wrote {CAST} ({len(events)} events, {clock:.1f}s)")

@@ -28,9 +28,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/terminal.svg" alt="Recorded terminal session: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3." width="860" />
+  <img src="docs/assets/terminal.gif" alt="Animated terminal recording: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3." width="860" />
   <br />
-  <sub>Recorded session, generated from real command output by <a href="scripts/brand/terminal.py"><code>scripts/brand/terminal.py</code></a>: <code>new</code>, convert, <code>cargo run</code> matching upstream, and a strict rejection with its line number.</sub>
+  <sub>Recording rendered with <a href="https://github.com/asciinema/agg">agg</a> from real command output (<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>): <code>new</code>, convert, <code>cargo run</code> matching upstream, and a strict rejection with its line number.</sub>
 </p>
 
 > **Proofs are not inherited.** The generated Rust carries none of Rattle's

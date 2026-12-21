@@ -28,9 +28,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/terminal.svg" alt="终端录制：unrattle new、unrattle convert、cargo run 输出与上游 expected.txt 一致，以及 strict 模式拒绝 linear_drop.rt 第 3 行。" width="860" />
+  <img src="docs/assets/terminal.gif" alt="终端动图：unrattle new、unrattle convert、cargo run 输出与上游 expected.txt 一致，以及 strict 模式拒绝 linear_drop.rt 第 3 行。" width="860" />
   <br />
-  <sub>终端录制，由 <a href="scripts/brand/terminal.py"><code>scripts/brand/terminal.py</code></a> 根据真实命令输出生成：<code>new</code>、转换、<code>cargo run</code> 与上游一致、strict 模式报出行号的拒绝。</sub>
+  <sub>终端动图，用 <a href="https://github.com/asciinema/agg">agg</a> 根据真实命令输出生成（<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>）：<code>new</code>、转换、<code>cargo run</code> 与上游一致、strict 模式报出行号的拒绝。</sub>
 </p>
 
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
