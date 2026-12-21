@@ -23,8 +23,9 @@ Cargo 项目，并生成 `MIGRATION.md`，逐条记录每一处修改和每一�
   时检查。
 - **只做语法检查。** 生成的代码只经过 Rust 语法检查。Cargo 依赖解析、宏展开、
   模块解析、目标平台相关行为，以及 Rattle 标准库差异都需要人工复核。
-- **实测数字。** `tests/cli.rs` 中有 7 个集成测试。仓库固定了 6 个未修改的上游
-  Rattle 官方样例：4 个在 strict 模式下转换并运行成功；2 个按预期被拒绝，
+- **实测数字。** `tests/cli.rs` 中有 8 个集成测试。仓库固定了 6 个未修改的上游
+  Rattle 官方样例：4 个在 strict 模式下转换并运行成功，标准输出与上游
+  `expected.txt` 逐字节一致；2 个按预期被拒绝，
   `early_return.rt` 使用了 Rattle 的数字型 `main` 退出码，`unwrapping-sure.rt`
   含验证属性和 `ensures` 后置条件，且没有显式 `#![dialect(Rust)]` 声明。
 
@@ -63,7 +64,7 @@ cargo build --offline --locked
 
 **Checked** 支持的写法：参数为普通无符号整数时的 `requires { x ≡ 7 }`，以及
 返回类型为无符号整数、函数体只有一个整数字面量或标识符时的
-`ensures { result ≡ 7 }`。`≡` 两侧必须有空格。仅限普通自由函数，断言在 release
+`ensures { result ≡ 7 }`。常量必须在参数或返回类型的取值范围内。`≡` 两侧必须有空格。仅限普通自由函数，断言在 release
 构建中同样生效。其他契约仍会阻断转换。
 
 ## 输入目录

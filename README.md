@@ -37,7 +37,8 @@ What it is, at a glance:
 - **Auditable.** Each retained attribute, lowered marker, added assertion and
   rejected construct is listed with its file, line and reason.
 - **Measured on a small corpus.** Six unmodified upstream Rattle samples are
-  checked by the integration tests. Four convert and run in strict mode. Two are
+  checked by the integration tests. Four convert and run in strict mode, with
+  stdout identical to upstream's expected output. Two are
   rejected as expected: one uses a numeric `main` exit status, the other has
   verification attributes, postconditions and no `#![dialect(Rust)]`
   declaration.
@@ -55,8 +56,8 @@ What it is, at a glance:
 
 **Checked** accepts `requires { x ≡ 7 }` for a plain unsigned integer
 parameter and `ensures { result ≡ 7 }` for an unsigned return type with a
-single integer literal or identifier as its body. These patterns require
-whitespace around `≡`. Checks are limited to plain free functions and remain
+single integer literal or identifier as its body. The constant must fit the
+parameter or return type. These patterns require whitespace around `≡`. Checks are limited to plain free functions and remain
 active in release builds. Other contracts still block conversion.
 
 ## Input and output
@@ -113,12 +114,13 @@ cargo fmt --check
 cargo test --offline --locked -- --nocapture
 ```
 
-`tests/cli.rs` holds 7 integration tests. They also build and run generated
+`tests/cli.rs` holds 8 integration tests. They also build and run generated
 projects offline. The pinned upstream corpus includes six unmodified sources.
-Four converted and ran successfully in strict mode. Two were blocked:
+Four converted and ran successfully in strict mode, and each program's stdout
+matches the upstream `expected.txt` byte for byte. Two were blocked:
 `early_return.rt` uses Rattle's numeric entry point, and `unwrapping-sure.rt`
-has verification attributes and AnTT postconditions and relies on its original
-dialect context. See [fixture provenance](tests/fixtures/official/README.md).
+has verification attributes and `ensures` postconditions and no explicit
+`#![dialect(Rust)]` declaration. See [fixture provenance](tests/fixtures/official/README.md).
 
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the same two
 commands.

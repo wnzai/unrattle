@@ -61,5 +61,5 @@
     <text x="64" y="540"><tspan fill="#a9b1bf">MIGRATION.md </tspan><tspan class="g">contracts.rt:4: Added runtime requires assertion for "x ≡ 7" … [lowered]</tspan></text>
   </g>
   <line x1="64" y1="566" x2="1216" y2="566" stroke="#2c323d"/>
-  <text x="64" y="604" class="sans" font-size="20" fill="#e8ebf1">7 integration tests · 4 of 6 official fixtures converted, 2 rejected by strict mode · <tspan fill="#ff9a9a">proofs are not inherited</tspan></text>
+  <text x="64" y="604" class="sans" font-size="20" fill="#e8ebf1">8 integration tests · 4 of 6 official fixtures converted, 2 rejected by strict mode · <tspan fill="#ff9a9a">proofs are not inherited</tspan></text>
 </svg>

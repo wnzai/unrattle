@@ -2,7 +2,7 @@
 
 ## Prebuilt binaries
 
-Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases) once a version is published. Each archive has a companion `.sha256` file. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon, and Windows x86_64 builds target MSVC.
+Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases) once a version is published. Each archive has a companion `.sha256` file. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
 
 On Linux or macOS, from a checkout of this repository:
 
