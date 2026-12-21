@@ -65,11 +65,11 @@ same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
 - Download the generated Cargo project as a `.zip`, or share the code in the URL hash.
 - English and Simplified Chinese, following the browser language; light and dark follow the system.
 
-Measured on 2026-12-22, Apple M5, Chrome headless, release build:
+Measured on 2026-12-22, Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | 895,875 bytes, **239 KB with gzip -9** (`unrattle_wasm_bg.wasm`), plus 2.8 KB gzipped JS glue |
+| WebAssembly size | Deployed `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 831,082 bytes, **266 KB with gzip -9**, 273 KB as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. A local macOS build is 895,875 bytes, 239 KB gzipped. |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 10.7 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 177/177 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 

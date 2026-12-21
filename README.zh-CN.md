@@ -61,11 +61,11 @@
 - 可把生成的 Cargo 项目下载为 `.zip`，或用 URL hash 分享代码。
 - 界面有英文和简体中文，跟随浏览器语言；亮暗主题跟随系统。
 
-2026-12-22 在 Apple M5、无界面 Chrome、release 构建下实测：
+2026-12-22 在 Apple M5、无界面 Chrome 下对线上部署版本实测：
 
 | | |
 | --- | --- |
-| WebAssembly 体积 | 895,875 字节，**gzip -9 后 239 KB**（`unrattle_wasm_bg.wasm`），另有 2.8 KB（gzip）JS 胶水代码 |
+| WebAssembly 体积 | 线上部署的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上构建）：831,082 字节，**gzip -9 后 266 KB**，GitHub Pages 以 gzip 传输 273 KB；另有 2.8 KB（gzip）JS 胶水代码。本机 macOS 构建为 895,875 字节、gzip 后 239 KB。 |
 | 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 10.7 ms） |
 | wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 177/177 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
 
