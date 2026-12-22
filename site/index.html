@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="UnRattle migrates a narrow subset of Rattle's Rust dialect to a portable Rust 2024 Cargo project and records every edit and rejection in MIGRATION.md.">
+<meta name="description" content="UnRattle converts Anthropic's Rattle language (.rt) into a standard Rust Cargo project and records every edit and rejection in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Migrate Rattle to portable Rust</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
@@ -13,7 +13,7 @@
 <link rel="canonical" href="https://unrattle.online/">
 <meta property="og:url" content="https://unrattle.online/">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
-<meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 84 of 97 upstream programs match byte for byte with 0 build failures.">
+<meta property="og:description" content="Convert Anthropic's Rattle language (.rt) into a standard Rust Cargo project. 84 of 97 upstream programs match byte for byte with 0 build failures.">
 <meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=060">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
@@ -42,8 +42,8 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div>
-      <h1 id="hero-title" data-first="heading">Turn Rattle into Rust.</h1>
-      <p class="lede" data-first="intro">Try the upstream word counter. UnRattle converts it on your device with WebAssembly, right in your browser.</p>
+      <h1 id="hero-title" data-first="heading">Convert Anthropic’s Rattle (.rt) to standard Rust.</h1>
+      <p class="lede" data-first="intro">Turn Anthropic’s Rattle language (.rt) into a standard Rust Cargo project right in your browser with local WebAssembly—try the upstream word counter with zero install.</p>
       <div class="cta">
         <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Run word_frequency</a>
       </div>

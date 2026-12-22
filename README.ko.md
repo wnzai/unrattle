@@ -4,7 +4,7 @@
 
 # UnRattle
 
-[`anthropics/rattle`](https://github.com/anthropics/rattle)의 `.rt` 파일(`#![dialect(Rust)]`)을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하고, 인식된 차단 항목을 파일과 줄 번호로 표시합니다.
+Anthropic의 Rattle 언어(`.rt`, [`anthropics/rattle`](https://github.com/anthropics/rattle), `#![dialect(Rust)]`)를 실행 가능한 표준 Rust Cargo 프로젝트로 변환하고, 인식된 차단 항목을 파일과 줄 번호로 표시합니다.
 
 ### **[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://unrattle.online/playground/?lang=ko&example=word_frequency)** · **[🌐 공식 웹사이트](https://unrattle.online/?lang=ko)**
 
@@ -21,11 +21,11 @@
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="배포된 UnRattle WebAssembly Playground에서 상류 anthropics/rattle word_frequency (.rt)를 Rust 2024로 변환하고 Cargo ZIP 다운로드" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="배포된 UnRattle WebAssembly Playground에서 상류 anthropics/rattle word_frequency (.rt)를 표준 Rust로 변환하고 Cargo ZIP 다운로드" />
   </picture>
 </a>
 <br />
-<sub>배포된 v0.6.0 Playground 실제 화면(브라우저 로컬 WebAssembly, 업로드 없음): 상류 <code>word_frequency/src/main.rt</code>를 Rust 2024 + Cargo ZIP으로 변환합니다. 클릭하면 이 예제로 바로 이동합니다.</sub>
+<sub>배포된 v0.6.0 Playground 실제 화면(브라우저 로컬 WebAssembly, 업로드 없음): 상류 <code>word_frequency/src/main.rt</code>를 표준 Rust + Cargo ZIP으로 변환합니다. 클릭하면 이 예제로 바로 이동합니다.</sub>
 
 </div>
 

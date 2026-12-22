@@ -37,7 +37,7 @@ Strict mode never silently drops proofs, weakens concurrency bounds, or emits `u
   // fn poll(&pin mut self, cx: &mut Context<'_>) -> Poll<()> { ... }
   // fn finish(pin self) {}
 
-  // After (Rust 2024):
+  // After (standard Rust):
   fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
       // use self.get_mut() when Self: Unpin, or pin-project for !Unpin fields
       todo!()
@@ -54,7 +54,7 @@ Strict mode never silently drops proofs, weakens concurrency bounds, or emits `u
   // step().await;
   // unshared = Rc::new(2u32);
 
-  // After (Rust 2024, preserves + Send):
+  // After (standard Rust, preserves + Send):
   {
       let unshared = std::rc::Rc::new(1u32);
       let _a = *unshared;
@@ -83,5 +83,5 @@ Strict mode never silently drops proofs, weakens concurrency bounds, or emits `u
   - External `deps`: convert each external Rattle crate separately and add it under `[dependencies]` as a `path = "..."` dependency.
 
 ### 7. Plain Rattle files without `#![dialect(Rust)]`, named impl aliases, and C FFI
-- **Why rejected:** Plain Rattle uses linear drop semantics (`#[derive(Drop)]`), named impl aliases (`impl Trait for T as Alias`), or C `cc_deps` that do not map 1:1 to Rust 2024.
+- **Why rejected:** Plain Rattle uses linear drop semantics (`#[derive(Drop)]`), named impl aliases (`impl Trait for T as Alias`), or C `cc_deps` that do not map 1:1 to standard Rust.
 - **Recovery:** Migrate named impl aliases to newtype wrapper structs (`struct Alias(T);`), migrate C FFI via `build.rs` + `cc`/`bindgen`, and add `#![dialect(Rust)]` only after verifying Rust overflow, drop, and panic semantics match your program.

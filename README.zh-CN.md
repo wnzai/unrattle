@@ -4,7 +4,7 @@
 
 # UnRattle
 
-将 [`anthropics/rattle`](https://github.com/anthropics/rattle) 的 `.rt` 源码（`#![dialect(Rust)]`）转换为可运行的 Rust 2024 Cargo 工程，并按文件与行号标注已识别的阻塞项。
+把 Anthropic 的 Rattle 语言（`.rt`，[`anthropics/rattle`](https://github.com/anthropics/rattle)，`#![dialect(Rust)]`）转换为可运行的标准 Rust Cargo 项目，并按文件与行号标注已识别的阻塞项。
 
 ### **[▶ 在浏览器直接运行 `word_frequency` 示例 (WASM)](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)** · **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)**
 
@@ -21,11 +21,11 @@
 <a href="https://unrattle.online/playground/?lang=zh-CN&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="线上 UnRattle WebAssembly Playground 将上游 anthropics/rattle 的 word_frequency (.rt) 转换为 Rust 2024 并导出 Cargo ZIP" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="线上 UnRattle WebAssembly Playground 将上游 anthropics/rattle 的 word_frequency (.rt) 转换为标准 Rust 并导出 Cargo ZIP" />
   </picture>
 </a>
 <br />
-<sub>线上已部署 v0.6.0 Playground 实拍（浏览器本地 WebAssembly，不上传源码）：将上游 <code>word_frequency/src/main.rt</code> 转为 Rust 2024 并可一键下载 Cargo ZIP。点击直接进入该示例。</sub>
+<sub>线上已部署 v0.6.0 Playground 实拍（浏览器本地 WebAssembly，不上传源码）：将上游 <code>word_frequency/src/main.rt</code> 转为标准 Rust 并可一键下载 Cargo ZIP。点击直接进入该示例。</sub>
 
 </div>
 

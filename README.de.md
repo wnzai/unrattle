@@ -4,7 +4,7 @@
 
 # UnRattle
 
-Wandelt `.rt`-Dateien (`#![dialect(Rust)]`) aus [`anthropics/rattle`](https://github.com/anthropics/rattle) in ein ausführbares Cargo-Projekt für Rust 2024 um und markiert erkannte Blocker mit Datei und Zeilennummer.
+Wandelt Anthropics Rattle-Sprache (`.rt`, [`anthropics/rattle`](https://github.com/anthropics/rattle), `#![dialect(Rust)]`) in ein ausführbares Standard-Rust-Cargo-Projekt um und markiert erkannte Blocker mit Datei und Zeilennummer.
 
 ### **[▶ `word_frequency` im Browser testen (WASM)](https://unrattle.online/playground/?lang=de&example=word_frequency)** · **[🌐 Offizielle Website](https://unrattle.online/?lang=de)**
 
@@ -21,11 +21,11 @@ Wandelt `.rt`-Dateien (`#![dialect(Rust)]`) aus [`anthropics/rattle`](https://gi
 <a href="https://unrattle.online/playground/?lang=de&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="Live UnRattle WebAssembly Playground konvertiert word_frequency (.rt) aus anthropics/rattle zu Rust 2024 mit Cargo-ZIP-Download" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="Live UnRattle WebAssembly Playground konvertiert word_frequency (.rt) aus anthropics/rattle zu Standard-Rust mit Cargo-ZIP-Download" />
   </picture>
 </a>
 <br />
-<sub>Live bereitgestellter v0.6.0 Playground (lokales WebAssembly, kein Upload): konvertiert <code>word_frequency/src/main.rt</code> aus Upstream zu Rust 2024 + Cargo ZIP. Klick öffnet genau dieses Beispiel.</sub>
+<sub>Live bereitgestellter v0.6.0 Playground (lokales WebAssembly, kein Upload): konvertiert <code>word_frequency/src/main.rt</code> aus Upstream zu Standard-Rust + Cargo ZIP. Klick öffnet genau dieses Beispiel.</sub>
 
 </div>
 

@@ -4,7 +4,7 @@
 
 # UnRattle
 
-[`anthropics/rattle`](https://github.com/anthropics/rattle) の `.rt` ファイル（`#![dialect(Rust)]`）を実行可能な Rust 2024 Cargo プロジェクトに変換し、認識されたブロック箇所をファイルと行番号で示します。
+Anthropic の Rattle 言語（`.rt`、[`anthropics/rattle`](https://github.com/anthropics/rattle)、`#![dialect(Rust)]`）を実行可能な標準 Rust Cargo プロジェクトに変換し、認識されたブロック箇所をファイルと行番号で示します。
 
 ### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://unrattle.online/playground/?lang=ja&example=word_frequency)** · **[🌐 公式サイト](https://unrattle.online/?lang=ja)**
 
@@ -21,11 +21,11 @@
 <a href="https://unrattle.online/playground/?lang=ja&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="公開中の UnRattle WebAssembly Playground で上流 anthropics/rattle の word_frequency (.rt) を Rust 2024 に変換し Cargo ZIP を出力" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="公開中の UnRattle WebAssembly Playground で上流 anthropics/rattle の word_frequency (.rt) を標準 Rust に変換し Cargo ZIP を出力" />
   </picture>
 </a>
 <br />
-<sub>公開中の v0.6.0 Playground 実画面（ブラウザー内 WebAssembly、送信なし）：上流 <code>word_frequency/src/main.rt</code> を Rust 2024 + Cargo ZIP に変換。クリックしてこの例を直接開けます。</sub>
+<sub>公開中の v0.6.0 Playground 実画面（ブラウザー内 WebAssembly、送信なし）：上流 <code>word_frequency/src/main.rt</code> を標準 Rust + Cargo ZIP に変換。クリックしてこの例を直接開けます。</sub>
 
 </div>
 
