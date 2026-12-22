@@ -1,6 +1,6 @@
 # Contributing to UnRattle
 
-Use [GitHub issues](https://github.com/wunianze666-netizen/unrattle/issues) for bugs and proposals. For sensitive reports, follow [SECURITY.md](SECURITY.md).
+Use [GitHub issues](https://github.com/wnzai/unrattle/issues) for bugs and proposals. For sensitive reports, follow [SECURITY.md](SECURITY.md).
 
 ## Build and test offline
 

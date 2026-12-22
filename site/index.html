@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
 <meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
-<meta property="og:image" content="https://wunianze666-netizen.github.io/unrattle/assets/social-preview.png?v=052">
+<meta property="og:image" content="https://wnzai.github.io/unrattle/assets/social-preview.png?v=052">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
 <script type="module" src="home.js"></script>
@@ -31,7 +31,7 @@
       <li><a href="#modes" data-text="modes">Modes</a></li>
       <li><a href="#install" data-text="install">Install</a></li>
       <li><a href="#limits" data-text="limits">Limits</a></li>
-      <li><a href="https://github.com/wunianze666-netizen/unrattle">GitHub</a></li>
+      <li><a href="https://github.com/wnzai/unrattle">GitHub</a></li>
     </ul>
   </nav>
   <select id="lang" aria-label="Language"><option value="en" lang="en" selected>English</option></select>
@@ -129,9 +129,9 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title">
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1">CLI v0.5.1 ↗</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/v0.5.1/android/README.md">Android 8+ · test APK · WebView 91 ✗ · Chromium 114+ ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.5.1">CLI v0.5.1 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.5.1/android/README.md">Android 8+ · test APK · WebView 91 ✗ · Chromium 114+ ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
-    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 <span class="p">$ </span>unrattle new hello
 <span class="p">$ </span>unrattle hello --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
@@ -145,16 +145,16 @@
       <div>
         <h3 data-text="sourceBuild">From source</h3>
         <p data-text="vendor">Rust 1.88 or later. Dependencies are vendored, so the build is offline.</p>
-        <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/wunianze666-netizen/unrattle.git
+        <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/wnzai/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --help</code></pre></div>
       </div>
       <div>
         <h3 data-text="archives">Release archives</h3>
-        <p data-text="release">Linux x86_64, macOS arm64 and Windows x86_64 archives are published on <a href="https://github.com/wunianze666-netizen/unrattle/releases">GitHub Releases</a> once a version is tagged. Each has a <code>.sha256</code> file. From a checkout on Linux or macOS:</p>
+        <p data-text="release">Linux x86_64, macOS arm64 and Windows x86_64 archives are published on <a href="https://github.com/wnzai/unrattle/releases">GitHub Releases</a> once a version is tagged. Each has a <code>.sha256</code> file. From a checkout on Linux or macOS:</p>
         <div class="cmd"><pre tabindex="0"><code>sh scripts/install.sh</code></pre></div>
-        <p class="note" data-text="windows">See the <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
+        <p class="note" data-text="windows">See the <a href="https://github.com/wnzai/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
       </div>
     </div>
   </section>
@@ -167,7 +167,7 @@ unrattle --help</code></pre></div>
       <li><strong>v0.4 · 30.2 ms</strong><span data-text="per">per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
     </ul>
     <table>
-      <caption class="note" data-text="measure">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wunianze666-netizen/unrattle#upstream-measurements">upstream measurements</a>.</caption>
+      <caption class="note" data-text="measure">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
       <thead><tr><th scope="col" data-text="corpus">Upstream programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
       <tbody>
         <tr><td>76</td><td data-text="equal">Output matches upstream <code>expected.txt</code></td></tr>
@@ -188,14 +188,14 @@ unrattle --help</code></pre></div>
         <li data-text="subset">Only the Rust dialect subset is handled. Each <code>.rt</code> file must declare <code>#![dialect(Rust)]</code>.</li>
         <li data-text="syntax">Output is syntax-checked only. Build and test it on your target platforms, and review dependencies, macros, module resolution and standard-library differences.</li>
       </ul>
-      <p><a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/support-matrix.md" data-text="matrix">Support matrix</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/migration-guide.md" data-text="guide">Migration guide</a></p>
+      <p><a href="https://github.com/wnzai/unrattle/blob/main/docs/support-matrix.md" data-text="matrix">Support matrix</a> · <a href="https://github.com/wnzai/unrattle/blob/main/docs/migration-guide.md" data-text="guide">Migration guide</a></p>
     </div>
   </section>
 </main>
 
 <footer class="wrap">
   <span data-text="license">UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0.</span>
-  <a href="https://github.com/wunianze666-netizen/unrattle" data-text="repo">Source on GitHub</a>
+  <a href="https://github.com/wnzai/unrattle" data-text="repo">Source on GitHub</a>
 </footer>
 </body>
 </html>

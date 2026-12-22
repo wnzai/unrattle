@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Use **Report a vulnerability** on the [repository security page](https://github.com/wunianze666-netizen/unrattle/security) if available. If the button is absent, open a [public issue](https://github.com/wunianze666-netizen/unrattle/issues/new) titled “Private security contact requested” with only a request for a private channel. Wait for a maintainer to arrange that channel before sending technical details.
+Use **Report a vulnerability** on the [repository security page](https://github.com/wnzai/unrattle/security) if available. If the button is absent, open a [public issue](https://github.com/wnzai/unrattle/issues/new) titled “Private security contact requested” with only a request for a private channel. Wait for a maintainer to arrange that channel before sending technical details.
 
 Privately include the affected version, platform, impact and a minimal sanitized reproduction. Do not post private source, credentials, shared-code URLs or vulnerability details in public issues. Test against the latest stable release when possible.
 

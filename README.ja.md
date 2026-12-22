@@ -6,18 +6,18 @@
 
 [`anthropics/rattle`](https://github.com/anthropics/rattle) の `.rt` ファイル（`#![dialect(Rust)]`）を実行可能な Rust 2024 Cargo プロジェクトに変換し、認識されたブロック箇所をファイルと行番号で示します。
 
-### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja&example=word_frequency)**
+### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://wnzai.github.io/unrattle/playground/?lang=ja&example=word_frequency)**
 
 **76/97** 上流プログラムで出力一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`、2026-12-22、Apple M5；[詳細](#測定結果)）· **証明は移行されません。**
 
-[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wnzai/unrattle/releases/tag/v0.5.1)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 [![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja&example=word_frequency">
+<a href="https://wnzai.github.io/unrattle/playground/?lang=ja&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
     <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="公開中の UnRattle WebAssembly Playground で上流 anthropics/rattle の word_frequency (.rt) を Rust 2024 に変換し Cargo ZIP を出力" />
@@ -30,7 +30,7 @@
 
 ## 再現可能な実例：`word_frequency`（`.rt` → Cargo ZIP）と行番号によるブロック箇所の特定
 
-1. **ブラウザーで試す（インストール不要）：** [Playground で `word_frequency` を開く](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja&example=word_frequency) → 生成された Rust・`MIGRATION.md`・`Cargo.toml` を確認し、**Download Cargo ZIP** を展開して `cargo run --offline` を実行します。
+1. **ブラウザーで試す（インストール不要）：** [Playground で `word_frequency` を開く](https://wnzai.github.io/unrattle/playground/?lang=ja&example=word_frequency) → 生成された Rust・`MIGRATION.md`・`Cargo.toml` を確認し、**Download Cargo ZIP** を展開して `cargo run --offline` を実行します。
 2. **または CLI で上流ファイルを直接実行**（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`）：
 
 ```sh
@@ -64,11 +64,11 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **証明は移行されません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle は認識されたブロック箇所をファイル・行番号・理由で報告します。
 
-**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [公式サイト](https://wunianze666-netizen.github.io/unrattle/?lang=ja) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（テスト署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) · [公式サイト](https://wnzai.github.io/unrattle/?lang=ja) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（テスト署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)**
 
 ### AI エージェントに一言でセットアップを依頼（Claude Code · Codex）
 
-> 公式 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) リリースのチェックサムを検証して UnRattle をインストールし、現在の Rattle ディレクトリを厳密モードで同じ階層の新規 Cargo プロジェクトに変換し、実行せずに MIGRATION.md を要約してください。
+> 公式 [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) リリースのチェックサムを検証して UnRattle をインストールし、現在の Rattle ディレクトリを厳密モードで同じ階層の新規 Cargo プロジェクトに変換し、実行せずに MIGRATION.md を要約してください。
 
 ## `unrattle <target>` · v0.5.1
 
@@ -90,7 +90,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 ## ブラウザーで試す
 
-[オンラインエディター](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja)は CLI と同じ変換処理を WebAssembly で実行します。Rattle を貼り付けると Rust、`MIGRATION.md`、拒否された行をすぐに確認でき、Cargo プロジェクトを `.zip` で保存できます。コードは送信されません。
+[オンラインエディター](https://wnzai.github.io/unrattle/playground/?lang=ja)は CLI と同じ変換処理を WebAssembly で実行します。Rattle を貼り付けると Rust、`MIGRATION.md`、拒否された行をすぐに確認でき、Cargo プロジェクトを `.zip` で保存できます。コードは送信されません。
 
 左側の Rattle を編集すると右側の Rust、`MIGRATION.md`、`Cargo.toml` が更新され、拒否された行が強調されます。CLI と共通の `unrattle::project::migrate`（`wasm/`）を使用します。3 モードで 12 の例、上流の `first_programs` 6 件、拒否例 4 件を試せます。URL のフラグメントでコードを共有できます。8 言語に対応し、ブラウザーの言語と OS の配色に従います。`?lang=ja` またはメニューで選ぶと設定を記憶します。
 
@@ -124,7 +124,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 変換ツールは単体で動作する実行ファイルです。Linux x86_64 と Apple Silicon 搭載 Mac では次のスクリプトが SHA-256 を検証し、`~/.local/bin` にインストールします。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -241,7 +241,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 [インストール](docs/installation.md) · [構成](docs/architecture.md) · [対応一覧](docs/support-matrix.md) · [移行ガイド](docs/migration-guide.md) · [Pages](site/README.md)
 
-## [サイト](https://wunianze666-netizen.github.io/unrattle/?lang=ja) · [オフラインデモ](demo/index.html)
+## [サイト](https://wnzai.github.io/unrattle/?lang=ja) · [オフラインデモ](demo/index.html)
 
 サイトは同一オリジンのリソースだけを読み込みます。オフラインデモはディスクから直接開ける静的ページで、`tests/fixtures/` と実際の出力を使い、変換処理は行いません。プレビュー、Pages への公開、ロゴ、端末動画、共有画像の生成方法は以下を参照してください。
 

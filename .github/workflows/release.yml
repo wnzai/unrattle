@@ -145,7 +145,7 @@ jobs:
 
           Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
           Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.
-          Try the [WebAssembly Playground](https://wunianze666-netizen.github.io/unrattle/playground/) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
+          Try the [WebAssembly Playground](https://wnzai.github.io/unrattle/playground/) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
           See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for measurements and limitations.
 
           ### Downloads

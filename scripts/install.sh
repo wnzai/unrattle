@@ -37,7 +37,7 @@ download() {
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$@"
 }
 
-repo=https://github.com/wunianze666-netizen/unrattle
+repo=https://github.com/wnzai/unrattle
 if [ "$#" -eq 1 ]; then
     tag=$1
 else

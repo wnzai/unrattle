@@ -6,18 +6,18 @@
 
 Convert [`anthropics/rattle`](https://github.com/anthropics/rattle) `.rt` files (`#![dialect(Rust)]`) into a runnable Rust 2024 Cargo project, marking recognized blockers by file and line.
 
-### **[▶ Try `word_frequency` in Browser (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=en&example=word_frequency)**
+### **[▶ Try `word_frequency` in Browser (WASM)](https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency)**
 
 **76/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
 
-[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wnzai/unrattle/releases/tag/v0.5.1)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 [![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=en&example=word_frequency">
+<a href="https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
     <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="Live UnRattle WebAssembly Playground converting upstream anthropics/rattle word_frequency (.rt) into Rust 2024 with Download Cargo ZIP" />
@@ -30,7 +30,7 @@ Convert [`anthropics/rattle`](https://github.com/anthropics/rattle) `.rt` files 
 
 ## Reproducible example: `word_frequency` (`.rt` → Cargo ZIP) & line-level blockers
 
-1. **Try in browser (zero install):** Open [`word_frequency` in Playground](https://wunianze666-netizen.github.io/unrattle/playground/?lang=en&example=word_frequency), inspect the generated Rust, `MIGRATION.md`, and `Cargo.toml`, then click **Download Cargo ZIP** and run `cargo run --offline`.
+1. **Try in browser (zero install):** Open [`word_frequency` in Playground](https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency), inspect the generated Rust, `MIGRATION.md`, and `Cargo.toml`, then click **Download Cargo ZIP** and run `cargo run --offline`.
 2. **Or run the CLI on the upstream file** from [`anthropics/rattle`](https://github.com/anthropics/rattle) (`3237c14`):
 
 ```sh
@@ -64,11 +64,11 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
 
-**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=en) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (test-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) · [Website](https://wnzai.github.io/unrattle/?lang=en) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (test-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
 
 ### One-sentence setup with your AI agent (Claude Code · Codex)
 
-> Install UnRattle from the official [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) release, verify its checksum, and convert the current Rattle directory to a new sibling Cargo project in strict mode without running the code. Summarize MIGRATION.md.
+> Install UnRattle from the official [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) release, verify its checksum, and convert the current Rattle directory to a new sibling Cargo project in strict mode without running the code. Summarize MIGRATION.md.
 
 ## `unrattle <target>` · v0.5.1
 
@@ -90,7 +90,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 ## Playground
 
-[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/) runs the converter in the browser. It is the
+[https://wnzai.github.io/unrattle/playground/](https://wnzai.github.io/unrattle/playground/) runs the converter in the browser. It is the
 same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
 (`wasm/`), with local processing.
 
@@ -132,7 +132,7 @@ a single binary with no other dependencies.
 script verifies the archive's SHA-256 and installs to `~/.local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -313,7 +313,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 ## Website and demo
 
 [site/index.html](site/index.html) is the landing page, published at
-<https://wunianze666-netizen.github.io/unrattle/>. It loads its CSS, scripts and images from the same origin, and makes no third-party requests. [site/README.md](site/README.md)
+<https://wnzai.github.io/unrattle/>. It loads its CSS, scripts and images from the same origin, and makes no third-party requests. [site/README.md](site/README.md)
 explains local preview, the Pages workflow, and the brand assets.
 
 [demo/index.html](demo/index.html) is a single static page with no external

@@ -2,12 +2,12 @@
 
 ## Prebuilt binaries
 
-Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases). Each archive has a companion `.sha256` file. The release also includes `SHA256SUMS.txt` for all three archives. On Linux, run `sha256sum --check SHA256SUMS.txt` in the directory containing all three downloads. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
+Use the archive for your platform from [GitHub Releases](https://github.com/wnzai/unrattle/releases). Each archive has a companion `.sha256` file. The release also includes `SHA256SUMS.txt` for all three archives. On Linux, run `sha256sum --check SHA256SUMS.txt` in the directory containing all three downloads. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
 
 On Linux x86_64 or macOS arm64, without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 ```
 
 Or from a checkout of this repository:
@@ -40,7 +40,7 @@ Add the installation directory to your user `Path` to run `unrattle` by name.
 Use Rust 1.88 or later. Run the Cargo command from the checkout root so Cargo uses the included configuration and vendored dependencies.
 
 ```sh
-git clone https://github.com/wunianze666-netizen/unrattle.git
+git clone https://github.com/wnzai/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --version

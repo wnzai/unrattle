@@ -15,7 +15,7 @@ for name in README README.zh-CN; do
     {
         printf '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">'
         printf '<style>:root{color-scheme:light dark}body{font:16px/1.5 -apple-system,"Segoe UI",sans-serif;max-width:1012px;margin:0 auto;padding:24px}img{max-width:100%%}pre{overflow:auto}</style>'
-        gh api -H 'Accept: application/vnd.github.html' "repos/wunianze666-netizen/unrattle/contents/$name.md"
+        gh api -H 'Accept: application/vnd.github.html' "repos/wnzai/unrattle/contents/$name.md"
     } > "$out/github/$name.html"
 done
 cd "$root"

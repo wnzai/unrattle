@@ -6,18 +6,18 @@
 
 将 [`anthropics/rattle`](https://github.com/anthropics/rattle) 的 `.rt` 源码（`#![dialect(Rust)]`）转换为可运行的 Rust 2024 Cargo 工程，并按文件与行号标注已识别的阻塞项。
 
-### **[▶ 在浏览器直接运行 `word_frequency` 示例 (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)**
+### **[▶ 在浏览器直接运行 `word_frequency` 示例 (WASM)](https://wnzai.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)**
 
 **76/97** 上游程序输出一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`，2026-12-22，Apple M5；[详情](#上游实测)）· **证明不随迁移保留。**
 
-[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wnzai/unrattle/releases/tag/v0.5.1)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 [![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency">
+<a href="https://wnzai.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
     <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="线上 UnRattle WebAssembly Playground 将上游 anthropics/rattle 的 word_frequency (.rt) 转换为 Rust 2024 并导出 Cargo ZIP" />
@@ -30,7 +30,7 @@
 
 ## 可复现实例：`word_frequency`（`.rt` → Cargo ZIP）与行号阻塞定位
 
-1. **浏览器直接试用（零安装）：** 打开 [Playground `word_frequency` 示例](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)，查看生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`，点击 **下载 Cargo ZIP** 解压后执行 `cargo run --offline`。
+1. **浏览器直接试用（零安装）：** 打开 [Playground `word_frequency` 示例](https://wnzai.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)，查看生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`，点击 **下载 Cargo ZIP** 解压后执行 `cargo run --offline`。
 2. **或用 CLI 直接运行上游文件**（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`）：
 
 ```sh
@@ -64,11 +64,11 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **证明不随迁移保留。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 按文件、行号与原因标注已识别的阻塞项，不做翻译也不会静默丢弃。
 
-**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [官方网站](https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（测试签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) · [官方网站](https://wnzai.github.io/unrattle/?lang=zh-CN) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（测试签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wnzai/unrattle/discussions)**
 
 ### 一句话让 AI 助手完成安装（Claude Code · Codex）
 
-> 从官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
+> 从官方 [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
 
 ## `unrattle <target>` · v0.5.1
 
@@ -90,7 +90,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 ## 在线试用
 
-[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN) 在浏览器中运行转换器。它和 CLI 是同一份
+[https://wnzai.github.io/unrattle/playground/](https://wnzai.github.io/unrattle/playground/?lang=zh-CN) 在浏览器中运行转换器。它和 CLI 是同一份
 `unrattle::project::migrate` 代码，编译为 WebAssembly（`wasm/`），在本地处理源码。
 
 - 左侧编辑 Rattle 源码，右侧实时显示生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒绝的行会高亮并给出原因。
@@ -155,7 +155,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 ```sh
 # 1. 安装发布版（Linux x86_64、macOS Apple Silicon），会校验 SHA-256
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 export PATH="$HOME/.local/bin:$PATH"
 # 2. 生成示例 Rattle crate（也可以用你自己的 crate 目录）
 unrattle new hello
@@ -271,7 +271,7 @@ cargo test --offline --locked -- --nocapture
 ## 官网与演示
 
 [site/index.html](site/index.html) 是官网页面，发布在
-<https://wunianze666-netizen.github.io/unrattle/>。样式、脚本和图片均从同源加载，
+<https://wnzai.github.io/unrattle/>。样式、脚本和图片均从同源加载，
 不向第三方发出请求。本地预览、Pages workflow 和品牌资产说明见 [site/README.md](site/README.md)。
 
 [demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从
