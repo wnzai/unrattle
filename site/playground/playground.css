@@ -59,3 +59,10 @@ button:hover,select:hover{border-color:var(--acc)}
 .controls,.controls label,.modes{min-width:0;max-width:100%}
 .controls select{min-width:0}
 .status,.problems,.foot{overflow-wrap:anywhere}
+#imports{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;padding:.75rem;margin:.75rem 1.25rem 0;border:1px dashed var(--acc);border-radius:9px;background:var(--panel)}
+#imports.over{outline:3px solid var(--acc)}
+#imports strong{font-size:.92rem}
+#url{font:inherit;flex:1 1 16rem;min-width:0;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:.35rem .6rem}
+#imports [type=submit]{background:var(--acc);color:var(--acc-ink);font-weight:650}
+#generated,#file{max-width:100%}
+.privacy{overflow-wrap:anywhere}

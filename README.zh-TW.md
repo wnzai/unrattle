@@ -7,9 +7,13 @@
   <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
 </picture>
 
-### 輸入 Rattle 的 Rust 方言，輸出普通的 Rust 2024 Cargo 專案。
+### 一行指令將 Rattle 轉成可執行的 Rust 2024 Cargo 專案。
 
-`unrattle convert` 在本地離線執行，並產生 `MIGRATION.md`，逐條記錄每一處修改和拒絕及其檔案和行號。不聯網，不需要 Rattle 編譯器，也不繼承任何形式化證明。
+也能在瀏覽器拖入檔案、資料夾或匯入公開的 GitHub .rt 連結，預覽並下載 ZIP。
+
+本機轉換可離線執行 · `MIGRATION.md` · `#![dialect(Rust)]`
+
+**`unrattle new hello && unrattle hello --run`**
 
 [![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
@@ -53,10 +57,28 @@
 > **證明不會自動繼承。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案和
 > 複雜證明 必須人工遷移；UnRattle 只報告它們，不做翻譯。
 
+## `unrattle <target>` · v0.3.0
+
+省略 `--out` 會建立同層資料夾（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），網址輸入則寫入目前目錄下。若目標已存在，請用 `--out` 另選目錄。轉換後可用 `--check` 檢查編譯，或用 `--run` 直接執行。Cargo 失敗時回傳 1 並保留專案。兩者皆不能與 `--audit` 併用。
+
+```sh
+unrattle new hello
+unrattle hello --run
+unrattle hello --check --out hello-checked
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
+```
+
+> **只檢查或執行可信的程式碼。Cargo 離線執行，沒有沙箱隔離。** 本機檔案只在瀏覽器處理，不會上傳。只有 GitHub 匯入會連線至 raw.githubusercontent.com。
+
+- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
+- `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
+- [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
+
 ## 線上試用
 
 [https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW) 在瀏覽器中執行轉換器。它和 CLI 是同一份
-`unrattle::project::migrate` 程式碼，編譯為 WebAssembly（`wasm/`），頁面不向自身以外的任何地址發請求。
+`unrattle::project::migrate` 程式碼，編譯為 WebAssembly（`wasm/`），在本機處理原始碼。
 
 - 左側編輯 Rattle 原始碼，右側即時顯示產生的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒絕的行會高亮並給出原因。
 - 可切換 strict、checked、audit；內建 12 個範例、6 個上游 `first_programs` 和 4 個故意被拒絕的輸入。
@@ -67,7 +89,7 @@
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | 線上部署的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上建置）：831,411 位元組，**gzip -9 後 266 KB**（265,897 位元組），GitHub Pages 以 gzip 傳輸 273 KB（272,889 位元組）；另有 2.8 KB（gzip）JS 膠水程式碼。本機 macOS 建置為 829,930 位元組、gzip 後 266 KB。 |
+| WebAssembly 體積 | 線上 v0.2.0 的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上建置）：830,131 位元組，**gzip -9 後 266 KB**（265,802 位元組），GitHub Pages 以 gzip 傳輸 273 KB（272,852 位元組）；另有 2.8 KB（gzip）JS 膠水程式碼。本機 macOS v0.3.0 建置為 830,131 位元組，gzip -9 後 266 KB（265,859 位元組）。 |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 10.7 ms） |
 | wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 177/177 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 
@@ -129,7 +151,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-v0.2.0 包含 `unrattle new` 和移轉修正。
+v0.3.0 包含 `unrattle new` 和移轉修正。
 
 遇到無法翻譯的寫法時，`convert` 不寫任何檔案，按 `檔案:行號: 原因 [rejected]`
 逐條報告並以狀態 1 退出；用法或 I/O 錯誤退出碼為 2。`--out` 必須是輸入目錄之外的

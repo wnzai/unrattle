@@ -7,9 +7,13 @@
   <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
 </picture>
 
-### Migra de Rattle a Rust portable
+### Convierte Rattle en un proyecto Cargo ejecutable de Rust 2024 con un solo comando.
 
-`unrattle convert` convierte un subconjunto del dialecto Rust de Rattle en un proyecto Cargo estándar de Rust 2024. Funciona sin conexión y registra cada cambio y rechazo en `MIGRATION.md`. Sin compilador de Rattle · No se conservan las demostraciones
+En el navegador, arrastra un archivo o carpeta o importa un enlace .rt público de GitHub, revisa los archivos y descarga el ZIP.
+
+Conversión local sin conexión · `MIGRATION.md` · `#![dialect(Rust)]`
+
+**`unrattle new hello && unrattle hello --run`**
 
 [![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
@@ -52,16 +56,34 @@
 
 > Las demostraciones no se transfieren. El Rust generado pierde las garantías formales de Rattle. El modo con comprobaciones solo verifica un patrón concreto de contrato en las llamadas que se ejecutan. Los archivos AnTT y las demostraciones complejas requieren migración manual. Se indican el archivo, la línea y el motivo sin traducirlos.
 
+## `unrattle <target>` · v0.3.0
+
+Sin `--out` se crea una carpeta junto a la entrada (`hello` → `hello-rs`, `foo.rt` → `foo-rs`) o en el directorio actual para una URL. Si ya existe, elige otra con `--out`. Tras la conversión, `--check` comprueba la compilación y `--run` ejecuta el programa. Si Cargo falla, se conserva el proyecto y se devuelve 1. Ambas opciones son incompatibles con `--audit`.
+
+```sh
+unrattle new hello
+unrattle hello --run
+unrattle hello --check --out hello-checked
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
+```
+
+> **Comprueba y ejecuta solo código de confianza. Cargo funciona sin conexión y sin aislamiento.** Los archivos locales se procesan en el navegador. Solo las importaciones de GitHub contactan con raw.githubusercontent.com.
+
+- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
+- `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
+- [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
+
 ## Editor en línea
 
 El [editor en línea](https://wunianze666-netizen.github.io/unrattle/playground/?lang=es) ejecuta el mismo conversor que la CLI, compilado a WebAssembly. Pega código Rattle para ver al instante el Rust, el informe `MIGRATION.md` y las líneas rechazadas. Descarga el proyecto Cargo en un `.zip`. No se sube nada.
 
-Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.toml` a la derecha. Se resaltan las líneas rechazadas. Se usa `unrattle::project::migrate` de la CLI (`wasm/`) y solo se hacen peticiones al mismo origen. Prueba los tres modos con 12 ejemplos, 6 programas de `first_programs` y 4 casos de rechazo. Comparte el código en el fragmento de la URL. La interfaz ofrece ocho idiomas, sigue el idioma del navegador y el tema del sistema y recuerda la selección del menú o de `?lang=es`.
+Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.toml` a la derecha. Se resaltan las líneas rechazadas. Se usa `unrattle::project::migrate` de la CLI (`wasm/`). Prueba los tres modos con 12 ejemplos, 6 programas de `first_programs` y 4 casos de rechazo. Comparte el código en el fragmento de la URL. La interfaz ofrece ocho idiomas, sigue el idioma del navegador y el tema del sistema y recuerda la selección del menú o de `?lang=es`.
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 829,930 B → 266 KB (gzip)
+- Linux / Pages v0.2.0 · `unrattle_wasm_bg.wasm` · 830,131 B · **266 KB (265,802 B, gzip -9)** · 273 KB (272,852 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS v0.3.0 · 830,131 B → 266 KB (265,859 B, gzip -9)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - El informe, `Cargo.toml` y los archivos fuente coinciden byte a byte con la CLI en los tres modos. Se verificaron 177/177 ejecuciones con todos los casos de CI y 2,070/2,070 con los 690 crates originales.
 
@@ -98,7 +120,7 @@ Consulta la [guía de instalación](docs/installation.md) para Windows y la veri
 
 **2. `unrattle new`**
 
-Crea un ejemplo o usa tu propio crate con `src/main.rt` o `src/lib.rt`. La versión v0.2.0 incluye `unrattle new` y correcciones en la migración. [Desde el código fuente](docs/installation.md#install-from-source)
+Crea un ejemplo o usa tu propio crate con `src/main.rt` o `src/lib.rt`. La versión v0.3.0 incluye `unrattle new` y correcciones en la migración. [Desde el código fuente](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

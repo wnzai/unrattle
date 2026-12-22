@@ -7,9 +7,13 @@
   <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
 </picture>
 
-### Rattle을 이식성 높은 Rust로 변환
+### 명령 하나로 Rattle을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하세요.
 
-`unrattle convert`는 Rattle의 Rust 방언 중 일부를 표준 Rust 2024 Cargo 프로젝트로 변환합니다. 오프라인으로 실행되며 모든 변경 사항과 거부 사유를 `MIGRATION.md`에 기록합니다. Rattle 컴파일러 불필요 · 증명은 이전되지 않음
+브라우저에 파일이나 폴더를 놓거나 공개 GitHub .rt 링크를 가져와 미리 보고 ZIP으로 저장할 수 있습니다.
+
+로컬 변환은 오프라인 지원 · `MIGRATION.md` · `#![dialect(Rust)]`
+
+**`unrattle new hello && unrattle hello --run`**
 
 [![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
@@ -52,16 +56,34 @@
 
 > 증명은 이전되지 않습니다. 생성된 Rust에는 Rattle의 형식적 보장이 없습니다. 검사 모드는 특정 형태의 계약만 런타임 단언문으로 바꾸며 실제 호출에만 적용합니다. AnTT 파일과 복잡한 증명은 직접 이전해야 합니다. 파일, 줄, 사유만 보고합니다.
 
+## `unrattle <target>` · v0.3.0
+
+`--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
+
+```sh
+unrattle new hello
+unrattle hello --run
+unrattle hello --check --out hello-checked
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
+```
+
+> **신뢰하는 코드만 검사하고 실행하세요. Cargo는 샌드박스 없이 오프라인으로 실행됩니다.** 로컬 파일은 브라우저 안에서만 처리됩니다. GitHub에서 가져올 때만 raw.githubusercontent.com에 연결합니다.
+
+- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
+- `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
+- [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
+
 ## 온라인 실습
 
 [온라인 편집기](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko)에서는 CLI와 같은 변환기를 WebAssembly로 실행합니다. Rattle을 붙여 넣으면 Rust, `MIGRATION.md`, 거부된 줄을 즉시 확인하고 Cargo 프로젝트를 `.zip`으로 받을 수 있습니다. 코드는 업로드되지 않습니다.
 
-왼쪽 Rattle 코드를 편집하면 오른쪽 Rust, `MIGRATION.md`, `Cargo.toml`이 갱신되고 거부된 줄이 강조됩니다. CLI와 같은 `unrattle::project::migrate`(`wasm/`)를 사용하며 동일 출처에만 요청합니다. 세 모드에서 예제 12개, 원본 `first_programs` 6개, 거부 사례 4개를 실행하고 URL 프래그먼트로 코드를 공유할 수 있습니다. 8개 언어를 지원하며 브라우저 언어와 시스템 테마를 따릅니다. 메뉴나 `?lang=ko`로 선택한 언어를 기억합니다.
+왼쪽 Rattle 코드를 편집하면 오른쪽 Rust, `MIGRATION.md`, `Cargo.toml`이 갱신되고 거부된 줄이 강조됩니다. CLI와 같은 `unrattle::project::migrate`(`wasm/`)를 사용합니다. 세 모드에서 예제 12개, 원본 `first_programs` 6개, 거부 사례 4개를 실행하고 URL 프래그먼트로 코드를 공유할 수 있습니다. 8개 언어를 지원하며 브라우저 언어와 시스템 테마를 따릅니다. 메뉴나 `?lang=ko`로 선택한 언어를 기억합니다.
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 829,930 B → 266 KB (gzip)
+- Linux / Pages v0.2.0 · `unrattle_wasm_bg.wasm` · 830,131 B · **266 KB (265,802 B, gzip -9)** · 273 KB (272,852 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS v0.3.0 · 830,131 B → 266 KB (265,859 B, gzip -9)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 177/177회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
@@ -98,7 +120,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.2.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.3.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

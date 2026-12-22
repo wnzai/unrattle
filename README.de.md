@@ -7,9 +7,13 @@
   <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
 </picture>
 
-### Von Rattle zu portablem Rust
+### Ein Befehl verwandelt Rattle in ein ausführbares Cargo-Projekt für Rust 2024.
 
-`unrattle convert` wandelt einen Teil von Rattles Rust-Dialekt in ein gewöhnliches Cargo-Projekt für Rust 2024 um. Das Programm läuft lokal ohne Netzwerk und protokolliert jede Änderung und Ablehnung in `MIGRATION.md`. Kein Rattle-Compiler nötig · Keine Übernahme von Beweisen
+Ziehe eine Datei oder einen Ordner in den Browser oder importiere einen öffentlichen GitHub-Link zu einer .rt-Datei. Prüfe die Vorschau und lade das ZIP herunter.
+
+Lokale Konvertierung ohne Netz · `MIGRATION.md` · `#![dialect(Rust)]`
+
+**`unrattle new hello && unrattle hello --run`**
 
 [![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
@@ -52,16 +56,34 @@
 
 > Beweise werden nicht übernommen. Für den erzeugten Rust-Code gelten Rattles formale Garantien nicht. Der Modus mit Prüfungen kontrolliert nur eine bestimmte Vertragsform und nur tatsächlich ausgeführte Aufrufe. AnTT-Dateien und komplexe Beweise müssen manuell migriert werden. Der Konverter nennt Datei, Zeile und Grund, ohne sie zu übersetzen.
 
+## `unrattle <target>` · v0.3.0
+
+Ohne `--out` entsteht neben der Eingabe ein neues Verzeichnis (`hello` → `hello-rs`, `foo.rt` → `foo-rs`), bei einer URL im Arbeitsverzeichnis. Existiert das Ziel bereits, wähle mit `--out` ein anderes. Nach der Konvertierung prüft `--check` die Kompilierbarkeit und `--run` startet das Programm. Bei einem Cargo-Fehler bleibt das Projekt erhalten und der Rückgabewert ist 1. Beide Optionen schließen `--audit` aus.
+
+```sh
+unrattle new hello
+unrattle hello --run
+unrattle hello --check --out hello-checked
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
+```
+
+> **Prüfe und starte nur vertrauenswürdigen Code. Cargo läuft offline ohne Sandbox.** Lokale Dateien bleiben im Browser. Nur GitHub-Importe kontaktieren raw.githubusercontent.com.
+
+- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
+- `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
+- [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
+
 ## Online-Editor
 
 Der [Online-Editor](https://wunianze666-netizen.github.io/unrattle/playground/?lang=de) nutzt denselben Konverter wie die CLI, kompiliert zu WebAssembly. Füge Rattle-Code ein, um sofort Rust, `MIGRATION.md` und abgelehnte Zeilen zu sehen. Lade das Cargo-Projekt als `.zip` herunter. Es wird nichts hochgeladen.
 
-Bearbeite links Rattle-Code. Rechts aktualisieren sich Rust, `MIGRATION.md` und `Cargo.toml`. Abgelehnte Zeilen werden markiert. Der Editor nutzt wie die CLI `unrattle::project::migrate` (`wasm/`) und stellt nur Anfragen an denselben Ursprung. Für die drei Modi gibt es 12 Beispiele, 6 Programme aus `first_programs` und 4 absichtlich abgelehnte Eingaben. Code lässt sich im URL-Fragment teilen. Die Oberfläche unterstützt acht Sprachen und übernimmt Browsersprache und Systemdesign. Eine Auswahl im Menü oder über `?lang=de` wird gespeichert.
+Bearbeite links Rattle-Code. Rechts aktualisieren sich Rust, `MIGRATION.md` und `Cargo.toml`. Abgelehnte Zeilen werden markiert. Der Editor nutzt wie die CLI `unrattle::project::migrate` (`wasm/`). Für die drei Modi gibt es 12 Beispiele, 6 Programme aus `first_programs` und 4 absichtlich abgelehnte Eingaben. Code lässt sich im URL-Fragment teilen. Die Oberfläche unterstützt acht Sprachen und übernimmt Browsersprache und Systemdesign. Eine Auswahl im Menü oder über `?lang=de` wird gespeichert.
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 829,930 B → 266 KB (gzip)
+- Linux / Pages v0.2.0 · `unrattle_wasm_bg.wasm` · 830,131 B · **266 KB (265,802 B, gzip -9)** · 273 KB (272,852 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS v0.3.0 · 830,131 B → 266 KB (265,859 B, gzip -9)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - Bericht, `Cargo.toml` und Quelltexte stimmen in allen drei Modi Byte für Byte mit der CLI überein. Geprüft wurden 177/177 Durchläufe mit allen Testdaten in der CI und 2,070/2,070 mit den 690 ursprünglichen Crates.
 
@@ -98,7 +120,7 @@ Die [Installationsanleitung](docs/installation.md) beschreibt die Windows-Instal
 
 **2. `unrattle new`**
 
-Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.2.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
+Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.3.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

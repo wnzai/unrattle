@@ -1,6 +1,7 @@
 // UnRattle Playground. Everything runs here, in the browser: the converter is
 // the same Rust code as the CLI, compiled to WebAssembly (pkg/). No request
-// leaves this origin, and the source is never uploaded.
+// leaves this origin except an explicit GitHub import. Local files stay here.
+import { github, local, dropped, safePath, sample } from './import.js';
 import init, { migrate, version } from './pkg/unrattle_wasm.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
@@ -66,6 +67,12 @@ function convert() {
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
   $('problems').innerHTML = problems.map((e) =>
     `<li data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
+  const menu = $('generated');
+  const selected = menu.value;
+  menu.replaceChildren(new Option(t().all, ''));
+  for (const [path] of state.result.files) menu.append(new Option('src/' + path, path));
+  menu.value = state.result.files.some(([path]) => path === selected) ? selected : '';
+  menu.setAttribute('aria-label', t().output);
   showOutput();
   const bad = new Set(problems.filter((e) => e.file === state.current).map((e) => e.line));
   render(state.files[state.current] ?? '', bad);
@@ -80,16 +87,24 @@ function emptyOutput() {
 function generatedRust() {
   const r = state.result;
   if (!r.write || state.mode === 'audit') return '// ' + emptyOutput();
+  const selected = r.files.find(([path]) => path === $('generated').value);
+  if (selected) return selected[1];
   return r.files.map(([p, rust]) => (r.files.length > 1 ? `// ===== src/${p} =====\n` : '') + rust).join('\n');
 }
 function showOutput() {
   const r = state.result;
+  $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || r.files.length < 2;
   const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
   $('out').innerHTML = state.tab === 'rust' ? text.split('\n').map(highlightLine).join('\n') : escape(text);
 }
 
 // ---------- sharing via URL hash ----------
-const toBase64Url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function binary(bytes) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return text;
+}
+const toBase64Url = (bytes) => btoa(binary(bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromBase64Url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 function encodeState() {
   const payload = JSON.stringify({ v: 1, m: state.mode, d: state.directory, n: state.name, b: state.build, f: state.files, c: state.current });
@@ -102,9 +117,9 @@ function decodeHash() {
     const data = JSON.parse(new TextDecoder().decode(fromBase64Url(match[1])));
     if (data.v !== 1 || typeof data.f !== 'object') return null;
     const files = Object.fromEntries(Object.entries(data.f).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
-    if (!Object.keys(files).length) return null;
+    if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
     return { mode: ['strict', 'checked', 'audit'].includes(data.m) ? data.m : 'strict', directory: !!data.d,
-      name: typeof data.n === 'string' ? data.n : 'playground', build: typeof data.b === 'string' ? data.b : null,
+      name: typeof data.n === 'string' && safePath(data.n) && !data.n.includes('/') ? data.n : 'playground', build: typeof data.b === 'string' ? data.b : null,
       files, current: files[data.c] !== undefined ? data.c : Object.keys(files)[0] };
   } catch { return null; }
 }
@@ -124,10 +139,10 @@ function fillExamples() {
   const select = $('example');
   select.innerHTML = '';
   if (state.example === null) select.append(new Option(t().custom, ''));
-  const groups = new Map();
+  const sections = new Map();
   for (const ex of EXAMPLES) {
-    if (!groups.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; groups.set(ex.group, g); select.append(g); }
-    groups.get(ex.group).append(new Option(ex.name, ex.id));
+    if (!sections.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; sections.set(ex.group, g); select.append(g); }
+    sections.get(ex.group).append(new Option(ex.name, ex.id));
   }
   select.value = state.example ?? '';
 }
@@ -158,6 +173,48 @@ function flash(message) {
   status.className = 'status ok';
 }
 
+function enableImports() {
+  let request = 0;
+  async function open(promise, error) {
+    const id = ++request;
+    flash(t().busy);
+    try {
+      const data = await promise;
+      if (id !== request) return;
+      history.replaceState(null, '', location.pathname + location.search);
+      Object.assign(state, data, { example: null });
+      loadFiles(data.files, data.current);
+      fillExamples();
+      $('generated').value = '';
+      $('tab-rust').click();
+      convert();
+    } catch {
+      if (id !== request) return;
+      $('status').className = 'status bad';
+      $('status').textContent = t()[error];
+    }
+  }
+  for (const [button, picker] of [['open', 'single'], ['folder', 'directory']]) {
+    $(button).onclick = () => $(picker).click();
+    $(picker).onchange = e => {
+      const files = [...e.target.files];
+      if (files.length) open(local(files.map(f => [f.webkitRelativePath || f.name, f])), 'badLocal');
+      e.target.value = '';
+    };
+  }
+  $('imports').onsubmit = e => { e.preventDefault(); open(github($('url').value), 'badURL'); };
+  $('sample').onclick = () => { $('url').value = sample; $('imports').requestSubmit(); };
+  document.addEventListener('dragover', e => { e.preventDefault(); $('imports').classList.add('over'); });
+  document.addEventListener('dragleave', () => $('imports').classList.remove('over'));
+  document.addEventListener('drop', e => {
+    e.preventDefault();
+    $('imports').classList.remove('over');
+    open(dropped(e.dataTransfer), 'badLocal');
+  });
+  $('generated').onchange = showOutput;
+  for (const id of ['input', 'example']) $(id).addEventListener('input', () => request++);
+}
+
 async function main() {
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   await init();
@@ -173,6 +230,7 @@ async function main() {
   fillExamples();
   convert();
 
+  enableImports();
   $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname + location.search); loadExample(e.target.value); } });
   $('file').addEventListener('change', (e) => { state.current = e.target.value; $('input').value = state.files[state.current]; convert(); });
   let pending = 0;
@@ -208,7 +266,7 @@ async function main() {
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
-    const root = `${state.name || 'migrated-rattle'}-rs`;
+    const root = `${state.name.replace(/[^a-zA-Z0-9_.-]/g, '_') || 'migrated-rattle'}-rs`;
     const entries = [[`${root}/MIGRATION.md`, r.report]];
     if (r.write && state.mode !== 'audit') {
       entries.push([`${root}/Cargo.toml`, r.manifest], ...r.files.map(([p, rust]) => [`${root}/src/${p}`, rust]));

@@ -4,6 +4,20 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- Run `unrattle hello` to generate a sibling `hello-rs` project. The shortcut and explicit `convert` command accept file, directory and public GitHub blob or raw .rt inputs. Default destinations must be new.
+- Use `--check` or `--run` to invoke Cargo offline after conversion. Only run trusted inputs. A failed Cargo command leaves the generated project available for inspection.
+- Drag or select a file or folder in the Playground. Inspect generated modules individually and download the complete Cargo ZIP. Import public GitHub source on demand or try the pinned Rattle word counter.
+- Updated the homepage and instructions in eight languages. Local conversion remains offline. GitHub imports allow only HTTPS GET requests to raw.githubusercontent.com, without redirects, up to 1 MiB and 15 seconds. The CLI uses curl.
+
+### Measurements
+
+- A live URL converted and ran the pinned upstream word counter with byte-identical stdout. The browser’s four-source modules ZIP matched the CLI project and ran offline with the expected total of 7.14.
+- The local 0.3.0 module was 830,131 bytes (265,859 bytes with gzip -9). The deployed 0.2.0 baseline measured 830,131 bytes (265,802 with gzip -9, 272,852 transferred).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
@@ -43,6 +57,7 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.1.0

@@ -2,8 +2,9 @@
 //   node site/playground/tests/e2e.mjs <chrome> <base-url> <cli-binary> [screenshot-dir]
 // Checks: load, example switch, mode switch, rejection highlight, zip download
 // (unpacked and compared with the CLI), share link restore, language switch,
-// and that no request leaves the page's origin.
+// and that only explicit imports may fetch a public GitHub source.
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -133,6 +134,60 @@ try {
   const diff = spawnSync('diff', ['-r', path.join(unpacked, 'word_frequency-rs'), cliOut], { encoding: 'utf8' });
   check(diff.status === 0, `zip contents equal the CLI's output directory ${diff.stdout}`);
 
+  // Drop a file, then select a real folder via Chrome's native file input.
+  await js(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['#![dialect(Rust)]\\nfn main(){println!("dropped");}'], 'single.rt'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#out').textContent.includes('dropped')", 'single file drop');
+  check(await js("document.querySelector('#file').value === 'single.rt'"), 'drop converts local source');
+  const modules = path.resolve(fixture, '../../../samples/modules');
+  const doc = await send('DOM.getDocument');
+  const input = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: '#directory' });
+  await send('DOM.setFileInputFiles', { nodeId: input.result.nodeId, files: [modules] });
+  await until("document.querySelector('#generated').options.length === 5", 'folder import');
+  await js("document.querySelector('#generated').value='geometry/mod.rs';document.querySelector('#generated').dispatchEvent(new Event('change'))");
+  check(await js("document.querySelector('#out').textContent.includes('mod ') && !document.querySelector('#out').textContent.includes('=====')"), 'preview one module');
+  await js("document.querySelector('#download').click()");
+  const archive = path.join(download, 'modules-rs.zip');
+  for (let i = 0; i < 60 && !fs.existsSync(archive); i++) await sleep(100);
+  check(spawnSync('unzip', ['-q', archive, '-d', unpacked]).status === 0, 'unpack folder ZIP');
+  const project = path.join(unpacked, 'modules-rs');
+  const reference = path.join(download, 'modules-cli');
+  spawnSync(cli, [modules, '--out', reference]);
+  check(spawnSync('diff', ['-r', project, reference]).status === 0, 'folder ZIP matches CLI before execution');
+  const run = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: project, encoding: 'utf8' });
+  check(run.status === 0 && run.stdout === fs.readFileSync(path.join(modules, 'expected.txt'), 'utf8'), 'cargo run from ZIP: ' + run.stdout.trim());
+
+  // Intercept only the pinned public URL. The browser still enforces production CSP.
+  await js("document.querySelector('#url').value='https://localhost/test.rt';document.querySelector('#imports').requestSubmit()");
+  await until("document.querySelector('#status.bad').textContent.includes('GitHub')", 'invalid host');
+  const raw = 'https://raw.githubusercontent.com/anthropics/rattle/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
+  const source = fs.readFileSync(path.join(fixture, 'src/main.rt'), 'utf8');
+  const server = process.env.UNRATTLE_LIVE_GITHUB === '1' ? null : createServer((req, res) => res.end(source));
+  try {
+    if (server) {
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+      const response = await fetch('http://127.0.0.1:' + server.address().port + '/main.rt');
+      const body = Buffer.from(await response.arrayBuffer()).toString('base64');
+      ws.addEventListener('message', e => {
+        const { method, params } = JSON.parse(e.data);
+        if (method === 'Fetch.requestPaused') send('Fetch.fulfillRequest', {
+          requestId: params.requestId, responseCode: 200, body,
+          responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
+        });
+      });
+      await send('Fetch.enable', { patterns: [{ urlPattern: raw }] });
+    }
+    await js("document.querySelector('#sample').click()");
+    await until("document.querySelector('#status.ok') && document.querySelector('#input').value.includes('WordCount')", 'GitHub example');
+    check(await js("document.querySelector('#input').value") === source && await js("document.querySelector('#out').textContent.includes('count_words')"), 'GitHub blob to raw to Rust');
+    if (server) await send('Fetch.disable');
+  } finally { server?.close(); }
+  check(requests.filter(r => r === raw).length === 1, 'exactly one explicit GitHub GET');
+  await js("document.querySelector('#example').value='upstream/word_frequency';document.querySelector('#example').dispatchEvent(new Event('change'))");
+
   // 6. Share link round trip in a fresh page load.
   await js(`(() => { const a = document.getElementById('input'); a.value = a.value.replace('Words:', 'Total words:'); a.dispatchEvent(new Event('input')); })()`);
   await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
@@ -164,7 +219,7 @@ try {
     check(await js(`document.querySelectorAll('#lang option').length === 8 && !document.body.innerText.includes('undefined') &&
       [...document.querySelectorAll('a[href^="playground/"]')].every(a => a.search === '?lang=${lang}')`), lang + ' links');
     const capture = async (page) => {
-      if (!shots || !['en', 'zh-CN', 'ja', 'de'].includes(lang)) return;
+      if (!shots) return;
       for (const width of [1280, 360]) for (const scheme of ['light', 'dark']) {
         await shot(`${page}-${lang}-${width}-${scheme}.png`, scheme, width, true);
       }
@@ -200,9 +255,9 @@ try {
   await sleep(200);
   await shot('playground-1280-dark-error.png', 'dark', 1280);
 
-  // Privacy: nothing but this origin, and no JavaScript errors.
-  const foreign = requests.filter((r) => !r.startsWith(origin) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank');
-  check(foreign.length === 0, `no requests outside ${origin} (${foreign.join(', ')})`);
+  // Privacy: only this origin and the explicit sample, and no JavaScript errors.
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw);
+  check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
   check(errors.length === 0, `no page errors (${errors.join('; ')})`);
   console.log(`# ${passed} checks passed`);
 } catch (error) {

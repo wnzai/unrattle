@@ -7,9 +7,13 @@
   <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
 </picture>
 
-### Rattle's Rust dialect in, a plain Rust 2024 Cargo project out.
+### Convert Rattle to a runnable Rust 2024 Cargo project in one command.
 
-`unrattle convert` runs locally and offline, and writes a `MIGRATION.md` that records every edit and every rejection with its file and line. No network, no Rattle compiler, and no proof carryover.
+Drop a file or folder into the browser, or import a public GitHub .rt link, preview the files and download the ZIP.
+
+Local files work offline · `MIGRATION.md` · `#![dialect(Rust)]`
+
+**`unrattle new hello && unrattle hello --run`**
 
 [![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
@@ -54,11 +58,29 @@
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
 
+## `unrattle <target>` · v0.3.0
+
+Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
+
+```sh
+unrattle new hello
+unrattle hello --run
+unrattle hello --check --out hello-checked
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
+```
+
+> **Only check or run trusted code. Cargo runs offline without a sandbox.** Local files stay in this browser. Only GitHub imports contact raw.githubusercontent.com.
+
+- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
+- `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
+- [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
+
 ## Playground
 
 [https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/) runs the converter in the browser. It is the
 same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
-(`wasm/`), and the page makes no requests outside its own origin.
+(`wasm/`), with local processing.
 
 - Edit Rattle source on the left; the generated Rust, `MIGRATION.md` and
   `Cargo.toml` update on the right. Rejected lines are highlighted with their reason.
@@ -71,7 +93,7 @@ Baseline measured on 2026-12-22, Apple M5, headless Chrome, against the deployed
 
 | | |
 | --- | --- |
-| WebAssembly size | Deployed `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 831,411 bytes, **266 KB with gzip -9** (265,897 bytes), 273 KB (272,889 bytes) as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. A local macOS build is 829,930 bytes, 266 KB gzipped. |
+| WebAssembly size | Deployed v0.2.0 `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 830,131 bytes, **266 KB with gzip -9** (265,802 bytes), 273 KB (272,852 bytes) as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. The local macOS v0.3.0 build is 830,131 bytes, 266 KB (265,859 bytes) with gzip -9. |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 10.7 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 177/177 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
@@ -112,7 +134,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-v0.2.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
+v0.3.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 

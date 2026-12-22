@@ -8,9 +8,9 @@ Privately include the affected version, platform, impact and a minimal sanitized
 
 ## Trust boundaries
 
-- The CLI converts locally without network access. Conversion reads input files and follows source symlinks. Check the input tree and link destinations before converting. Reports and generated files can contain source excerpts.
-- Running Cargo on generated code can execute arbitrary code. Review the project first and isolate untrusted builds and programs. Conversion checks syntax only. It does not establish dependency safety or equivalent behavior.
-- The Playground runs WebAssembly locally. Its content security policy restricts scripts and connections to the same origin and permits WebAssembly compilation. It loads no third-party scripts or fonts. The site stores the language preference locally.
+- Local CLI inputs require no network. Explicit GitHub .rt URLs use curl to fetch a public file via HTTPS from raw.githubusercontent.com. Redirects are refused and downloads are limited to 1 MiB and 15 seconds. Pin a reviewed commit before using a remote URL with `--check` or `--run`. Conversion reads input files and follows source symlinks. Check the input tree and link destinations before converting. Reports and generated files can contain source excerpts.
+- Running Cargo on generated code can execute arbitrary code. The `--check` and `--run` options pass `--offline` to Cargo. This does not sandbox the program or prevent its own network or filesystem access. Review the project first and isolate untrusted builds and programs. Conversion checks syntax only. It does not establish dependency safety or equivalent behavior.
+- The Playground runs WebAssembly locally. Its content security policy restricts scripts to the same origin, allows connections to that origin and raw.githubusercontent.com for explicit public imports and permits WebAssembly compilation. It loads no third-party scripts or fonts. The site stores the language preference locally.
 - Sharing places encoded source in the URL fragment. Anyone with the full link can recover the code. Browser history, clipboard tools and extensions may retain it. Avoid sharing sensitive input.
 - The installer downloads releases over HTTPS and checks SHA-256. A checksum from the same release detects corruption but cannot independently establish publisher identity. Inspect the installer before executing it.
 

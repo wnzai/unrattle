@@ -430,8 +430,8 @@ fn cli_help_version_usage_errors_and_exit_codes() {
     );
     for (args, message) in [
         (vec![], "missing command"),
-        (vec!["frobnicate"], "unknown command \"frobnicate\""),
-        (vec!["convert", "x.rt"], "convert needs --out <dir>"),
+        (vec!["frobnicate"], "frobnicate:"),
+        (vec!["convert", "x.rt"], "x.rt:"),
         (vec!["convert", "--out", "o"], "convert needs an input"),
         (
             vec!["convert", "x.rt", "--out", "o", "--fast"],
@@ -505,4 +505,41 @@ fn new_writes_an_example_that_converts_and_runs_and_never_overwrites() {
     assert_eq!(inside.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&inside.stderr).contains("outside the input directory"));
     assert!(!temp.0.join("hello/out").exists());
+}
+
+#[test]
+fn shortcuts_and_cargo() {
+    let temp = Scratch::new();
+    let go = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args(args)
+            .current_dir(&temp.0)
+            .output()
+            .unwrap()
+    };
+    success(go(&["new", "hello"]));
+    let run = go(&["hello", "--run"]);
+    assert!(String::from_utf8_lossy(&run.stdout).contains("total area 19"));
+    success(run);
+    let file = temp.0.join("hello-rs/src/main.rs");
+    let before = fs::read(&file).unwrap();
+    assert!(!go(&["hello"]).status.success());
+    assert_eq!(fs::read(file).unwrap(), before);
+    fs::write(temp.0.join("foo.rt"), "#![dialect(Rust)]\nfn main(){}").unwrap();
+    success(go(&["convert", "foo.rt", "--check"]));
+    assert!(temp.0.join("foo-rs/Cargo.toml").is_file());
+    assert!(!go(&["foo.rt", "--audit", "--run"]).status.success());
+    success(go(&["foo.rt", "--out", "other"]));
+    assert!(!go(&["foo.rt", "--run", "--check"]).status.success());
+    assert!(!go(&["file:///foo.rt"]).status.success());
+    fs::create_dir(temp.0.join("empty-rs")).unwrap();
+    fs::copy(temp.0.join("foo.rt"), temp.0.join("empty.rt")).unwrap();
+    assert!(!go(&["empty.rt"]).status.success());
+    assert!(temp.0.join("empty-rs").read_dir().unwrap().next().is_none());
+    fs::write(
+        temp.0.join("bad.rt"),
+        "#![dialect(Rust)]\nfn main(){ missing(); }",
+    )
+    .unwrap();
+    assert_eq!(go(&["bad.rt", "--check"]).status.code(), Some(1));
 }

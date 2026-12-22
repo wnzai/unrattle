@@ -37,7 +37,7 @@ CHROME="$(command -v google-chrome || command -v chromium)"
 node site/playground/tests/e2e.mjs "$CHROME" http://127.0.0.1:8000/ target/release/unrattle
 ```
 
-On macOS, set `CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'` instead. The test runs headless. Append a temporary output directory to capture light and dark screenshots and check image loading and layout.
+On macOS, set `CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'` instead. The test runs headless. It intercepts the pinned GitHub URL and supplies a local HTTP fixture. Set `UNRATTLE_LIVE_GITHUB=1` for a real public download. The test also unpacks and runs a locally supplied sample ZIP after comparing its contents to CLI output. Append a temporary output directory to capture light and dark screenshots and check image loading and layout.
 
 ## Pull requests
 

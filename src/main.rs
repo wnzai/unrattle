@@ -1,3 +1,4 @@
+mod github;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -6,14 +7,15 @@ use std::process::ExitCode;
 use unrattle::convert::Mode;
 use unrattle::project::{self, Input, SourceFile, extension, slash};
 
-const USAGE: &str = "Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
+const USAGE: &str = "Usage: unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--checked | --audit] [--check | --run]
        unrattle new <dir>
 Run `unrattle --help` for details.";
 
 const HELP: &str =
-    "UnRattle converts Rattle's Rust dialect (#![dialect(Rust)]) into a Cargo project, offline.
+    "UnRattle converts Rattle's Rust dialect (#![dialect(Rust)]) into a Cargo project. Local conversion is offline.
 
 Usage:
+  unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--check | --run]
   unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
   unrattle new <dir>
   unrattle --help | --version
@@ -24,20 +26,24 @@ Commands:
   new       Write a small example Rattle crate to <dir> to try the converter on.
 
 Convert options:
-  --out <dir>  Output directory. It must not exist yet or be empty, and it must be
-               outside the input directory. Existing files are never overwritten.
+  --check      Run cargo check offline after conversion.
+  --run        Run cargo run offline. Only use trusted code, including URLs.
+  GitHub       Public HTTPS blob/raw .rt URLs require curl (1 MiB, 15 s).
+  --out <dir>  Defaults to a new sibling <name>-rs or ./<stem>-rs for URLs.
+               An explicit path must be new or empty and outside the input. Existing files are never overwritten.
   --checked    Lower simple `requires`/`ensures` equality contracts to runtime assertions.
   --audit      Write MIGRATION.md only and exit 0 even when constructs are blocked.
 
 Exit status:
   0  converted (or audit written)
-  1  conversion blocked, report printed to stderr, nothing written
+  1  conversion blocked (nothing written) or Cargo failed (project retained)
   2  usage or input/output error
 
 Example:
-  unrattle new hello && unrattle convert hello --out hello-rs && cd hello-rs && cargo run";
+  unrattle new hello && unrattle hello --run";
 
 /// A failure that is not a conversion blocker: bad arguments, missing input, or I/O.
+#[derive(Debug)]
 struct Failure(String);
 
 fn main() -> ExitCode {
@@ -74,65 +80,71 @@ fn run() -> Result<bool, Failure> {
         println!("{HELP}");
         return Ok(true);
     }
-    let command = args[0].to_string_lossy().into_owned();
-    match command.as_str() {
-        "convert" => {
-            let mut input = None;
-            let mut out = None;
-            let mut mode = None;
-            let mut rest = args[1..].iter();
-            while let Some(arg) = rest.next() {
-                let (flag, value) = match arg.to_str() {
-                    Some(text) if text.starts_with("--out=") => ("--out", Some(&text[6..])),
-                    Some(text) => (text, None),
-                    None => ("", None),
-                };
-                match flag {
-                    "--out" => {
-                        let value = match value {
-                            Some(value) => PathBuf::from(value),
-                            None => PathBuf::from(
-                                rest.next()
-                                    .ok_or_else(|| usage("--out needs a directory"))?,
-                            ),
-                        };
-                        if out.replace(value).is_some() {
-                            return Err(usage("--out given more than once"));
-                        }
-                    }
-                    "--checked" | "--audit" => {
-                        let chosen = if flag == "--checked" {
-                            Mode::Checked
-                        } else {
-                            Mode::Audit
-                        };
-                        if mode
-                            .replace(chosen)
-                            .is_some_and(|previous| previous != chosen)
-                        {
-                            return Err(usage("--checked and --audit cannot be combined"));
-                        }
-                    }
-                    _ if flag.starts_with('-') && flag.len() > 1 => {
-                        return Err(usage(format!("unknown option {flag}")));
-                    }
-                    _ => {
-                        if input.replace(PathBuf::from(arg)).is_some() {
-                            return Err(usage("convert takes exactly one input path"));
-                        }
-                    }
-                }
-            }
-            let input = input.ok_or_else(|| usage("convert needs an input file or directory"))?;
-            let out = out.ok_or_else(|| usage("convert needs --out <dir>"))?;
-            migrate(&input, &out, mode.unwrap_or(Mode::Strict))
-        }
-        "new" => match &args[1..] {
+    if args[0] == "new" {
+        return match &args[1..] {
             [dir] => new_example(Path::new(dir)).map(|()| true),
             _ => Err(usage("new takes exactly one directory")),
-        },
-        _ => Err(usage(format!("unknown command {command:?}"))),
+        };
     }
+
+    let mut input = None;
+    let mut out = None;
+    let mut mode = None;
+    let mut action = None;
+    let mut rest = args[usize::from(args[0] == "convert")..].iter();
+    while let Some(arg) = rest.next() {
+        let (flag, value) = match arg.to_str() {
+            Some(text) if text.starts_with("--out=") => ("--out", Some(&text[6..])),
+            Some(text) => (text, None),
+            None => ("", None),
+        };
+        match flag {
+            "--out" => {
+                let value = match value {
+                    Some(value) => PathBuf::from(value),
+                    None => PathBuf::from(
+                        rest.next()
+                            .ok_or_else(|| usage("--out needs a directory"))?,
+                    ),
+                };
+                if out.replace(value).is_some() {
+                    return Err(usage("--out given more than once"));
+                }
+            }
+            "--check" | "--run" => {
+                if action.replace(&flag[2..]).is_some() {
+                    return Err(usage("choose only one of --check or --run"));
+                }
+            }
+            "--checked" | "--audit" => {
+                let chosen = if flag == "--checked" {
+                    Mode::Checked
+                } else {
+                    Mode::Audit
+                };
+                if mode
+                    .replace(chosen)
+                    .is_some_and(|previous| previous != chosen)
+                {
+                    return Err(usage("--checked and --audit cannot be combined"));
+                }
+            }
+            _ if flag.starts_with('-') && flag.len() > 1 => {
+                return Err(usage(format!("unknown option {flag}")));
+            }
+            _ => {
+                if input.replace(PathBuf::from(arg)).is_some() {
+                    return Err(usage("convert takes exactly one input path"));
+                }
+            }
+        }
+    }
+    let input = input.ok_or_else(|| usage("convert needs an input file or directory"))?;
+    let mode = mode.unwrap_or(Mode::Strict);
+    if mode == Mode::Audit && action.is_some() {
+        return Err(usage("--audit cannot run Cargo"));
+    }
+    migrate(&input, out, mode, action)
 }
 
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -160,7 +172,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, Failure> {
+fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     let kind =
         fs::metadata(input).map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     let mut paths = Vec::new();
@@ -197,18 +209,77 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, Failure> {
     } else {
         project::package_name(None)
     };
-    let migration = project::migrate(
-        Input {
-            directory: kind.is_dir(),
-            files,
-            build_bazel: kind
-                .is_dir()
-                .then(|| fs::read_to_string(input.join("BUILD.bazel")).ok())
-                .flatten(),
-            package,
-        },
-        mode,
-    );
+    Ok(Input {
+        directory: kind.is_dir(),
+        files,
+        build_bazel: kind
+            .is_dir()
+            .then(|| fs::read_to_string(input.join("BUILD.bazel")).ok())
+            .flatten(),
+        package,
+    })
+}
+
+fn single(name: &str, text: String) -> Input {
+    Input {
+        directory: false,
+        files: vec![SourceFile {
+            path: name.into(),
+            text: Ok(text),
+        }],
+        package: project::package_name(None),
+        build_bazel: None,
+    }
+}
+
+fn migrate(
+    input: &Path,
+    output: Option<PathBuf>,
+    mode: Mode,
+    action: Option<&str>,
+) -> Result<bool, Failure> {
+    let remote = input
+        .to_str()
+        .filter(|s| s.contains("://"))
+        .map(github::raw)
+        .transpose()?;
+    let source = remote
+        .as_ref()
+        .map(|url| Path::new(url.rsplit('/').next().unwrap()))
+        .unwrap_or(input);
+    let out = if let Some(out) = output {
+        out
+    } else {
+        let dir = remote.is_none() && input.is_dir();
+        let path = if dir && input.file_name().is_none() {
+            fs::canonicalize(input).map_err(|e| Failure(e.to_string()))?
+        } else {
+            source.to_owned()
+        };
+        let mut name = if dir {
+            path.file_name()
+        } else {
+            path.file_stem()
+        }
+        .ok_or_else(|| usage("specify --out"))?
+        .to_owned();
+        name.push("-rs");
+        let out = path.with_file_name(name);
+        if fs::symlink_metadata(&out).is_ok() {
+            return Err(Failure(format!(
+                "{} already exists; specify another --out directory",
+                out.display()
+            )));
+        }
+        out
+    };
+    let out = out.as_path();
+    let data = if let Some(url) = &remote {
+        single(source.to_str().unwrap(), github::download(url)?)
+    } else {
+        local(input, out)?
+    };
+    let migration = project::migrate(data, mode);
     if !migration.write {
         eprintln!("{}\nNo project written.", migration.report);
         return Ok(false);
@@ -221,13 +292,44 @@ fn migrate(input: &Path, out: &Path, mode: Mode) -> Result<bool, Failure> {
         &migration.files,
     )
     .map_err(|error| Failure(format!("{}: {error}", out.display())))?;
-    println!("{}", migration.summary);
     if mode == Mode::Audit {
-        println!("Wrote {}.", slash(&out.join("MIGRATION.md")));
-    } else {
-        println!("Wrote {}. Next: cd {} && cargo run", slash(out), slash(out));
+        println!(
+            "{} Wrote {}.",
+            migration.summary,
+            slash(&out.join("MIGRATION.md"))
+        );
+        return Ok(true);
     }
-    Ok(true)
+    let mut ok = true;
+    let mut status = String::new();
+    if let Some(cmd) = action {
+        ok = std::process::Command::new("cargo")
+            .args([cmd, "--quiet", "--offline"])
+            .current_dir(out)
+            .status()
+            .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
+            .success();
+        status = format!(" cargo {cmd}: {}.", if ok { "OK" } else { "failed" });
+    }
+    let path = slash(out);
+    let shown = if path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+    {
+        path.clone()
+    } else {
+        format!("'{}'", path.replace(char::from(39), "'\\''"))
+    };
+    let summary = format!(
+        "{} file(s) converted. Wrote {path}.{status} Next: cd {shown} && cargo run",
+        migration.files.len()
+    );
+    if action.is_some() {
+        eprintln!("{summary}");
+    } else {
+        println!("{summary}");
+    }
+    Ok(ok)
 }
 
 /// Converting a tree into a directory inside it would feed earlier output back
