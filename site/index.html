@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Migrate Rattle to portable Rust</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" href="apple-touch-icon.png" type="image/png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
 <meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
@@ -21,7 +21,7 @@
 <a class="skip" href="#main" data-text="skip">Skip to content</a>
 <header class="bar wrap">
   <a class="brand" href="./" aria-label="UnRattle">
-    <img src="apple-touch-icon.png" width="32" height="32" alt="">
+    <img src="favicon.svg" width="32" height="32" alt="">
     <span><span class="un">Un</span>Rattle</span>
   </a>
   <nav aria-label="Main">
@@ -40,33 +40,30 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div>
-      <span class="eyebrow">UnRattle &nbsp; / &nbsp; v0.5.1 · ZIP · PWA · Android test APK</span><h1 id="hero-title">Drop → Convert → Run.</h1>
-      <p class="lede" data-text="lead">Skip the manual port. Drop Rattle files into your browser and download a Rust 2024 Cargo ZIP. Local files stay on your device. GitHub imports use the network.</p>
-      <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle new hello &amp;&amp; unrattle hello --run</code></pre><button id="copy-command" type="button" aria-label="Copy">⧉</button></div>
+      <h1 id="hero-title" data-first="heading">Turn Rattle into Rust.</h1>
+      <p class="lede" data-first="intro">Try the upstream word counter. UnRattle converts it on your device with WebAssembly, right in your browser.</p>
       <div class="cta">
-        <a class="btn primary" href="playground/" data-text="try">Drop .rt or paste a GitHub link → Cargo ZIP</a>
-        <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
-        <a class="btn ghost" href="demo/" data-text="demo">Open the offline demo</a>
-        <a class="btn ghost" href="https://github.com/wunianze666-netizen/unrattle" data-text="github">View on GitHub</a>
+        <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Run word_frequency</a>
       </div>
-      <ul class="facts" aria-label="Key properties">
-        <li data-text="match">76/97 upstream programs match</li>
-        <li data-text="speed">6.1–6.9 ms (v0.5.0 · first_programs audit) per 1,000 lines</li>
-        <li>CLI 1.15 MB · macOS arm64</li><li>WASM ~271 KB · gzip</li>
-      </ul>
+      <div class="hero-links">
+        <a href="playground/" data-first="own">Open your own project</a>
+        <a href="#install" data-text="cli">Install the CLI</a>
+      </div>
     </div>
-    <picture class="hero-media">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
-      <img src="assets/hero-light.webp" width="1440" height="810" alt="Rattle → Rust 2024">
-    </picture>
+    <div class="example-card">
+      <div class="example-head"><h2>word_frequency</h2><a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency">Rattle ↗</a></div>
+      <ol>
+        <li><code>src/main.rt</code><span data-first="source">Read the original Rattle source.</span></li>
+        <li><code>src/main.rs</code><span data-first="rust">See the generated Rust.</span></li>
+        <li><code>MIGRATION.md</code><span data-first="report">Review what the converter changed.</span></li>
+      </ol>
+      <p><a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a></p>
+    </div>
   </section>
 
   <section id="playground" class="wrap" aria-labelledby="playground-title">
     <h2 id="playground-title" data-text="try">Try it in your browser</h2>
     <p data-text="online">The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
-    <a class="pg-shot" href="playground/">
-      <img src="assets/playground-demo.gif" width="1120" height="730" loading="lazy" alt="UnRattle Playground">
-    </a>
     <p class="note" data-text="size">v0.4 · 270 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
   </section>
 
@@ -135,7 +132,10 @@
 <span class="p">$ </span>unrattle hello --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
     <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">
-      <img src="assets/terminal.gif" loading="lazy" alt="unrattle new hello &amp;&amp; unrattle hello --run">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/terminal.svg">
+        <img src="assets/terminal.gif" loading="lazy" alt="unrattle new hello &amp;&amp; unrattle hello --run">
+      </picture>
     </figure>
     <div class="two">
       <div>

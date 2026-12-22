@@ -10,12 +10,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>UnRattle Playground</title>
 <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" href="../apple-touch-icon.png" type="image/png">
+<link rel="icon" href="logo-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="playground.css">
 </head>
 <body>
 <header class="bar">
-  <a class="brand" href="../"><img src="../apple-touch-icon.png" width="28" height="28" alt=""><span><span class="un">Un</span>Rattle</span> <span class="tag" data-i18n="title">Playground</span></a>
+  <a class="brand" href="../"><img src="logo-mark.svg" width="28" height="28" alt=""><span><span class="un">Un</span>Rattle</span> <span class="tag" data-i18n="title">Playground</span></a>
   <div class="controls">
     <label><span data-i18n="example">Example</span>
       <select id="example"></select></label>
@@ -29,6 +29,8 @@
   </div>
 </header>
 
+<details id="import-tools" open>
+<summary data-first="own">Open your own project</summary>
 <form id="imports" novalidate>
   <strong data-i18n="drop">Drop a file or project here</strong>
   <input type="file" id="single" accept=".rt,.rs,.zip" hidden>
@@ -37,14 +39,30 @@
   <button type="button" id="folder" data-i18n="folder">Open folder</button>
   <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="GitHub URL" autocomplete="off" required>
   <button type="submit" data-i18n="importURL">Import</button>
-  <button type="button" id="sample" data-i18n="sample">Try word_frequency</button>
+  <button type="button" id="sample">GitHub: word_frequency</button>
   <button type="button" id="cancel" aria-label="Cancel import" hidden>×</button>
   <progress id="progress" hidden></progress>
 </form>
 <p class="privacy" data-i18n="privacy">Local files stay in this browser. Only GitHub imports contact api.github.com and raw.githubusercontent.com.</p>
+</details>
 
-<main class="panes">
-  <section class="pane source" aria-labelledby="source-title">
+<main data-view="rust">
+  <div class="workspace-bar">
+    <div class="tabs" role="group" aria-labelledby="output-title">
+      <button type="button" id="tab-source" aria-pressed="false" aria-controls="source-pane" data-tab="source">Rattle</button>
+      <button type="button" id="tab-rust" aria-pressed="true" aria-controls="output-pane" data-tab="rust">Rust</button>
+      <button type="button" id="tab-report" aria-pressed="false" aria-controls="output-pane" data-tab="report">MIGRATION.md</button>
+      <button type="button" id="tab-manifest" aria-pressed="false" aria-controls="output-pane" data-tab="manifest">Cargo.toml</button>
+    </div>
+    <button id="download" type="button" data-first="cargo" disabled>Download Cargo ZIP</button>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <div id="recovery" hidden>
+    <button type="button" id="retry" data-first="retry">Retry conversion</button>
+    <a href="pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
+  </div>
+  <div class="panes">
+  <section id="source-pane" class="pane source" aria-labelledby="source-title">
     <div class="pane-head">
       <h2 id="source-title" data-i18n="source">Rattle source</h2>
       <select id="file" aria-label="File"></select>
@@ -58,25 +76,19 @@
     </div>
   </section>
 
-  <section class="pane output" aria-labelledby="output-title">
+  <section id="output-pane" class="pane output" aria-labelledby="output-title">
     <div class="pane-head">
-      <h2 id="output-title" class="sr-only" data-i18n="output">Output</h2>
-      <div class="tabs" role="tablist">
-        <button role="tab" id="tab-rust" aria-selected="true" data-tab="rust">Rust</button>
-        <button role="tab" id="tab-report" aria-selected="false" data-tab="report">MIGRATION.md</button>
-        <button role="tab" id="tab-manifest" aria-selected="false" data-tab="manifest">Cargo.toml</button>
-      </div>
+      <h2 id="output-title" data-i18n="output">Output</h2>
       <select id="generated" hidden></select>
       <div class="actions">
-        <button id="copy" type="button" data-i18n="copy">Copy</button>
-        <button id="download" type="button" data-i18n="download">Download .zip</button>
+        <button id="copy" type="button" disabled data-i18n="copy">Copy</button>
         <button id="share" type="button" data-i18n="share">Share link</button>
       </div>
     </div>
-    <p id="status" class="status" role="status" aria-live="polite"></p>
     <ul id="problems" class="problems"></ul>
     <pre id="out" class="out" tabindex="0"></pre>
   </section>
+  </div>
 </main>
 
 <footer class="foot">

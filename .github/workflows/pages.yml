@@ -34,6 +34,11 @@ jobs:
           rustup default 1.88
           cargo install --locked wasm-bindgen-cli --version 0.2.130
           sh scripts/build-wasm.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Package the trusted word_frequency example
+        run: node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
       - name: Stage static files
         run: |
           mkdir -p _site/demo _site/assets
@@ -42,12 +47,14 @@ jobs:
           cp docs/assets/hero-*.webp docs/assets/playground-demo.gif docs/assets/social-preview.svg docs/assets/social-preview.png \
              docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif \
              docs/assets/playground.png docs/assets/playground-dark.png _site/assets/
+          # Stage the Playground before validating links to its example.
+          mkdir -p _site/playground/pkg
+          cp site/playground/pkg/word_frequency-rs.zip _site/playground/pkg/
           # Fail the build if the page references a file that was not staged.
           for ref in $(grep -oE '(src|srcset|href)="[^"#:]+"' _site/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
-            case "$ref" in demo/|./|playground/) continue ;; esac
+            case "$ref" in demo/|./|playground/|playground/\?example=word_frequency) continue ;; esac
             test -e "_site/$ref" || { echo "missing $ref"; exit 1; }
           done
-          mkdir -p _site/playground/pkg
           cp site/playground/archive.js site/playground/sw.js site/playground/manifest.webmanifest site/playground/index.html site/playground/playground.css site/playground/playground.js \
              site/playground/import.js site/playground/messages.js site/playground/examples.js site/playground/zip.js site/playground/logo-mark.svg _site/playground/
           cp site/playground/pkg/unrattle_wasm.js site/playground/pkg/unrattle_wasm_bg.wasm _site/playground/pkg/

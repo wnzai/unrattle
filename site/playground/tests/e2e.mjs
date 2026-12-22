@@ -1,5 +1,5 @@
 // End-to-end test of the Playground in headless Chrome over the DevTools protocol.
-//   node site/playground/tests/e2e.mjs <chrome> <base-url> <cli-binary> [screenshot-dir]
+//   node site/playground/tests/e2e.mjs <chrome> <base-url> <cli-binary> [screenshot-dir] [before-base-url]
 // Checks: load, example switch, mode switch, rejection highlight, zip download
 // (unpacked and compared with the CLI), share link restore, language switch,
 // and that only explicit imports may fetch a public GitHub source.
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const [chrome, base, cli, shots] = process.argv.slice(2);
+const [chrome, base, cli, shots, before] = process.argv.slice(2);
 const url = new URL('playground/', base).href;
 const origin = new URL(base).origin;
 const download = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-e2e-'));
@@ -48,7 +48,7 @@ async function until(expression, what, ms = 20000) {
 let passed = 0;
 function check(condition, message) { if (!condition) throw new Error(`FAIL: ${message}`); passed++; console.log(`ok - ${message}`); }
 async function shot(name, scheme, width, full = false) {
-  if (!shots) return;
+  if (!shots || (before && !/^(before|after)-/.test(name))) return;
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 500 });
   await sleep(400);
@@ -89,7 +89,7 @@ try {
   check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
   check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: Rust dialect (edition 2024)'), 'shows generated Rust');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
-  check(await js(`document.querySelector('[data-i18n=download]').textContent`) === 'Download .zip', 'English labels');
+  check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
 
   // 2. Example switch, including a multi-file crate.
   await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
@@ -128,6 +128,7 @@ try {
   check(fs.existsSync(zipPath), 'downloads word_frequency-rs.zip');
   const unpacked = path.join(download, 'unzipped');
   spawnSync('unzip', ['-q', zipPath, '-d', unpacked]);
+  fs.rmSync(zipPath);
   const cliOut = path.join(download, 'cli');
   const fixture = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../tests/fixtures/official/first_programs/word_frequency');
   spawnSync(cli, ['convert', fixture, '--out', cliOut]);
@@ -180,7 +181,7 @@ try {
       const body = Buffer.from(await response.arrayBuffer()).toString('base64');
       ws.addEventListener('message', e => {
         const { method, params } = JSON.parse(e.data);
-        if (method === 'Fetch.requestPaused') send('Fetch.fulfillRequest', {
+        if (method === 'Fetch.requestPaused' && params.request.url === raw) send('Fetch.fulfillRequest', {
           requestId: params.requestId, responseCode: 200, body,
           responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
         });
@@ -224,7 +225,7 @@ try {
     await send('Page.navigate', { url: new URL('?lang=' + lang, base).href });
     await until(`document.querySelector('#hero-title') && document.querySelector('#lang').value === '${lang}'`, lang + ' home');
     check(await js(`document.querySelectorAll('#lang option').length === 8 && !document.body.innerText.includes('undefined') &&
-      [...document.querySelectorAll('a[href^="playground/"]')].every(a => a.search === '?lang=${lang}')`), lang + ' links');
+      new URL(document.querySelector('#run-example').href).searchParams.get('lang') === '${lang}'`), lang + ' links');
     const capture = async (page) => {
       if (!shots) return;
       for (const width of [1280, 360]) for (const scheme of ['light', 'dark']) {
@@ -234,6 +235,7 @@ try {
     await capture('home');
     await js("document.querySelector('.primary').click()");
     await until(`document.querySelector('#status.ok') && document.documentElement.lang === '${lang}'`, lang + ' playground');
+    check(await js("document.querySelector('#example').value === 'upstream/word_frequency' && document.querySelector('#out').textContent.includes('count_words')"), lang + ' runs the bundled example');
     const status = await js("document.querySelector('#status').textContent");
     check(status.includes(marker) && status.match(/\d+/g)?.join() === '1,0,0,0', lang + ' counts ' + status);
     await capture('playground');
@@ -262,18 +264,139 @@ try {
   await sleep(200);
   await shot('playground-1280-dark-error.png', 'dark', 1280);
 
-  await until("!!navigator.serviceWorker.controller", 'offline app shell');
+  async function screenshotPair(label, address, postRun = false) {
+    if (!before || !shots) return;
+    for (const width of [360, 1280]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width === 360 });
+      await send('Page.navigate', { url: new URL('?lang=en', address).href });
+      await until('document.readyState === "complete" && document.querySelector("#hero-title")', label + ' home');
+      await shot(label + '-home-' + width + '.png', 'light', width);
+      await js("document.querySelector('.primary').click()");
+      await until('document.querySelector("#status.ok")', label + ' playground');
+      if (!postRun) {
+        await js("document.querySelector('#example').value='upstream/word_frequency'; document.querySelector('#example').dispatchEvent(new Event('change'))");
+      }
+      await shot(label + '-playground-' + width + '.png', 'light', width);
+    }
+  }
+  await send('Network.setBypassServiceWorker', { bypass: true });
+  await screenshotPair('before', before ?? base);
+  await send('Network.setBypassServiceWorker', { bypass: false });
+  await screenshotPair('after', base, true);
+
+  // Force a cold converter failure at both viewport sizes. Use real click/touch
+  // input for the primary link and inspection controls, and keep the edit on retry.
+  async function tap(selector, mobile) {
+    const point = await js(`(async () => {
+      const el = document.querySelector('${selector}');
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (mobile) {
+      const start = await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await sleep(80);
+      const end = await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      if (start.error || end.error) throw new Error(JSON.stringify(start.error ?? end.error));
+    } else {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    }
+  }
+  const errorsBeforeFailure = errors.length;
+  const failWasm = e => {
+    const event = JSON.parse(e.data);
+    if (event.method === 'Fetch.requestPaused') send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Failed' });
+  };
+  for (const width of [360, 1280]) {
+    const mobile = width === 360;
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: mobile });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: mobile ? 'light' : 'dark' }] });
+    await send('Network.setBypassServiceWorker', { bypass: true });
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    ws.addEventListener('message', failWasm);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/pkg/unrattle_wasm_bg.wasm' }] });
+    await send('Page.navigate', { url: new URL('?lang=en', base).href });
+    await until('document.readyState === "complete" && document.querySelector("#lang").value === "en" && document.querySelector("#run-example")', 'sample CTA');
+    await tap('#run-example', mobile);
+    await until('document.querySelector("#recovery:not([hidden]) #retry:enabled")', 'WASM failure');
+    check(await js('document.querySelector("#download").disabled && document.querySelector("#example").value === "upstream/word_frequency"'), width + ' shows failure with bundled source loaded');
+    if (mobile) await tap('#tab-source', mobile);
+    check(await js('document.querySelector("#input").getBoundingClientRect().height > 0 && document.querySelector("#input").value.includes("WordCount")'), width + ' exposes original source');
+    await js(`(() => {
+      const input = document.querySelector('#input');
+      input.value = input.value.replace('Words:', 'Retried words:');
+      input.dispatchEvent(new Event('input'));
+    })()`);
+    fs.rmSync(zipPath, { force: true });
+    await tap('#recovery a', mobile);
+    for (let t = 0; t < 50 && !fs.existsSync(zipPath); t++) await sleep(100);
+    check(fs.existsSync(zipPath), width + ' downloads the ready-made ZIP while WASM is unavailable');
+    await send('Fetch.disable');
+    ws.removeEventListener('message', failWasm);
+    await tap('#retry', mobile);
+    await until('document.querySelector("#status.ok")', 'retry success');
+    await tap('#tab-rust', mobile);
+    check(await js('document.querySelector("#out").textContent.includes("Retried words:")'), width + ' retry preserved source edit');
+    await tap('#tab-report', mobile);
+    check(await js('document.querySelector("#out").textContent.includes("UnRattle migration")'), width + ' opens migration report');
+    await tap('#tab-manifest', mobile);
+    check(await js('document.querySelector("#out").textContent.includes("edition") && document.documentElement.scrollWidth <= innerWidth'), width + ' opens manifest with no page overflow');
+    await js('document.querySelector("#tab-rust").focus()');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    check(await js('document.activeElement.id === "tab-report"'), width + ' keyboard reaches migration report');
+    check(await js(`matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      getComputedStyle(document.documentElement).colorScheme === "${mobile ? 'light' : 'dark'}"`), width + ' appearance and reduced-motion preferences');
+  }
+  check(errorsBeforeFailure === 0, `no page errors before failure injection (${errors.join('; ')})`);
+  check(errors.length === errorsBeforeFailure, 'failure and recovery produced no unhandled script errors');
+
+  // Use Chrome's OS-style drop input with a real file while offline.
+  await send('Network.setBypassServiceWorker', { bypass: false });
+  await send('Network.setCacheDisabled', { cacheDisabled: false });
+  await send('Page.navigate', { url: url + '?example=word_frequency' });
+  await until('navigator.serviceWorker.controller && document.querySelector("#status.ok")', 'offline app shell');
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-  await js("document.querySelector('#out').textContent = ''");
   await send('Page.reload');
-  await until("document.querySelector('#out').textContent.includes('fn main')", 'offline WASM reload');
-  // Privacy: only this origin and the explicit sample, and no JavaScript errors.
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw);
+  await until('document.querySelector("#out").textContent.includes("count_words")', 'offline WASM reload');
+  const dropZip = path.join(download, 'offline-example.zip');
+  check(spawnSync('zip', ['-qr', dropZip, 'word_frequency/src'], { cwd: path.dirname(fixture) }).status === 0, 'prepare trusted source ZIP');
+  const data = { items: [], files: [dropZip], dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    const result = await send('Input.dispatchDragEvent', { type, x: 85, y: 160, data });
+    check(!result.error, 'Chrome dispatched ' + type);
+  }
+  await until('document.querySelector("#example").value === "" && document.querySelector("#status.ok")', 'offline desktop ZIP drop and conversion');
+  fs.rmSync(zipPath, { force: true });
+  await tap('#download', false);
+  const offlineZip = path.join(download, 'word_frequency-rs.zip');
+  for (let t = 0; t < 50 && !fs.existsSync(offlineZip); t++) await sleep(100);
+  const offline = path.join(download, 'offline');
+  check(spawnSync('unzip', ['-q', offlineZip, '-d', offline]).status === 0, 'offline browser exported Cargo ZIP');
+  const expected = fs.readFileSync(path.join(fixture, 'expected.txt'), 'utf8');
+  for (const root of [path.join(unpacked, 'word_frequency-rs'), path.join(offline, 'word_frequency-rs')]) {
+    const result = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: root, encoding: 'utf8' });
+    check(result.status === 0 && result.stdout === expected, 'offline cargo run matches official expected.txt: ' + path.basename(root));
+  }
+  // Verify that the cached prebuilt recovery ZIP produces the same result.
+  const fallback = await js(`fetch('pkg/word_frequency-rs.zip').then(r => r.arrayBuffer())
+    .then(bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))))`);
+  const fallbackPath = path.join(download, 'fallback.zip');
+  fs.writeFileSync(fallbackPath, Buffer.from(fallback, 'base64'));
+  const fallbackDir = path.join(download, 'fallback');
+  check(spawnSync('unzip', ['-q', fallbackPath, '-d', fallbackDir]).status === 0, 'unpack cached recovery ZIP');
+  const fallbackRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: fallbackDir, encoding: 'utf8' });
+  check(fallbackRun.status === 0 && fallbackRun.stdout === expected, 'offline cargo run from recovery ZIP matches official expected.txt');
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
-  check(errors.length === 0, `no page errors (${errors.join('; ')})`);
+
   console.log(`# ${passed} checks passed`);
 } catch (error) {
   console.error(error.message);
+  console.error(await js(`({ url: location.href, status: document.querySelector('#status')?.textContent, recovery: document.querySelector('#recovery')?.hidden })`));
   process.exitCode = 1;
 } finally {
   ws.close(); proc.kill();

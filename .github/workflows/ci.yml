@@ -40,6 +40,7 @@ jobs:
         run: |
           cargo build --release --offline --locked
           sh scripts/build-wasm.sh
+          node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
       - name: wasm and CLI produce identical output
         run: |
           node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle \

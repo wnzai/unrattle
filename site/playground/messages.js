@@ -393,3 +393,78 @@ export const TEXT = {
     "all": "Tous les fichiers Rust"
   }
 };
+
+export const FIRST = {
+  en: {
+    heading: 'Turn Rattle into Rust.',
+    intro: 'Try the upstream word counter. UnRattle converts it on your device with WebAssembly, right in your browser.',
+    run: 'Run word_frequency', own: 'Open your own project',
+    source: 'Read the original Rattle source.', rust: 'See the generated Rust.', report: 'Review what the converter changed.',
+    cargo: 'Download Cargo ZIP', zip: 'Download the sample Cargo ZIP',
+    failed: 'The converter couldn’t start or finish. Retry here to keep your edits, or download the ready-made sample ZIP.',
+    retry: 'Retry conversion',
+  },
+  'zh-CN': {
+    heading: '把 Rattle 转成 Rust。',
+    intro: '试试 Rattle 官方的词频统计示例。转换由浏览器里的 WebAssembly 在本机完成，无需安装。',
+    run: '运行 word_frequency', own: '打开自己的项目',
+    source: '阅读原始 Rattle 源码。', rust: '查看生成的 Rust。', report: '核对转换改了哪些地方。',
+    cargo: '下载 Cargo ZIP', zip: '下载示例 Cargo ZIP',
+    failed: '转换未完成。可在这里重试并保留编辑，或下载已经转换好的示例 ZIP。',
+    retry: '重试转换',
+  },
+  'zh-TW': {
+    heading: '把 Rattle 轉成 Rust。',
+    intro: '試試 Rattle 官方的詞頻統計範例。轉換由瀏覽器裡的 WebAssembly 在本機完成，無需安裝。',
+    run: '執行 word_frequency', own: '開啟自己的專案',
+    source: '閱讀原始 Rattle 原始碼。', rust: '查看產生的 Rust。', report: '檢視轉換改了哪些地方。',
+    cargo: '下載 Cargo ZIP', zip: '下載範例 Cargo ZIP',
+    failed: '轉換未完成。可在這裡重試並保留編輯，或下載已轉換的範例 ZIP。',
+    retry: '重試轉換',
+  },
+  ja: {
+    heading: 'Rattle を Rust に変換。',
+    intro: '公式の単語集計サンプルを試せます。ブラウザー内の WebAssembly で変換するため、インストールは不要です。',
+    run: 'word_frequency を変換', own: '自分のプロジェクトを開く',
+    source: '元の Rattle ソースを読む。', rust: '生成された Rust を見る。', report: '変換内容を確認する。',
+    cargo: 'Cargo ZIP をダウンロード', zip: 'サンプルの Cargo ZIP をダウンロード',
+    failed: '変換できませんでした。編集内容を保持したまま再試行するか、変換済みのサンプル ZIP をダウンロードできます。',
+    retry: '変換を再試行',
+  },
+  ko: {
+    heading: 'Rattle을 Rust로 변환하세요.',
+    intro: '공식 단어 빈도 예제를 실행해 보세요. 설치 없이 브라우저의 WebAssembly로 기기에서 변환합니다.',
+    run: 'word_frequency 실행', own: '내 프로젝트 열기',
+    source: '원본 Rattle 소스를 읽어 보세요.', rust: '생성된 Rust를 확인하세요.', report: '변환 과정에서 바뀐 내용을 검토하세요.',
+    cargo: 'Cargo ZIP 다운로드', zip: '예제 Cargo ZIP 다운로드',
+    failed: '변환을 완료하지 못했습니다. 편집 내용을 유지한 채 다시 시도하거나 변환된 예제 ZIP을 다운로드할 수 있습니다.',
+    retry: '변환 다시 시도',
+  },
+  es: {
+    heading: 'Convierte Rattle en Rust.',
+    intro: 'Prueba el contador de palabras oficial. UnRattle lo convierte en tu dispositivo con WebAssembly, desde el navegador.',
+    run: 'Ejecutar word_frequency', own: 'Abre tu propio proyecto',
+    source: 'Lee el código Rattle original.', rust: 'Consulta el Rust generado.', report: 'Revisa los cambios de la conversión.',
+    cargo: 'Descargar ZIP de Cargo', zip: 'Descargar el ZIP de Cargo del ejemplo',
+    failed: 'La conversión no se completó. Reintenta aquí para conservar tus cambios o descarga el ZIP del ejemplo ya convertido.',
+    retry: 'Reintentar la conversión',
+  },
+  de: {
+    heading: 'Wandle Rattle in Rust um.',
+    intro: 'Probiere den offiziellen Wortzähler aus. UnRattle wandelt ihn mit WebAssembly direkt auf deinem Gerät im Browser um.',
+    run: 'word_frequency starten', own: 'Eigenes Projekt öffnen',
+    source: 'Lies den ursprünglichen Rattle-Code.', rust: 'Sieh dir den erzeugten Rust-Code an.', report: 'Prüfe die Änderungen der Konvertierung.',
+    cargo: 'Cargo-ZIP herunterladen', zip: 'Cargo-ZIP des Beispiels herunterladen',
+    failed: 'Die Konvertierung konnte nicht abgeschlossen werden. Versuche es hier erneut, um deine Änderungen zu behalten, oder lade das fertige Beispiel-ZIP herunter.',
+    retry: 'Konvertierung erneut versuchen',
+  },
+  fr: {
+    heading: 'Convertissez Rattle en Rust.',
+    intro: 'Essayez le compteur de mots officiel. UnRattle le convertit sur votre appareil avec WebAssembly, directement dans le navigateur.',
+    run: 'Lancer word_frequency', own: 'Ouvrir votre projet',
+    source: 'Lisez le code Rattle d’origine.', rust: 'Consultez le Rust généré.', report: 'Vérifiez les changements apportés.',
+    cargo: 'Télécharger le ZIP Cargo', zip: 'Télécharger le ZIP Cargo de l’exemple',
+    failed: 'La conversion a échoué. Réessayez ici pour conserver vos modifications ou téléchargez le ZIP de l’exemple déjà converti.',
+    retry: 'Relancer la conversion',
+  },
+};

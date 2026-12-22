@@ -1,3 +1,4 @@
+import { FIRST } from './playground/messages.js';
 import { languageMenu } from './language.js';
 
 const translations = {
@@ -454,45 +455,23 @@ const translations = {
 // The English markup also serves visitors without JavaScript.
 const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
-const images = [...document.querySelectorAll('main img')];
-const descriptions = images.map(img => img.alt);
 languageMenu(lang => {
   const text = translations[lang];
-  document.querySelector('h1').textContent = {
-    en: 'Drop → Convert → Run.', 'zh-CN': '拖入 · 转换 · 直跑。', 'zh-TW': '拖入 · 轉換 · 執行。',
-    ja: 'ドロップ → 変換 → 実行。', ko: '놓기 → 변환 → 실행.',
-    de: 'Ablegen → Konvertieren → Starten.', es: 'Suelta → Convierte → Ejecuta.',
-    fr: 'Déposez → Convertissez → Lancez.',
-  }[lang];
-  document.querySelector('#copy-command').ariaLabel = {
-    en: 'Copy', 'zh-CN': '复制', 'zh-TW': '複製', ja: 'コピー', ko: '복사', de: 'Kopieren', es: 'Copiar', fr: 'Copier',
-  }[lang];
+  document.querySelectorAll('[data-first]').forEach(el => {
+    el.textContent = FIRST[lang][el.dataset.first];
+  });
   elements.forEach((el, i) => {
     // Only static, bundled translations contain markup.
     el.innerHTML = text ? text[el.dataset.text] : english[i];
   });
   for (const link of document.querySelectorAll('a[href^="playground/"]')) {
-    link.href = 'playground/?lang=' + lang;
+    if (link.hasAttribute('download')) continue;
+    const url = new URL(link.href);
+    url.searchParams.set('lang', lang);
+    link.href = 'playground/' + url.search + url.hash;
   }
   document.querySelector('.brand').href = './?lang=' + lang;
   document.title = 'UnRattle · ' + document.querySelector('h1').textContent;
   document.querySelector('nav').setAttribute('aria-label', 'UnRattle');
-  document.querySelector('.facts').setAttribute('aria-label', text?.results || 'Key properties');
   document.querySelector('.term').setAttribute('aria-label', text?.start || 'Terminal session');
-  images.forEach((img, i) => {
-    img.alt = text ? [text.match, text.try, text.start][i] : descriptions[i];
-  });
-});
-
-const copy = document.querySelector('#copy-command');
-copy.addEventListener('click', async () => {
-  const code = copy.previousElementSibling.querySelector('code').lastChild;
-  try {
-    await navigator.clipboard.writeText(code.textContent);
-    copy.textContent = '✓';
-  } catch {
-    window.getSelection().selectAllChildren(code.parentNode);
-    copy.textContent = '⌘ / Ctrl+C';
-  }
-  setTimeout(() => { copy.textContent = '⧉'; }, 1800);
 });

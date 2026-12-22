@@ -2,12 +2,11 @@
 // the same Rust code as the CLI, compiled to WebAssembly (pkg/). No request
 // leaves this origin except an explicit GitHub import. Local files stay here.
 import { github, local, dropped, safePath, sample } from './import.js';
-import init, { migrate, version } from './pkg/unrattle_wasm.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
 import { languageMenu } from '../language.js';
-import { TEXT } from './messages.js';
+import { FIRST, TEXT } from './messages.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
 const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
@@ -19,6 +18,41 @@ const state = {
   mode: 'strict', tab: 'rust', result: null,
 };
 const t = () => TEXT[state.lang];
+const first = () => FIRST[state.lang];
+let wasm;
+let attempt = 0;
+
+function conversionError() {
+  state.failed = true;
+  state.result = null;
+  $('status').className = 'status bad';
+  $('status').textContent = first().failed + (android ? ' Update Android System WebView.' : '');
+  $('recovery').hidden = false;
+  $('copy').disabled = $('download').disabled = true;
+  $('out').textContent = '';
+  $('problems').replaceChildren();
+  $('generated').hidden = true;
+}
+
+async function loadConverter() {
+  $('retry').disabled = true;
+  $('status').className = 'status';
+  $('status').textContent = t().loading;
+  try {
+    const url = './pkg/unrattle_wasm.js' + (attempt ? '?retry=' + attempt : '');
+    attempt++;
+    const engine = await import(url);
+    await engine.default();
+    wasm = engine;
+    state.failed = false;
+    $('version').textContent = `v${wasm.version()}`;
+    convert();
+  } catch {
+    conversionError();
+  } finally {
+    $('retry').disabled = false;
+  }
+}
 
 // ---------- highlighting ----------
 const KEYWORDS = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while requires ensures ghost'.split(' '));
@@ -58,8 +92,22 @@ function diagnostic(message) {
 }
 
 function convert() {
+  if (!wasm) {
+    render(state.files[state.current] ?? '', new Set());
+    return;
+  }
   const pairs = Object.entries(state.files).flat();
-  state.result = JSON.parse(migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
+  try {
+    state.result = JSON.parse(wasm.migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
+  } catch {
+    wasm = undefined;
+    render(state.files[state.current] ?? '', new Set());
+    conversionError();
+    return;
+  }
+  $('recovery').hidden = true;
+  $('copy').disabled = $('download').disabled = false;
+  $('download').textContent = state.result.write && state.mode !== 'audit' ? first().cargo : t().download;
   const problems = state.result.entries.filter((e) => e.label === 'rejected');
   const status = $('status');
   const heading = state.mode === 'audit' ? t().audit : state.result.write ? t().ok : format(t().blocked, [problems.length]);
@@ -93,6 +141,7 @@ function generatedRust() {
 }
 function showOutput() {
   const r = state.result;
+  if (!r || state.tab === 'source') return;
   $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || r.files.length < 2;
   const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
   $('out').innerHTML = state.tab === 'rust' ? text.split('\n').map(highlightLine).join('\n') : escape(text);
@@ -131,7 +180,9 @@ function applyLanguage() {
   $('input').setAttribute('aria-label', t().source);
   document.querySelector('.brand').href = '../?lang=' + state.lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t()[el.dataset.i18n]; });
-  if (!state.result) $('status').textContent = state.failed ? t().error : t().loading;
+  document.querySelectorAll('[data-first]').forEach(el => { el.textContent = first()[el.dataset.first]; });
+  if (state.failed) conversionError();
+  else if (!state.result) $('status').textContent = t().loading;
   fillExamples();
   if (state.result) convert();
 }
@@ -237,19 +288,20 @@ function enableImports() {
 const android = window.UnRattleAndroid;
 async function main() {
   if (android) {
-    for (const el of document.querySelectorAll('#url, #folder, #sample, #share, [type=submit], .privacy, footer a')) el.hidden = true;
+    for (const el of document.querySelectorAll('#url, #folder, #sample, #share, [type=submit], .privacy, footer a, #recovery a')) el.hidden = true;
     $('single').removeAttribute('accept');
     document.querySelector('.brand').removeAttribute('href');
   }
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
-  await init();
-  $('version').textContent = `v${version()}`;
+  if (!android && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
+  $('retry').onclick = loadConverter;
   const shared = decodeHash();
   if (shared) {
     Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
     loadFiles(shared.files, shared.current);
   } else {
-    loadExample('samples/structs_traits');
+    const featured = !android && new URLSearchParams(location.search).get('example') === 'word_frequency';
+    loadExample(featured ? 'upstream/word_frequency' : 'samples/structs_traits');
   }
   document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
   fillExamples();
@@ -264,24 +316,23 @@ async function main() {
     cancelAnimationFrame(pending);
     pending = requestAnimationFrame(convert);
   });
-  $('input').addEventListener('keydown', (e) => {
-    if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault();
-      document.execCommand('insertText', false, '    ');
-    }
-  });
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; convert(); }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab;
-    document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    document.querySelector('main').dataset.view = state.tab;
+    document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     showOutput();
   }));
+  matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
+    if (!event.matches && state.tab === 'source') $('tab-rust').click();
+  });
   $('problems').addEventListener('click', (e) => {
     const item = e.target.closest('li');
     if (!item) return;
     if (state.files[item.dataset.file] !== undefined && item.dataset.file !== state.current) {
       state.current = item.dataset.file; $('file').value = state.current; $('input').value = state.files[state.current]; convert();
     }
+    if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
     const line = document.querySelector(`#highlight .ln[data-line="${item.dataset.line}"]`);
     line?.scrollIntoView({ block: 'center' });
   });
@@ -329,11 +380,8 @@ async function main() {
     fillExamples();
     convert();
   });
+  await loadConverter();
 }
-main().catch(() => {
-  state.failed = true;
-  $('status').className = 'status bad';
-  $('status').textContent = t().error + (android ? ' Update Android System WebView.' : '');
-});
+main().catch(conversionError);
 
-if (!android && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if (!android && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
