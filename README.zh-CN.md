@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo 无法直接读取 [`anthropics/rattle`](https://github.com/anthropics/rattle) 的 `.rt` 源码和 Bazel 构建目标，形式化证明也不会自动迁移。UnRattle 将 Rattle 的 Rust 方言子集（`#![dialect(Rust)]`）转换为可运行的 Rust 2024 Cargo 项目或 ZIP，并按文件与行号逐项标出阻塞原因。
+将 [`anthropics/rattle`](https://github.com/anthropics/rattle) 的 `.rt` 源码（`#![dialect(Rust)]`）转换为可运行的 Rust 2024 Cargo 工程，并按文件与行号标注已识别的阻塞项。
 
-**[▶ 在浏览器直接试用 `word_frequency` (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)** · [v0.5.1 CLI（macOS / Windows / Linux）](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [官方网站](https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（测试签名）](android/README.md)
+### **[▶ 在浏览器直接运行 `word_frequency` 示例 (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)**
 
-**上游实测（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`，2026-12-22，Apple M5）：** 97 个带 `expected.txt` 的程序中 76 个转换、编译并逐字节匹配输出（`first_programs` 26/26，20 个给出行号阻塞报告，1 个编译失败）；690 个 crate 中 165 个通过严格模式。**无法保留形式化证明。** [测试条件与详情](#上游实测)
+**76/97** 上游程序输出一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`，2026-12-22，Apple M5；[详情](#上游实测)）· **证明不随迁移保留。**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **遇到证明或验证属性时，UnRattle 会中止并精确定位阻塞行号**（严格模式下不写入文件，并在 `MIGRATION.md` 列出所有阻塞项）：
+3. **遇到已识别的证明或验证属性时，UnRattle 会中止并标注阻塞行号**（严格模式下不写入文件，并在 `MIGRATION.md` 列出已识别的阻塞项）：
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **无法保留证明。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 只按文件、行号与原因报告，不做翻译也不会静默丢弃。
+> **证明不随迁移保留。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 按文件、行号与原因标注已识别的阻塞项，不做翻译也不会静默丢弃。
 
-**[快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [官方网站](https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（测试签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### 一句话让 AI 助手完成安装（Claude Code · Codex）
 

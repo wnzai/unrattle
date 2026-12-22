@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo kann keine `.rt`-Dateien oder Bazel-Ziele aus [`anthropics/rattle`](https://github.com/anthropics/rattle) lesen, und formale Beweise werden nicht automatisch übernommen. UnRattle wandelt die Rust-Dialekt-Teilmenge (`#![dialect(Rust)]`) in ein ausführbares Cargo-Projekt für Rust 2024 oder eine ZIP-Datei um und meldet jede Blockade mit Datei und Zeilennummer.
+Wandelt `.rt`-Dateien (`#![dialect(Rust)]`) aus [`anthropics/rattle`](https://github.com/anthropics/rattle) in ein ausführbares Cargo-Projekt für Rust 2024 um und markiert erkannte Blocker mit Datei und Zeilennummer.
 
-**[▶ `word_frequency` im Browser testen (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=de&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=de) · [Repo- / ZIP-Import](docs/repository-import.md) · [Android APK (Testsignatur)](android/README.md)
+### **[▶ `word_frequency` im Browser testen (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=de&example=word_frequency)**
 
-**Gemessen an [`anthropics/rattle`](https://github.com/anthropics/rattle) (`3237c14`, 2026-12-22, Apple M5):** 76/97 Programme mit `expected.txt` werden konvertiert, gebaut und liefern identische Ausgabe (26/26 `first_programs`, 20 mit Zeilenbericht blockiert, 1 Build-Fehler); 165/690 Crates insgesamt bestehen den strikten Modus. **Beweise bleiben nicht erhalten.** [Messbedingungen](#messergebnisse)
+**76/97** Upstream-Programme mit identischer Ausgabe ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [Details](#messergebnisse)) · **Beweise werden nicht übernommen.**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **Bei Beweisen oder Verifikationsattributen stoppt UnRattle und markiert die blockierenden Zeilen** (im strikten Modus wird nichts geschrieben; alle Blocker stehen in `MIGRATION.md`):
+3. **Bei erkannten Beweisen oder Verifikationsattributen stoppt UnRattle und markiert die blockierenden Zeilen** (im strikten Modus wird nichts geschrieben; erkannte Blocker stehen in `MIGRATION.md`):
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **Beweise können nicht erhalten bleiben.** Der erzeugte Rust-Code trägt keine formalen Garantien von Rattle. AnTT-Dateien, Ghost-Syntax, Verifikationsattribute und komplexe Beweise müssen manuell migriert werden; UnRattle nennt Datei, Zeile und Grund, ohne sie zu übersetzen oder still zu verwerfen.
+> **Beweise werden nicht übernommen.** Der erzeugte Rust-Code trägt keine formalen Garantien von Rattle. AnTT-Dateien, Ghost-Syntax, Verifikationsattribute und komplexe Beweise müssen manuell migriert werden; UnRattle meldet erkannte Blocker mit Datei, Zeile und Grund, ohne sie zu übersetzen oder still zu verwerfen.
 
-**[Schnellstart](#schnellstart) · [Installation](docs/installation.md) · [Unterstützte Funktionen](docs/support-matrix.md) · [Messergebnisse](#messergebnisse) · [Offline-Demo](demo/index.html) · [Änderungsprotokoll](CHANGELOG.md) · [Diskussionen](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=de) · [Repo- / ZIP-Import](docs/repository-import.md) · [Android APK (Testsignatur)](android/README.md) · [Schnellstart](#schnellstart) · [Installation](docs/installation.md) · [Unterstützte Funktionen](docs/support-matrix.md) · [Messergebnisse](#messergebnisse) · [Offline-Demo](demo/index.html) · [Änderungsprotokoll](CHANGELOG.md) · [Diskussionen](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### Ein Satz für deinen KI-Agenten (Claude Code · Codex)
 

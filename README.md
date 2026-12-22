@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo cannot read `.rt` files or Bazel targets from [`anthropics/rattle`](https://github.com/anthropics/rattle), and formal proofs do not transfer automatically. UnRattle converts the Rust-dialect subset (`#![dialect(Rust)]`) into a runnable Rust 2024 Cargo project or ZIP, and reports every blocker by file and line.
+Convert [`anthropics/rattle`](https://github.com/anthropics/rattle) `.rt` files (`#![dialect(Rust)]`) into a runnable Rust 2024 Cargo project, marking recognized blockers by file and line.
 
-**[▶ Try `word_frequency` in Browser (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=en&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=en) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (test-signed)](android/README.md)
+### **[▶ Try `word_frequency` in Browser (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=en&example=word_frequency)**
 
-**Measured on [`anthropics/rattle`](https://github.com/anthropics/rattle) (`3237c14`, 2026-12-22, Apple M5):** 76/97 programs with `expected.txt` convert, build, and match stdout (26/26 `first_programs`, 20 blocked with line reports, 1 build failure); 165/690 total crates pass strict mode. **Proofs are not preserved.** [Measurement details](#upstream-measurements)
+**76/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **When proofs or verification attributes are present, UnRattle stops and pinpoints each blocking line** (writes nothing in strict mode; lists every blocker in `MIGRATION.md`):
+3. **When recognized proofs or verification attributes are present, UnRattle stops and pinpoints each blocking line** (writes nothing in strict mode; lists recognized blockers in `MIGRATION.md`):
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **Proofs cannot be preserved.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports their file, line, and reason instead of translating or silently dropping them.
+> **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
 
-**[Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=en) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (test-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### One-sentence setup with your AI agent (Claude Code · Codex)
 

@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo ne peut pas lire les fichiers `.rt` ni les cibles Bazel d’[`anthropics/rattle`](https://github.com/anthropics/rattle), et les preuves formelles ne sont pas transférées automatiquement. UnRattle convertit le sous-ensemble du dialecte Rust (`#![dialect(Rust)]`) en projet Cargo Rust 2024 exécutable ou en archive ZIP, et signale chaque blocage par fichier et numéro de ligne.
+Convertit les fichiers `.rt` (`#![dialect(Rust)]`) d’[`anthropics/rattle`](https://github.com/anthropics/rattle) en projet Cargo Rust 2024 exécutable et signale les blocages reconnus par fichier et numéro de ligne.
 
-**[▶ Essayer `word_frequency` dans le navigateur (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=fr&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Site officiel](https://wunianze666-netizen.github.io/unrattle/?lang=fr) · [Import dépôt / ZIP](docs/repository-import.md) · [APK Android (signature de test)](android/README.md)
+### **[▶ Essayer `word_frequency` dans le navigateur (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=fr&example=word_frequency)**
 
-**Mesuré sur [`anthropics/rattle`](https://github.com/anthropics/rattle) (`3237c14`, 2026-12-22, Apple M5) :** 76/97 programmes avec `expected.txt` convertissent, compilent et produisent la même sortie (26/26 `first_programs`, 20 bloqués avec rapport par ligne, 1 échec de compilation) ; 165/690 crates passent en mode strict. **Les preuves ne sont pas conservées.** [Conditions de mesure](#résultats-des-mesures)
+**76/97** programmes amont produisent la même sortie ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5 ; [détails](#résultats-des-mesures)) · **Les preuves ne sont pas transférées.**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **En présence de preuves ou d’attributs de vérification, UnRattle s’arrête et pointe chaque ligne bloquante** (en mode strict, rien n’est écrit ; tous les blocages figurent dans `MIGRATION.md`) :
+3. **En présence de preuves ou d’attributs de vérification reconnus, UnRattle s’arrête et pointe chaque ligne bloquante** (en mode strict, rien n’est écrit ; les blocages reconnus figurent dans `MIGRATION.md`) :
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **Les preuves ne peuvent pas être conservées.** Le Rust généré ne porte aucune garantie formelle de Rattle. Les fichiers AnTT, la syntaxe ghost, les attributs de vérification et les preuves complexes exigent une migration manuelle ; UnRattle indique le fichier, la ligne et le motif sans les traduire ni les ignorer silencieusement.
+> **Les preuves ne sont pas transférées.** Le Rust généré ne porte aucune garantie formelle de Rattle. Les fichiers AnTT, la syntaxe ghost, les attributs de vérification et les preuves complexes exigent une migration manuelle ; UnRattle signale les blocages reconnus avec le fichier, la ligne et le motif sans les traduire ni les ignorer silencieusement.
 
-**[Démarrage rapide](#démarrage-rapide) · [Installation](docs/installation.md) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#résultats-des-mesures) · [Démo hors ligne](demo/index.html) · [Journal des modifications](CHANGELOG.md) · [Discussions](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [Site officiel](https://wunianze666-netizen.github.io/unrattle/?lang=fr) · [Import dépôt / ZIP](docs/repository-import.md) · [APK Android (signature de test)](android/README.md) · [Démarrage rapide](#démarrage-rapide) · [Installation](docs/installation.md) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#résultats-des-mesures) · [Démo hors ligne](demo/index.html) · [Journal des modifications](CHANGELOG.md) · [Discussions](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### Installation en une phrase avec votre agent IA (Claude Code · Codex)
 

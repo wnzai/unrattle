@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo는 [`anthropics/rattle`](https://github.com/anthropics/rattle)의 `.rt` 파일이나 Bazel 대상을 직접 읽지 못하며, 형식적 증명도 자동으로 이어지지 않습니다. UnRattle은 Rust 방언 하위 집합(`#![dialect(Rust)]`)을 실행 가능한 Rust 2024 Cargo 프로젝트 또는 ZIP으로 변환하고, 변환을 막는 모든 항목을 파일과 줄 번호로 보고합니다.
+[`anthropics/rattle`](https://github.com/anthropics/rattle)의 `.rt` 파일(`#![dialect(Rust)]`)을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하고, 인식된 차단 항목을 파일과 줄 번호로 표시합니다.
 
-**[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [공식 사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (테스트 서명)](android/README.md)
+### **[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko&example=word_frequency)**
 
-**상류 실측 ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5):** `expected.txt`가 있는 97개 프로그램 중 76개가 변환·빌드·출력 일치(`first_programs` 26/26, 20개 줄 번호 차단 보고, 1개 빌드 실패); 전체 690개 크레이트 중 165개가 엄격 모드 통과. **증명은 보존되지 않습니다.** [측정 조건](#측정-결과)
+**76/97** 상류 프로그램 출력 일치([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [세부 정보](#측정-결과)) · **증명은 이전되지 않습니다.**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **증명이나 검증 속성이 있으면 UnRattle은 중단하고 차단 줄 번호를 정확히 표시합니다**(엄격 모드에서는 파일을 쓰지 않으며 `MIGRATION.md`에 모든 사유를 기록합니다):
+3. **인식된 증명이나 검증 속성이 있으면 UnRattle은 중단하고 차단 줄 번호를 표시합니다**(엄격 모드에서는 파일을 쓰지 않으며 `MIGRATION.md`에 인식된 차단 항목을 기록합니다):
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **증명은 보존되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 번역하거나 무시하지 않고 파일·줄 번호·사유만 보고합니다.
+> **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [공식 사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (테스트 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### 한 문장으로 AI 에이전트에 설치 요청하기 (Claude Code · Codex)
 

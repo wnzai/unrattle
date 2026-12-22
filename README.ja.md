@@ -4,11 +4,11 @@
 
 # UnRattle
 
-Cargo は [`anthropics/rattle`](https://github.com/anthropics/rattle) の `.rt` ファイルや Bazel ターゲットを直接読めず、形式的証明も自動的には引き継がれません。UnRattle は Rust 方言サブセット（`#![dialect(Rust)]`）を実行可能な Rust 2024 Cargo プロジェクトまたは ZIP に変換し、変換できない箇所をファイルと行番号で報告します。
+[`anthropics/rattle`](https://github.com/anthropics/rattle) の `.rt` ファイル（`#![dialect(Rust)]`）を実行可能な Rust 2024 Cargo プロジェクトに変換し、認識されたブロック箇所をファイルと行番号で示します。
 
-**[▶ ブラウザーで `word_frequency` を試す (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [公式サイト](https://wunianze666-netizen.github.io/unrattle/?lang=ja) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（テスト署名）](android/README.md)
+### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja&example=word_frequency)**
 
-**上流実測（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`、2026-12-22、Apple M5）：** `expected.txt` 付き 97 件中 76 件が変換・ビルド・出力一致（`first_programs` 26/26、20 件は行番号付きでブロック、1 件ビルド失敗）。全 690 クレート中 165 件が厳密モードを通過。**証明は保持できません。** [測定条件](#測定結果)
+**76/97** 上流プログラムで出力一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`、2026-12-22、Apple M5；[詳細](#測定結果)）· **証明は移行されません。**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Average word length: 3.94
 Longest word: lighthouse
 ```
 
-3. **証明や検証属性が含まれる場合、UnRattle は停止してブロック行番号を明示します**（厳密モードでは何も書き込まず、`MIGRATION.md` に理由を列挙します）：
+3. **認識された証明や検証属性が含まれる場合、UnRattle は停止してブロック行番号を明示します**（厳密モードでは何も書き込まず、`MIGRATION.md` に認識されたブロック箇所を列挙します）：
 
 <div align="center">
   <picture>
@@ -62,9 +62,9 @@ contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its 
 contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
-> **証明は保持できません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle はファイル・行番号・理由のみを報告します。
+> **証明は移行されません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle は認識されたブロック箇所をファイル・行番号・理由で報告します。
 
-**[クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wunianze666-netizen/unrattle/discussions)**
+**[v0.5.1 CLI](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [公式サイト](https://wunianze666-netizen.github.io/unrattle/?lang=ja) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（テスト署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wunianze666-netizen/unrattle/discussions)**
 
 ### AI エージェントに一言でセットアップを依頼（Claude Code · Codex）
 
