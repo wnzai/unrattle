@@ -6,31 +6,32 @@
 
 Convert [`anthropics/rattle`](https://github.com/anthropics/rattle) `.rt` files (`#![dialect(Rust)]`) into a runnable Rust 2024 Cargo project, marking recognized blockers by file and line.
 
-### **[▶ Try `word_frequency` in Browser (WASM)](https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency)**
+### **[▶ Try `word_frequency` in Browser (WASM)](https://unrattle.online/playground/?lang=en&example=word_frequency)** · **[🌐 Official Site](https://unrattle.online/?lang=en)**
 
-**80/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
+**84/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
 
-[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wnzai/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
+[![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI&style=flat-square)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![WASM](https://img.shields.io/badge/WASM-315_KB_gzip-7356c5?style=flat-square)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68?style=flat-square)](LICENSE)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<a href="https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency">
+<a href="https://unrattle.online/playground/?lang=en&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
     <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="Live UnRattle WebAssembly Playground converting upstream anthropics/rattle word_frequency (.rt) into Rust 2024 with Download Cargo ZIP" />
   </picture>
 </a>
 <br />
-<sub>Live deployed v0.5.1 Playground (local WebAssembly, no upload) converting upstream <code>word_frequency/src/main.rt</code> to Rust 2024 + Cargo ZIP. Click to open this exact example.</sub>
+<sub>Live deployed v0.6.0 Playground (local WebAssembly, no upload) converting upstream <code>word_frequency/src/main.rt</code> to Rust 2024 + Cargo ZIP. Click to open this exact example.</sub>
 
 </div>
 
 ## Reproducible example: `word_frequency` (`.rt` → Cargo ZIP) & line-level blockers
 
-1. **Try in browser (zero install):** Open [`word_frequency` in Playground](https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency), inspect the generated Rust, `MIGRATION.md`, and `Cargo.toml`, then click **Download Cargo ZIP** and run `cargo run --offline`.
+1. **Try in browser (zero install):** Open [`word_frequency` in Playground](https://unrattle.online/playground/?lang=en&example=word_frequency), inspect the generated Rust, `MIGRATION.md`, and `Cargo.toml`, then click **Download Cargo ZIP** and run `cargo run --offline`.
 2. **Or run the CLI on the upstream file** from [`anthropics/rattle`](https://github.com/anthropics/rattle) (`3237c14`):
 
 ```sh
@@ -54,7 +55,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="Live UnRattle Playground highlighting contract.rt line 3 (#[total]) and line 5 (ensures) as conversion blockers" />
   </picture>
   <br />
-  <sub>Live v0.5.1 Playground on <code>rejected/contract</code> (Strict mode): lines 3 and 5 are highlighted as blockers; no files are written.</sub>
+  <sub>Live v0.6.0 Playground on <code>rejected/contract</code> (Strict mode): lines 3 and 5 are highlighted as blockers; no files are written.</sub>
 </div>
 
 ```text
@@ -64,13 +65,13 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
 
-**[v0.5.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) · [Website](https://wnzai.github.io/unrattle/?lang=en) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (test-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [Website](https://unrattle.online/?lang=en) ([GitHub Pages mirror](https://wnzai.github.io/unrattle/?lang=en)) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (release-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
 
 ### One-sentence setup with your AI agent (Claude Code · Codex)
 
-> Install UnRattle from the official [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.5.1) release, verify its checksum, and convert the current Rattle directory to a new sibling Cargo project in strict mode without running the code. Summarize MIGRATION.md.
+> Install UnRattle from the official [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) release, verify its checksum, and convert the current Rattle directory to a new sibling Cargo project in strict mode without running the code. Summarize MIGRATION.md.
 
-## `unrattle <target>` · v0.5.1
+## `unrattle <target>` · v0.6.0
 
 Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
 
@@ -90,7 +91,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 ## Playground
 
-[https://wnzai.github.io/unrattle/playground/](https://wnzai.github.io/unrattle/playground/) runs the converter in the browser. It is the
+[https://unrattle.online/playground/](https://unrattle.online/playground/) runs the converter in the browser. It is the
 same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
 (`wasm/`), with local processing.
 
@@ -132,7 +133,7 @@ a single binary with no other dependencies.
 script verifies the archive's SHA-256 and installs to `~/.local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -146,7 +147,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-v0.5.1 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
+v0.6.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 
@@ -178,9 +179,9 @@ UnRattle never overwrites existing files.
   attributes and complex proofs are reported for manual migration. They are not translated.
 - **Auditable.** Each retained attribute, lowered marker, added assertion and
   rejected construct is listed with its file, line and reason.
-- **Measured on upstream.** On Rattle commit `3237c14`, 80 of the 97 upstream
+- **Measured on upstream.** On Rattle commit `3237c14`, 84 of the 97 upstream
   programs that have an `expected.txt` and a `src/` convert, build and print
-  exactly the expected output. 17 are blocked with a located report (including
+  exactly the expected output. 13 are blocked with a located report (including
   `many_awaits`, rejected early at its `.await` line rather than converted) and
   0 fail to build. See [Upstream measurements](#upstream-measurements).
 - **No proof carryover.** Rattle's formal guarantees do not transfer to the
@@ -221,9 +222,10 @@ instead. Every `mod name;` without `#[path]` must have a matching `name.rt`,
 package is named after the input directory when that is a valid crate name,
 otherwise `migrated-rattle`.
 
-Library crates nested in the input, such as Bazel dependencies under
-`name/src/lib.rs`, are not converted as dependencies. A source that refers to
-one (`name::item`) is rejected. In `BUILD.bazel`, compatible `crate_edition`
+Self-contained direct nested library crates in the input (`name/src/lib.{rt,rs}`)
+are converted recursively into Cargo path dependencies under `crates/<name>/`
+when their own sources, `BUILD.bazel`, and `.antt` checks pass; blocked nested
+crates and external Bazel `deps` remain rejected with exact locations. In `BUILD.bazel`, compatible `crate_edition`
 values (`"2015"`, `"2018"`, `"2021"`, `"2024"`) on `.rs` crates are carried over
 to `Cargo.toml`, and built-in stdlib `deps` (`std`/`core`/`alloc`) and auxiliary
 `errors_test` rules are accepted; non-stdlib crate `deps`, mixed `.rt` + older
@@ -295,9 +297,9 @@ at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release bui
 
 | Corpus | Result |
 | --- | --- |
-| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 80/97 convert and match upstream output (82%), 17 blocked with a located report, 0 fail to build, 0 print different output |
+| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 84/97 convert and match upstream output (86%), 13 blocked with a located report, 0 fail to build, 0 print different output |
 | `tests/first_programs` (26) | 26 match upstream output |
-| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 194/690 pass strict conversion (28%); most others are plain Rattle with contracts and proofs |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 201/690 pass strict conversion (29%); most others are plain Rattle with contracts and proofs |
 
 `language/futures/many_awaits` is blocked early at `src/main.rs:41` (not counted as converted) because `rustc`'s `Send` check treats a reassigned `!Send` `mut` local as live across `.await` unlike Rattle's precise liveness. `language/hidden/stores` is blocked at `src/main.rs:56`.
 
@@ -321,7 +323,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 ## Website and demo
 
 [site/index.html](site/index.html) is the landing page, published at
-<https://wnzai.github.io/unrattle/>. It loads its CSS, scripts and images from the same origin, and makes no third-party requests. [site/README.md](site/README.md)
+<https://unrattle.online/>. It loads its CSS, scripts and images from the same origin, and makes no third-party requests. [site/README.md](site/README.md)
 explains local preview, the Pages workflow, and the brand assets.
 
 [demo/index.html](demo/index.html) is a single static page with no external

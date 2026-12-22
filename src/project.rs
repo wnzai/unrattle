@@ -44,6 +44,9 @@ pub struct Migration {
     pub manifest: String,
     /// Generated sources, relative to the project's `src/`.
     pub files: Vec<(PathBuf, String)>,
+    /// Additional generated project files relative to the project root (such as
+    /// converted local path-dependency crates under `crates/<name>/`).
+    pub extra_files: Vec<(PathBuf, String)>,
     pub entries: Vec<Entry>,
 }
 
@@ -141,6 +144,18 @@ fn nested_crates(input: &Path, base: &Path, files: &[PathBuf]) -> BTreeMap<Strin
         }
     }
     crates
+}
+
+fn is_direct_nested_crate(relative: &Path) -> bool {
+    let mut comps = relative.components();
+    matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none()
+}
+
+fn strip_profiles(manifest: &str) -> String {
+    match manifest.find("\n[profile.") {
+        Some(pos) => format!("{}\n", manifest[..pos].trim_end()),
+        None => manifest.to_owned(),
+    }
 }
 
 /// Where Cargo looks for `mod` files declared in `file`, relative to the source root.
@@ -306,11 +321,24 @@ struct PendingFile {
 }
 
 pub fn migrate(input: Input, mode: Mode) -> Migration {
+    migrate_inner(input, mode, 0)
+}
+
+fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let root = Path::new("");
     let kind_is_dir = input.directory;
     let mut texts: BTreeMap<PathBuf, Result<String, String>> = BTreeMap::new();
+    let mut nested_bazels: BTreeMap<PathBuf, Result<String, String>> = BTreeMap::new();
     let mut files = Vec::new();
     for file in input.files {
+        if kind_is_dir
+            && file.path.file_name() == Some(OsStr::new("BUILD.bazel"))
+            && let Some(parent) = file.path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            nested_bazels.insert(parent.to_path_buf(), file.text);
+            continue;
+        }
         files.push(file.path.clone());
         texts.insert(file.path, file.text);
     }
@@ -348,8 +376,38 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         BTreeMap::new()
     };
     let package = input.package;
+    let eligible_nested: BTreeMap<String, PathBuf> = if kind_is_dir && depth == 0 {
+        crates
+            .iter()
+            .filter(|(name, sub_root)| {
+                is_direct_nested_crate(sub_root)
+                    && package_name(Some(name.as_str())) == **name
+                    && **name != package
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    let mut nested_inputs: BTreeMap<String, Vec<SourceFile>> = BTreeMap::new();
+    for (name, sub_root) in &eligible_nested {
+        let mut sub_files = Vec::new();
+        for file in &files {
+            if let Ok(rel) = file.strip_prefix(sub_root)
+                && let Some(text) = texts.get(file)
+            {
+                sub_files.push(SourceFile {
+                    path: rel.to_path_buf(),
+                    text: text.clone(),
+                });
+            }
+        }
+        nested_inputs.insert(name.clone(), sub_files);
+    }
+
     let mut located = Vec::new();
     let mut output = Vec::new();
+    let mut project_extra_files = Vec::new();
     let mut project_issues = 0;
     let mut entries = String::new();
     let mut manifest = MANIFEST.replace("migrated-rattle", &package);
@@ -361,6 +419,7 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     let mut extra_files: BTreeMap<PathBuf, (PathBuf, Result<String, String>)> = BTreeMap::new();
     let mut definitions = BTreeSet::new();
     let mut has_send_bound = false;
+    let mut referenced_nested: BTreeSet<String> = BTreeSet::new();
     // In a Rattle crate directory, `#![dialect(Rust)]` on the crate root `.rt`
     // applies to submodule `.rt` files in the same crate.
     let root_has_rust_dialect = kind_is_dir
@@ -382,23 +441,26 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         };
         if extension(&file) == Some("antt") {
             proof_files += 1;
+            let msg = "AnTT proof/specification file requires manual migration; keep it as a specification reference, run --audit to inspect all blockers, and migrate proof obligations manually.";
             located.push(Entry {
                 file: slash(display),
                 line: Some(1),
                 label: "rejected",
-                message: "AnTT proof/specification file requires manual migration.".into(),
+                message: msg.into(),
             });
-            entries.push_str(&format!(
-                "    {}:1: AnTT proof/specification file requires manual migration. [rejected]\n",
-                slash(display)
-            ));
+            entries.push_str(&format!("    {}:1: {msg} [rejected]\n", slash(display)));
             continue;
         }
         let Ok(relative) = file.strip_prefix(base) else {
-            entries.push_str(&format!(
-                "    {}: outside the selected source root. [excluded]\n",
-                slash(display)
-            ));
+            if !eligible_nested
+                .values()
+                .any(|sub_root| file.starts_with(sub_root))
+            {
+                entries.push_str(&format!(
+                    "    {}: outside the selected source root. [excluded]\n",
+                    slash(display)
+                ));
+            }
             continue;
         };
         let is_rt = extension(&file) == Some("rt");
@@ -447,14 +509,18 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                     ModuleRef::InlinePathDir { .. } => false,
                 });
                 if !local && let Some(line) = convert::path_root_line(source, name) {
-                    converted.findings.push(convert::Finding {
-                        line,
-                        disposition: Disposition::Rejected,
-                        message: format!(
-                            "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
-                            slash(root)
-                        ),
-                    });
+                    if eligible_nested.contains_key(name) {
+                        referenced_nested.insert(name.clone());
+                    } else {
+                        converted.findings.push(convert::Finding {
+                            line,
+                            disposition: Disposition::Rejected,
+                            message: format!(
+                                "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
+                                slash(root)
+                            ),
+                        });
+                    }
                 }
             }
         }
@@ -560,14 +626,18 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                                 ModuleRef::InlinePathDir { .. } => false,
                             });
                             if !local && let Some(line) = convert::path_root_line(source, name) {
-                                converted.findings.push(convert::Finding {
-                                    line,
-                                    disposition: Disposition::Rejected,
-                                    message: format!(
-                                        "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
-                                        slash(root)
-                                    ),
-                                });
+                                if eligible_nested.contains_key(name) {
+                                    referenced_nested.insert(name.clone());
+                                } else {
+                                    converted.findings.push(convert::Finding {
+                                        line,
+                                        disposition: Disposition::Rejected,
+                                        message: format!(
+                                            "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
+                                            slash(root)
+                                        ),
+                                    });
+                                }
                             }
                         }
                     }
@@ -859,7 +929,15 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         entries.push_str("    .:1: directory needs a conventional main/lib entry or exactly one top-level source in the selected source root. [rejected]\n");
     }
     if kind_is_dir {
-        let build = analyze_build_bazel(input.build_bazel.as_deref(), has_rt_source);
+        let local_crate_names: BTreeSet<String> = eligible_nested.keys().cloned().collect();
+        let build = analyze_build_bazel(
+            input.build_bazel.as_deref(),
+            has_rt_source,
+            &local_crate_names,
+        );
+        for dep_name in build.local_deps {
+            referenced_nested.insert(dep_name);
+        }
         if build.edition != "2024" {
             manifest = manifest.replacen(
                 "edition = \"2024\"",
@@ -881,6 +959,123 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                 "    BUILD.bazel:{line}: {message} [{}]\n",
                 disposition.label()
             ));
+        }
+
+        // Convert any referenced direct nested library crates as Cargo path dependencies.
+        let mut converted_deps = Vec::new();
+        for name in referenced_nested {
+            let Some(sub_root) = eligible_nested.get(&name) else {
+                continue;
+            };
+            let sub_files = nested_inputs.remove(&name).unwrap_or_default();
+            let sub_bazel = match nested_bazels.get(sub_root) {
+                Some(Ok(text)) => Some(text.clone()),
+                Some(Err(err)) => {
+                    project_issues += 1;
+                    let file = slash(&sub_root.join("BUILD.bazel"));
+                    let msg = format!("Cannot read nested BUILD.bazel as UTF-8: {err}.");
+                    located.push(Entry {
+                        file: file.clone(),
+                        line: Some(1),
+                        label: "rejected",
+                        message: msg.clone(),
+                    });
+                    entries.push_str(&format!("    {file}:1: {msg} [rejected]\n"));
+                    continue;
+                }
+                None => None,
+            };
+            let sub_migration = migrate_inner(
+                Input {
+                    directory: true,
+                    files: sub_files,
+                    build_bazel: sub_bazel,
+                    package: name.clone(),
+                },
+                mode,
+                depth + 1,
+            );
+            let sub_prefix = slash(sub_root);
+            for entry in sub_migration.entries {
+                // Skip duplicate .antt entries already reported at root.
+                if entry.file.ends_with(".antt") {
+                    continue;
+                }
+                let prefixed = format!("{sub_prefix}/{}", entry.file);
+                if let Some(line) = entry.line {
+                    entries.push_str(&format!(
+                        "    {prefixed}:{line}: {} [{}]\n",
+                        entry.message, entry.label
+                    ));
+                }
+                located.push(Entry {
+                    file: prefixed,
+                    line: entry.line,
+                    label: entry.label,
+                    message: entry.message,
+                });
+            }
+            let sub_clean = sub_migration.counts[1] == 0
+                && sub_migration.counts[2] == 0
+                && sub_migration.counts[3] == 0
+                && sub_migration
+                    .files
+                    .iter()
+                    .any(|(p, _)| p == Path::new("lib.rs"));
+            if sub_clean {
+                migrated += sub_migration.counts[0];
+                let crate_dir = PathBuf::from("crates").join(&name);
+                project_extra_files.push((
+                    crate_dir.join("Cargo.toml"),
+                    strip_profiles(&sub_migration.manifest),
+                ));
+                for (p, rust) in sub_migration.files {
+                    entries.push_str(&format!(
+                        "    {sub_prefix}/src/{} -> {}/src/{}\n",
+                        slash(&p),
+                        slash(&crate_dir),
+                        slash(&p)
+                    ));
+                    project_extra_files.push((crate_dir.join("src").join(p), rust));
+                }
+                let msg = format!(
+                    "Converted local nested library crate `{name}` from {sub_prefix}/ to Cargo path dependency {}/.",
+                    slash(&crate_dir)
+                );
+                located.push(Entry {
+                    file: format!("{sub_prefix}/src/lib.rs"),
+                    line: Some(1),
+                    label: "lowered",
+                    message: msg.clone(),
+                });
+                entries.push_str(&format!("    {sub_prefix}/: {msg} [lowered]\n"));
+                converted_deps.push(name);
+            } else {
+                blocked += sub_migration.counts[1];
+                project_issues += sub_migration.counts[3];
+                if sub_migration.counts[1] == 0
+                    && sub_migration.counts[2] == 0
+                    && sub_migration.counts[3] == 0
+                {
+                    project_issues += 1;
+                    let msg = format!(
+                        "nested library crate `{name}` under {sub_prefix}/ did not produce src/lib.rs."
+                    );
+                    located.push(Entry {
+                        file: format!("{sub_prefix}/"),
+                        line: Some(1),
+                        label: "rejected",
+                        message: msg.clone(),
+                    });
+                    entries.push_str(&format!("    {sub_prefix}/:1: {msg} [rejected]\n"));
+                }
+            }
+        }
+        if !converted_deps.is_empty() {
+            manifest.push_str("\n[dependencies]\n");
+            for dep in converted_deps {
+                manifest.push_str(&format!("{dep} = {{ path = \"crates/{dep}\" }}\n"));
+            }
         }
     }
 
@@ -915,12 +1110,14 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         report,
         manifest,
         files: output,
+        extra_files: project_extra_files,
         entries: located,
     }
 }
 
 struct BuildAnalysis {
     edition: &'static str,
+    local_deps: Vec<String>,
     findings: Vec<(usize, Disposition, String)>,
 }
 
@@ -928,9 +1125,14 @@ struct BuildAnalysis {
 /// values are carried over to `Cargo.toml` when compatible; auxiliary
 /// `errors_test(...)` rules (which test separate negative files outside `src/`)
 /// do not constrain the crate itself.
-fn analyze_build_bazel(text: Option<&str>, has_rt_source: bool) -> BuildAnalysis {
+fn analyze_build_bazel(
+    text: Option<&str>,
+    has_rt_source: bool,
+    local_crates: &BTreeSet<String>,
+) -> BuildAnalysis {
     let mut analysis = BuildAnalysis {
         edition: "2024",
+        local_deps: Vec::new(),
         findings: Vec::new(),
     };
     let Some(text) = text else {
@@ -939,15 +1141,15 @@ fn analyze_build_bazel(text: Option<&str>, has_rt_source: bool) -> BuildAnalysis
     let settings: [(&str, &str); 3] = [
         (
             "crate_features",
-            "crate_features turns on cfg features that the generated Cargo.toml does not declare.",
+            "crate_features turns on cfg features that the generated Cargo.toml does not declare; declare matching [features] in Cargo.toml and pass --features.",
         ),
         (
             "crate_env",
-            "crate_env supplies env! values that the generated project does not set.",
+            "crate_env supplies env! values that the generated project does not set; emit cargo:rustc-env=KEY=VAL in build.rs or read std::env::var.",
         ),
         (
             "debug_assertions",
-            "debug_assertions changes cfg(debug_assertions); Cargo's profiles decide it instead.",
+            "debug_assertions changes cfg(debug_assertions); Cargo's profiles decide it instead (configure [profile.dev]/[profile.release] debug-assertions and test both profiles).",
         ),
     ];
     let lines: Vec<&str> = text.lines().collect();
@@ -972,87 +1174,94 @@ fn analyze_build_bazel(text: Option<&str>, has_rt_source: bool) -> BuildAnalysis
             .is_some_and(|(name, _)| name == "errors_test");
 
         if !in_errors_test {
-            if let Some(value) = trimmed
-                .strip_prefix("deps")
-                .and_then(|s| s.trim_start().strip_prefix('='))
-            {
-                let start_line = index + 1;
-                let mut list = value.trim().to_owned();
-                if list.starts_with('[') && !list.contains(']') {
-                    while index + 1 < lines.len() {
-                        index += 1;
-                        let next_code = lines[index].split('#').next().unwrap_or("");
-                        update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
-                        let next = next_code.trim();
-                        list.push(' ');
-                        list.push_str(next);
-                        if next.contains(']') {
-                            break;
-                        }
-                    }
-                }
-                if !is_builtin_bazel_deps(&list) {
-                    analysis.findings.push((
-                        start_line,
-                        Disposition::Rejected,
-                        "Bazel deps require manual Cargo dependency resolution.".into(),
-                    ));
-                }
-            }
-            if let Some(value) = trimmed
-                .strip_prefix("crate_edition")
-                .and_then(|s| s.trim_start().strip_prefix('='))
-            {
-                let line_no = index + 1;
-                match parse_cargo_edition(value) {
-                    Some(ed) => {
-                        if let Some(prev) = saw_edition
-                            && prev != ed
-                        {
-                            analysis.findings.push((
-                                line_no,
-                                Disposition::Rejected,
-                                format!(
-                                    "conflicting crate_edition values ({prev:?} vs {ed:?}) in BUILD.bazel."
-                                ),
-                            ));
-                        } else if ed != "2024" && has_rt_source {
-                            analysis.findings.push((
-                                line_no,
-                                Disposition::Rejected,
-                                format!(
-                                    "crate_edition = {ed:?} applies only to .rs files in Rattle while .rt files keep edition 2024; Cargo uses one edition per crate."
-                                ),
-                            ));
-                        } else {
-                            saw_edition = Some(ed);
-                            analysis.edition = ed;
-                            analysis.findings.push((
-                                line_no,
-                                Disposition::Lowered,
-                                format!(
-                                    "crate_edition = {ed:?} carried over to Cargo.toml edition = {ed:?}."
-                                ),
-                            ));
-                        }
-                    }
-                    None => {
-                        analysis.findings.push((
-                            line_no,
-                            Disposition::Rejected,
-                            "crate_edition selects an unsupported Rust edition; expected \"2015\", \"2018\", \"2021\", or \"2024\".".into(),
-                        ));
-                    }
-                }
-            }
-            for (name, message) in settings {
-                if trimmed
-                    .strip_prefix(name)
-                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            let clauses = bazel_line_clauses(trimmed);
+            let mut consumed_multiline = false;
+            for clause in clauses {
+                if !consumed_multiline
+                    && let Some(value) = clause
+                        .strip_prefix("deps")
+                        .and_then(|s| s.trim_start().strip_prefix('='))
                 {
-                    analysis
-                        .findings
-                        .push((index + 1, Disposition::Rejected, message.into()));
+                    let start_line = index + 1;
+                    let mut list = value.trim().to_owned();
+                    if list.starts_with('[') && !list.contains(']') {
+                        consumed_multiline = true;
+                        while index + 1 < lines.len() {
+                            index += 1;
+                            let next_code = lines[index].split('#').next().unwrap_or("");
+                            update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
+                            let next = next_code.trim();
+                            list.push(' ');
+                            list.push_str(next);
+                            if next.contains(']') {
+                                break;
+                            }
+                        }
+                    }
+                    match resolve_bazel_deps(&list, local_crates) {
+                        Some(matched_local) => analysis.local_deps.extend(matched_local),
+                        None => analysis.findings.push((
+                            start_line,
+                            Disposition::Rejected,
+                            "Bazel deps require manual Cargo dependency resolution; convert external crates separately and add them under [dependencies] in Cargo.toml.".into(),
+                        )),
+                    }
+                }
+                if let Some(value) = clause
+                    .strip_prefix("crate_edition")
+                    .and_then(|s| s.trim_start().strip_prefix('='))
+                {
+                    let line_no = index + 1;
+                    match parse_cargo_edition(value) {
+                        Some(ed) => {
+                            if let Some(prev) = saw_edition
+                                && prev != ed
+                            {
+                                analysis.findings.push((
+                                    line_no,
+                                    Disposition::Rejected,
+                                    format!(
+                                        "conflicting crate_edition values ({prev:?} vs {ed:?}) in BUILD.bazel."
+                                    ),
+                                ));
+                            } else if ed != "2024" && has_rt_source {
+                                analysis.findings.push((
+                                    line_no,
+                                    Disposition::Rejected,
+                                    format!(
+                                        "crate_edition = {ed:?} applies only to .rs files in Rattle while .rt files keep edition 2024; Cargo uses one edition per crate."
+                                    ),
+                                ));
+                            } else {
+                                saw_edition = Some(ed);
+                                analysis.edition = ed;
+                                analysis.findings.push((
+                                    line_no,
+                                    Disposition::Lowered,
+                                    format!(
+                                        "crate_edition = {ed:?} carried over to Cargo.toml edition = {ed:?}."
+                                    ),
+                                ));
+                            }
+                        }
+                        None => {
+                            analysis.findings.push((
+                                line_no,
+                                Disposition::Rejected,
+                                "crate_edition selects an unsupported Rust edition; expected \"2015\", \"2018\", \"2021\", or \"2024\".".into(),
+                            ));
+                        }
+                    }
+                }
+                for (name, message) in settings {
+                    if clause
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.trim_start().starts_with('='))
+                    {
+                        analysis
+                            .findings
+                            .push((index + 1, Disposition::Rejected, message.into()));
+                    }
                 }
             }
         }
@@ -1061,6 +1270,60 @@ fn analyze_build_bazel(text: Option<&str>, has_rt_source: bool) -> BuildAnalysis
         index += 1;
     }
     analysis
+}
+
+/// Splits a Bazel line into keyword-argument clauses, handling both multi-line
+/// attributes (`deps = [...]`) and single-line rule calls (`rule(a = 1, b = 2)`).
+fn bazel_line_clauses(trimmed: &str) -> Vec<&str> {
+    let bytes = trimmed.as_bytes();
+    // Check if the line starts with `<ident>(` (a rule call on one line).
+    let mut i = 0;
+    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+        i += 1;
+    }
+    let inner = if i > 0 && trimmed[i..].trim_start().starts_with('(') {
+        let open = trimmed[i..].find('(').unwrap() + i;
+        let rest = &trimmed[open + 1..];
+        rest.trim_end().strip_suffix(')').unwrap_or(rest)
+    } else {
+        trimmed
+    };
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let ibytes = inner.as_bytes();
+    for (pos, &b) in ibytes.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                let piece = inner[start..pos].trim();
+                if !piece.is_empty() {
+                    parts.push(piece);
+                }
+                start = pos + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = inner[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
 }
 
 fn update_bazel_rule_state(
@@ -1146,24 +1409,22 @@ fn parse_cargo_edition(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn is_builtin_bazel_deps(raw: &str) -> bool {
+fn resolve_bazel_deps(raw: &str, local_crates: &BTreeSet<String>) -> Option<Vec<String>> {
     let trimmed = raw.trim().trim_end_matches(',').trim();
-    let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
-        return false;
-    };
+    let inner = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))?;
+    let mut matched_local = Vec::new();
     for item in inner.split(',') {
         let item = item.trim();
         if item.is_empty() {
             continue;
         }
-        let unquoted = item
+        let dep = item
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
-            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
-        let Some(dep) = unquoted else {
-            return false;
-        };
-        if !matches!(
+            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))?;
+        if matches!(
             dep,
             "//library/std"
                 | "//library/core"
@@ -1172,10 +1433,20 @@ fn is_builtin_bazel_deps(raw: &str) -> bool {
                 | "@rattle//library/core"
                 | "@rattle//library/alloc"
         ) {
-            return false;
+            continue;
         }
+        let target = dep
+            .rsplit(['/', ':'])
+            .next()
+            .unwrap_or("")
+            .replace('-', "_");
+        if !target.is_empty() && local_crates.contains(&target) {
+            matched_local.push(target);
+            continue;
+        }
+        return None;
     }
-    true
+    Some(matched_local)
 }
 
 const MANIFEST: &str = r#"[package]
@@ -1196,42 +1467,54 @@ panic = "abort"
 #[cfg(test)]
 mod bazel_tests {
     use crate::convert::Disposition;
+    use std::collections::BTreeSet;
 
     #[test]
     fn unknown_bazel_dependencies_are_located() {
+        let none = BTreeSet::new();
         assert_eq!(
-            super::analyze_build_bazel(Some("# deps = []\n deps = [\":other\"],"), false).findings
-                [0]
-            .0,
+            super::analyze_build_bazel(Some("# deps = []\n deps = [\":other\"],"), false, &none)
+                .findings[0]
+                .0,
             2
         );
         assert!(
-            super::analyze_build_bazel(Some("deps = [\"@rattle//library/std\"],"), false)
+            super::analyze_build_bazel(Some("deps = [\"@rattle//library/std\"],"), false, &none)
                 .findings
                 .is_empty()
         );
         assert!(
             super::analyze_build_bazel(
                 Some("deps = [\n    \"//library/core\",\n    \"//library/std\",\n],"),
-                false
+                false,
+                &none
             )
             .findings
             .is_empty()
         );
         assert!(
-            super::analyze_build_bazel(Some("deps = [\"//library/core\"],"), false)
+            super::analyze_build_bazel(Some("deps = [\"//library/core\"],"), false, &none)
                 .findings
                 .is_empty()
         );
         assert_eq!(
             super::analyze_build_bazel(
                 Some("deps = [\n    \"//library/std\",\n    \"//tests/other/shapes\",\n],"),
-                false
+                false,
+                &none
             )
             .findings[0]
                 .0,
             1
         );
+        let local: BTreeSet<String> = ["shapes".into()].into_iter().collect();
+        let matched = super::analyze_build_bazel(
+            Some("deps = [\n    \"//library/std\",\n    \"//tests/dialect/dyn_impls/shapes\",\n],"),
+            false,
+            &local,
+        );
+        assert!(matched.findings.is_empty());
+        assert_eq!(matched.local_deps, vec!["shapes".to_owned()]);
         // Auxiliary errors_test rules testing the crate itself do not reject the crate.
         let lib_with_err_test = r#"
 rattle_library(
@@ -1248,17 +1531,17 @@ errors_test(
 )
 "#;
         assert!(
-            super::analyze_build_bazel(Some(lib_with_err_test), false)
+            super::analyze_build_bazel(Some(lib_with_err_test), false, &none)
                 .findings
                 .is_empty()
         );
         // Edition 2021 lowers for .rs crates, rejects for .rt crates, and rejects unknown editions.
-        let rs_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), false);
+        let rs_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), false, &none);
         assert_eq!(rs_ed.edition, "2021");
         assert_eq!(rs_ed.findings[0].1, Disposition::Lowered);
-        let rt_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), true);
+        let rt_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), true, &none);
         assert_eq!(rt_ed.findings[0].1, Disposition::Rejected);
-        let bad_ed = super::analyze_build_bazel(Some("crate_edition = \"2026\","), false);
+        let bad_ed = super::analyze_build_bazel(Some("crate_edition = \"2026\","), false, &none);
         assert_eq!(bad_ed.findings[0].1, Disposition::Rejected);
     }
 }

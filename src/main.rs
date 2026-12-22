@@ -147,7 +147,7 @@ fn run() -> Result<bool, Failure> {
     migrate(&input, out, mode, action)
 }
 
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -157,8 +157,10 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
             continue;
         }
         if kind.is_dir() {
-            collect(&path, files)?;
-        } else if matches!(extension(&path), Some("rt" | "rs" | "antt")) {
+            collect(root, &path, files)?;
+        } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
+            || (name == "BUILD.bazel" && dir != root)
+        {
             // Follow a symlink to a file, but never into a directory, so walks cannot loop.
             if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
                 return Err(io::Error::other(format!(
@@ -178,7 +180,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     let mut paths = Vec::new();
     if kind.is_dir() {
         check_output_outside(input, out)?;
-        collect(input, &mut paths)
+        collect(input, input, &mut paths)
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
         paths.push(input.to_path_buf());
@@ -313,6 +315,7 @@ fn migrate(
         &migration.report,
         &migration.manifest,
         &migration.files,
+        &migration.extra_files,
     )
     .map_err(|error| Failure(format!("{}: {error}", out.display())))?;
     if mode == Mode::Audit {
@@ -395,6 +398,7 @@ fn write_project(
     report: &str,
     manifest: &str,
     files: &[(PathBuf, String)],
+    extra_files: &[(PathBuf, String)],
 ) -> io::Result<()> {
     let parent = out
         .parent()
@@ -438,6 +442,17 @@ fn write_project(
                     .create_new(true)
                     .open(target)?
                     .write_all(rust.as_bytes())?;
+            }
+            for (relative, content) in extra_files {
+                let target = stage.join(relative);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(target)?
+                    .write_all(content.as_bytes())?;
             }
         }
         fs::rename(&stage, &out)

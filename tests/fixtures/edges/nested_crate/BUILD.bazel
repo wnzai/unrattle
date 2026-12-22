@@ -1,0 +1,9 @@
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "nested_crate",
+    deps = [
+        "//library/std",
+        "//tests/nested_crate/below",
+    ],
+)

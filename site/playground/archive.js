@@ -1,7 +1,7 @@
 import { crc32 } from './zip.js';
 
 export const MiB = 1024 * 1024;
-export const relevant = path => /(?:\.(rt|rs|antt)|^BUILD\.bazel)$/.test(path)
+export const relevant = path => /(?:\.(rt|rs|antt)|(?:^|\/)BUILD\.bazel)$/.test(path)
   && !path.split('/').some(p => p.startsWith('.') || p === 'target');
 export const safePath = path => path.length <= 512 && path.split('/').every(part =>
   part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f]/.test(part)

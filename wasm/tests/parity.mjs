@@ -17,7 +17,9 @@ function walk(dir, base = dir, out = [], all = false) {
     if (entry.name.startsWith('.') || entry.name === 'target') continue;
     const full = path.join(dir, entry.name);
     if (fs.statSync(full).isDirectory()) walk(full, base, out, all);
-    else if (all || /\.(rt|rs|antt)$/.test(entry.name)) out.push(path.relative(base, full));
+    else if (all || /\.(rt|rs|antt)$/.test(entry.name) || (entry.name === 'BUILD.bazel' && dir !== base)) {
+      out.push(path.relative(base, full));
+    }
   }
   return out;
 }
@@ -80,6 +82,17 @@ for (const input of inputs) {
         if (JSON.stringify(written) !== JSON.stringify(generated)) problems.push(`files ${written} vs ${generated}`);
         for (const [p, rust] of result.files) {
           if (fs.readFileSync(path.join(out, 'src', p), 'utf8') !== rust) problems.push(`src/${p} differs`);
+        }
+        const cratesDir = path.join(out, 'crates');
+        const writtenExtra = fs.existsSync(cratesDir)
+          ? walk(cratesDir, out, [], true).sort().map((p) => p.split(path.sep).join('/'))
+          : [];
+        const generatedExtra = (result.extra_files ?? []).map(([p]) => p).sort();
+        if (JSON.stringify(writtenExtra) !== JSON.stringify(generatedExtra)) {
+          problems.push(`extra_files ${writtenExtra} vs ${generatedExtra}`);
+        }
+        for (const [p, text] of result.extra_files ?? []) {
+          if (fs.readFileSync(path.join(out, p), 'utf8') !== text) problems.push(`${p} differs`);
         }
       }
     } else if (run.stderr !== `${result.report}\nNo project written.\n`) {
