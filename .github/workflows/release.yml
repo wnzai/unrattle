@@ -141,7 +141,7 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          Strict mode detects async trait objects across files. The macOS arm64 CLI measures 771,040 bytes locally. The smaller release build trades throughput for size on large crates.
+          The Playground now imports public GitHub repositories, subdirectories and ZIP files. Install the offline PWA or use the Node kit from CI. Review Bazel dependency diagnostics before running generated code.
 
           Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
           Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.

@@ -4,17 +4,19 @@
 
 # UnRattle
 
+**[v0.5.0 RC · Importez un dépôt GitHub public, un dossier ou un ZIP. Installez le Playground pour travailler hors ligne.](docs/repository-import.md)**
+
 ### Déposez → Convertissez → Lancez.
 
 Une commande transforme Anthropic Rattle en projet Cargo Rust 2024 exécutable.
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 lignes (v0.3.0) · 76/97 sorties identiques · 270 KB WASM**
+**&lt;2 MB CLI · 10.7 ms / 1,000 lignes (v0.3.0) · 76/97 sorties identiques · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
 [![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
 <h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=fr">▶ Essayer dans le navigateur (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=fr">🌐 Site officiel</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Discussions</a></h4>
@@ -71,7 +73,7 @@ unrattle hello --check --out hello-checked
 unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
 ```
 
-> **Vérifiez et exécutez uniquement du code de confiance. Cargo fonctionne hors ligne sans bac à sable.** Les fichiers locaux restent dans le navigateur. Seuls les imports GitHub contactent raw.githubusercontent.com.
+> **Vérifiez et exécutez uniquement du code de confiance. Cargo fonctionne hors ligne sans bac à sable.** Les fichiers locaux restent dans le navigateur. Seuls les imports GitHub contactent api.github.com + raw.githubusercontent.com.
 
 - CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB

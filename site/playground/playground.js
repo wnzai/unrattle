@@ -175,11 +175,26 @@ function flash(message) {
 
 function enableImports() {
   let request = 0;
-  async function open(promise, error) {
+  let controller;
+  $('cancel').onclick = () => {
+    controller.abort();
+    request++;
+    $('progress').hidden = $('cancel').hidden = true;
+    $('status').textContent = '×';
+  };
+  async function open(start, error) {
+    controller?.abort();
+    controller = new AbortController();
+    $('progress').removeAttribute('value');
+    $('progress').hidden = $('cancel').hidden = false;
     const id = ++request;
     flash(t().busy);
     try {
-      const data = await promise;
+      const data = await start(controller.signal, (value, max) => {
+        if (id !== request) return;
+        $('progress').max = max;
+        $('progress').value = value;
+      });
       if (id !== request) return;
       history.replaceState(null, '', location.pathname + location.search);
       Object.assign(state, data, { example: null });
@@ -188,28 +203,30 @@ function enableImports() {
       $('generated').value = '';
       $('tab-rust').click();
       convert();
-    } catch {
+    } catch (cause) {
       if (id !== request) return;
       $('status').className = 'status bad';
-      $('status').textContent = t()[error];
+      $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
+    } finally {
+      if (id === request) $('progress').hidden = $('cancel').hidden = true;
     }
   }
   for (const [button, picker] of [['open', 'single'], ['folder', 'directory']]) {
     $(button).onclick = () => $(picker).click();
     $(picker).onchange = e => {
       const files = [...e.target.files];
-      if (files.length) open(local(files.map(f => [f.webkitRelativePath || f.name, f])), 'badLocal');
+      if (files.length) open(signal => local(files.map(f => [f.webkitRelativePath || f.name, f]), signal), 'badLocal');
       e.target.value = '';
     };
   }
-  $('imports').onsubmit = e => { e.preventDefault(); open(github($('url').value), 'badURL'); };
+  $('imports').onsubmit = e => { e.preventDefault(); open((signal, progress) => github($('url').value, signal, progress), 'badURL'); };
   $('sample').onclick = () => { $('url').value = sample; $('imports').requestSubmit(); };
   document.addEventListener('dragover', e => { e.preventDefault(); $('imports').classList.add('over'); });
   document.addEventListener('dragleave', () => $('imports').classList.remove('over'));
   document.addEventListener('drop', e => {
     e.preventDefault();
     $('imports').classList.remove('over');
-    open(dropped(e.dataTransfer), 'badLocal');
+    open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
   $('generated').onchange = showOutput;
   for (const id of ['input', 'example']) $(id).addEventListener('input', () => request++);
@@ -300,3 +317,5 @@ main().catch(() => {
   $('status').className = 'status bad';
   $('status').textContent = t().error;
 });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

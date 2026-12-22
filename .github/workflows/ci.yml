@@ -51,3 +51,29 @@ jobs:
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &
           sleep 1
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
+      - name: Validate archive handling and headless folder conversion
+        run: |
+          node site/playground/tests/archive.mjs
+          node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
+          ! node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
+          unzip -q "$RUNNER_TEMP/modules.zip" -d "$RUNNER_TEMP/modules"
+          cargo run --offline --quiet --manifest-path "$RUNNER_TEMP/modules/Cargo.toml" > "$RUNNER_TEMP/output"
+          diff tests/fixtures/samples/modules/expected.txt "$RUNNER_TEMP/output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unrattle-offline-pwa-and-node
+          path: |
+            site/playground/
+            site/language.js
+            site/apple-touch-icon.png
+            site/favicon.ico
+
+  native:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --offline --release
+      - run: cargo test --lib --locked --offline

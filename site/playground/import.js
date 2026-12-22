@@ -1,40 +1,79 @@
-// Local files never go through fetch. Both pickers and drops use the same reader.
-const limit = 1024 * 1024;
 export const sample = 'https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
-export const safePath = path => path.split('/').every(part =>
-  part && part !== '.' && part !== '..' && !/[\\:\x00-\x1f]/.test(part));
-
-export async function github(value) {
-  const url = value.trim().split('#')[0];
-  const match = /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/([\w./-]+\.rt)$/.exec(url);
+import { MiB as limit, relevant, safePath, bounded, unzip } from './archive.js';
+export { safePath };
+export async function github(value, signal, progress = () => {}) {
+  const url = value.trim().split('#')[0].replace(/\/$/, '');
+  const match = /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/([\w./-]+)$/.exec(url);
   if (!match || url.length > 2048 || !safePath(match[2])) throw Error();
-  const parts = match[2].split('/');
-  if (match[1] === 'github.com' && parts.splice(2, 1)[0] !== 'blob') throw Error();
-  if (parts.length < 4) throw Error();
-  const response = await fetch('https://raw.githubusercontent.com/' + parts.join('/'), {
-    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000),
-  });
-  if (response.status !== 200) throw Error();
-  const reader = response.body.getReader();
-  const data = new Uint8Array(limit);
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (length + value.length > limit) { await reader.cancel(); throw Error(); }
-    data.set(value, length);
-    length += value.length;
+  const [owner, repo, ...rest] = match[2].split('/');
+  if (!repo) throw Error();
+  const raw = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/';
+  const timeout = AbortSignal.timeout(60000);
+  async function get(target, max) {
+    const response = await fetch(target, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+    if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
+    return bounded(response.body, max, signal);
   }
-  return local([[parts.at(-1), new File([data.subarray(0, length)], parts.at(-1))]]);
+  if (match[1] !== 'github.com' || rest[0] === 'blob') {
+    if (match[1] === 'github.com') rest.shift();
+    if (rest.length < 2 || !rest.at(-1).endsWith('.rt')) throw Error();
+    const name = rest.at(-1);
+    return local([[name, new File([await get(raw + rest.join('/'), limit)], name)]], signal);
+  }
+  const [kind, ref, ...dir] = rest;
+  if (kind && (kind !== 'tree' || !ref)) throw Error();
+  const api = 'https://api.github.com/repos/' + owner + '/' + repo;
+  let remaining = 16 * limit;
+  async function json(path) {
+    const bytes = await get(api + path, Math.min(remaining, 8 * limit));
+    remaining -= bytes.length;
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  const commit = await json('/commits/' + (ref || 'HEAD'));
+  if (dir.length > 12) throw Error('Path too deep');
+  let sha = commit.commit.tree.sha;
+  for (const part of dir) {
+    const level = await json('/git/trees/' + sha);
+    sha = level.tree.find(e => e.type === 'tree' && e.path === part)?.sha;
+    if (!sha) throw Error('Directory missing');
+  }
+  const tree = await json('/git/trees/' + sha + '?recursive=1');
+  if (tree.truncated || !/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('Incomplete Git tree');
+
+  const selected = [];
+  let total = 0;
+  for (const entry of tree.tree) {
+    const path = entry.path;
+    if (!relevant(path) || entry.type === 'tree') continue;
+    if (!safePath(path) || !['100644','100755'].includes(entry.mode) ||
+        (!Number.isSafeInteger(entry.size) || entry.size < 0) || selected.length >= 256 || (total += entry.size) > limit) throw Error('Select a smaller, regular source tree');
+    selected.push([path, entry.size]);
+  }
+  const items = [];
+  for (const [path, size] of selected) {
+    progress(items.length, selected.length);
+    const bytes = await get(raw + commit.sha + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'), size);
+    if (bytes.length !== size) throw Error("Incomplete source");
+    items.push([(dir.at(-1) || repo) + '/' + path, new File([bytes], path)]);
+  }
+  return local(items, signal);
 }
 
-export async function local(items) {
+export async function local(items, signal) {
+  if (items.length === 1 && /\.zip$/i.test(items[0][0])) items = await unzip(items[0][1], signal);
+  if (items.length > 4096) throw Error('Too many files');
+  const seen = new Set();
   const directory = items.length > 1 || items[0]?.[0].includes('/');
   const root = items[0]?.[0].split('/')[0];
-  const prefix = directory && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
+  const prefix = directory && root !== "src" && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
   const files = Object.create(null);
   let total = 0, count = 0, build = null;
   for (const [full, file] of items) {
+    signal?.throwIfAborted();
+    const key = full.normalize().toLowerCase();
+    if (!safePath(full) || seen.has(key)) throw Error('Unsafe or duplicate path');
+    seen.add(key);
     const path = full.slice(prefix.length);
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
     if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel') continue;
@@ -51,11 +90,13 @@ export async function local(items) {
   return { files, current, directory, name, build };
 }
 
-export async function dropped(transfer) {
+export async function dropped(transfer, signal) {
   const entries = [...transfer.items].map(item => item.webkitGetAsEntry?.());
-  if (!entries.length || entries.some(e => !e)) return local([...transfer.files].map(f => [f.name, f]));
+  if (!entries.length || entries.some(e => !e)) return local([...transfer.files].map(f => [f.name, f]), signal);
   const items = [];
   async function walk(entry) {
+    signal?.throwIfAborted();
+    if (items.length >= 4096) throw Error();
     if (entry.name.startsWith('.') || entry.name === 'target') return;
     if (entry.isFile) {
       const file = await new Promise((ok, fail) => entry.file(ok, fail));
@@ -70,5 +111,5 @@ export async function dropped(transfer) {
     }
   }
   for (const entry of entries) await walk(entry);
-  return local(items);
+  return local(items, signal);
 }

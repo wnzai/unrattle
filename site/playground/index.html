@@ -6,7 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="Try UnRattle in your browser. The converter runs locally as WebAssembly; your code is never uploaded.">
 <!-- Only explicit public GitHub imports may connect off origin. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
 <title>UnRattle Playground</title>
 <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="../apple-touch-icon.png" type="image/png">
@@ -30,15 +31,17 @@
 
 <form id="imports" novalidate>
   <strong data-i18n="drop">Drop a file or project here</strong>
-  <input type="file" id="single" accept=".rt,.rs" hidden>
+  <input type="file" id="single" accept=".rt,.rs,.zip" hidden>
   <input type="file" id="directory" webkitdirectory multiple hidden>
   <button type="button" id="open" data-i18n="open">Open .rt</button>
   <button type="button" id="folder" data-i18n="folder">Open folder</button>
-  <input id="url" type="url" placeholder="https://github.com/…/main.rt" aria-label="GitHub URL" autocomplete="off" required>
+  <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="GitHub URL" autocomplete="off" required>
   <button type="submit" data-i18n="importURL">Import</button>
   <button type="button" id="sample" data-i18n="sample">Try word_frequency</button>
+  <button type="button" id="cancel" aria-label="Cancel import" hidden>×</button>
+  <progress id="progress" hidden></progress>
 </form>
-<p class="privacy" data-i18n="privacy">Local files stay in this browser. Only GitHub imports contact raw.githubusercontent.com.</p>
+<p class="privacy" data-i18n="privacy">Local files stay in this browser. Only GitHub imports contact api.github.com and raw.githubusercontent.com.</p>
 
 <main class="panes">
   <section class="pane source" aria-labelledby="source-title">

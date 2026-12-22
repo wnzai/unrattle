@@ -1,0 +1,19 @@
+const cacheName = 'unrattle-playground-0.5.0';
+const shell = ['./', './index.html', './manifest.webmanifest', './logo-mark.svg', '../apple-touch-icon.png',
+  '../favicon.ico', '../language.js', './playground.css', './playground.js', './messages.js',
+  './examples.js', './import.js', './archive.js', './zip.js', './pkg/unrattle_wasm.js', './pkg/unrattle_wasm_bg.wasm'];
+self.addEventListener('install', event => event.waitUntil(
+  caches.open(cacheName).then(cache => cache.addAll(shell))));
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const key of await caches.keys()) {
+    if (key.startsWith('unrattle-playground-') && key !== cacheName) await caches.delete(key);
+  }
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (!shell.some(p => new URL(p, location.href).pathname === url.pathname)) return;
+  event.respondWith(caches.open(cacheName).then(async cache =>
+    await cache.match(url, { ignoreSearch: true }) || fetch(event.request)));
+});

@@ -1,0 +1,10 @@
+{
+  "name": "UnRattle Playground",
+  "short_name": "UnRattle",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17191d",
+  "theme_color": "#17191d",
+  "icons": [{"src":"logo-mark.svg","type":"image/svg+xml","sizes":"any"}]
+}

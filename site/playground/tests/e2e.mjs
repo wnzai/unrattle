@@ -142,6 +142,13 @@ try {
   })()`);
   await until("document.querySelector('#out').textContent.includes('dropped')", 'single file drop');
   check(await js("document.querySelector('#file').value === 'single.rt'"), 'drop converts local source');
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([['demo/src/main.rs', 'fn main(){println!("archive");}']])], 'demo.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#out').textContent.includes('archive')", 'ZIP drop');
   const modules = path.resolve(fixture, '../../../samples/modules');
   const doc = await send('DOM.getDocument');
   const input = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: '#directory' });
@@ -255,6 +262,11 @@ try {
   await sleep(200);
   await shot('playground-1280-dark-error.png', 'dark', 1280);
 
+  await until("!!navigator.serviceWorker.controller", 'offline app shell');
+  await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await js("document.querySelector('#out').textContent = ''");
+  await send('Page.reload');
+  await until("document.querySelector('#out').textContent.includes('fn main')", 'offline WASM reload');
   // Privacy: only this origin and the explicit sample, and no JavaScript errors.
   const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);

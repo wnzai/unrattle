@@ -458,6 +458,23 @@ fn build_settings(text: Option<&str>) -> Vec<(usize, &'static str)> {
     let mut found = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let code = line.split('#').next().unwrap_or("").trim_start();
+        if let Some(value) = code
+            .strip_prefix("deps")
+            .and_then(|s| s.trim_start().strip_prefix('='))
+        {
+            let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+            if !matches!(
+                compact.trim_end_matches(','),
+                "[]" | "[\"//library/std\"]"
+                    | "[\"@rattle//library/std\"]"
+                    | "['@rattle//library/std']"
+            ) {
+                found.push((
+                    index + 1,
+                    "Bazel deps require manual Cargo dependency resolution.",
+                ));
+            }
+        }
         for (name, message) in settings {
             if code
                 .strip_prefix(name)
@@ -484,3 +501,15 @@ panic = "abort"
 overflow-checks = true
 panic = "abort"
 "#;
+
+#[cfg(test)]
+mod bazel_tests {
+    #[test]
+    fn unknown_bazel_dependencies_are_located() {
+        assert_eq!(
+            super::build_settings(Some("# deps = []\n deps = [\":other\"],"))[0].0,
+            2
+        );
+        assert!(super::build_settings(Some("deps = [\"@rattle//library/std\"],")).is_empty());
+    }
+}

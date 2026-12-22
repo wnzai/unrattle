@@ -4,17 +4,19 @@
 
 # UnRattle
 
+**[v0.5.0 RC · 导入公开 GitHub 仓库、文件夹或 ZIP。安装 Playground 后可离线使用。](docs/repository-import.md)**
+
 ### 拖入 · 转换 · 直跑。
 
 一条命令将 Anthropic Rattle 转成可运行的 Rust 2024 Cargo 项目。
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上游一致 · 270 KB WASM**
+**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上游一致 · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
 [![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
 <h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">▶ 浏览器试用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN">🌐 官方网站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 讨论区</a></h4>
@@ -72,7 +74,7 @@ unrattle hello --check --out hello-checked
 unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
 ```
 
-> **只检查或运行可信代码。Cargo 离线运行，没有沙箱隔离。** 本地文件只在浏览器中处理，不会上传。仅 GitHub 导入会访问 raw.githubusercontent.com。
+> **只检查或运行可信代码。Cargo 离线运行，没有沙箱隔离。** 本地文件只在浏览器中处理，不会上传。仅 GitHub 导入会访问 api.github.com + raw.githubusercontent.com。
 
 - CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
