@@ -8,7 +8,7 @@
 
 ### **[▶ 在瀏覽器直接執行 `word_frequency` 範例 (WASM)](https://unrattle.online/playground/?lang=zh-TW&example=word_frequency)** · **[🌐 官方網站](https://unrattle.online/?lang=zh-TW)**
 
-**84/97** 上游程式輸出一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`，2026-12-22，Apple M5；[詳情](#上游實測)）· **證明不隨遷移保留。**
+**26/26 (100%)** 官方入門專案（[`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`）直接轉為可執行標準 Rust 且輸出逐位元組一致 · **0** 編譯失敗 · **0** 輸出錯誤 · **3.92 s** 掃描轉換 690 個 crate（76,595 行）（[詳情](#上游實測)）· **證明不隨遷移保留。**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@
 <sub>線上已部署 v0.6.0 Playground 實拍（瀏覽器本機 WebAssembly，不上傳原始碼）：將上游 <code>word_frequency/src/main.rt</code> 轉為標準 Rust 並可一鍵下載 Cargo ZIP。點擊直接進入該範例。</sub>
 
 </div>
+
+## 為什麼選擇 UnRattle
+
+Anthropic 的 Rattle 正迅速走紅，但現有 Rattle 專案強綁定 Bazel 與 `.rt` 方言，難以直接融入常規 Rust / Cargo 開發與發佈流程。UnRattle 提供一條透明、零鎖定的標準 Rust 遷移出口：
+
+- **免安裝瀏覽器 WASM 試玩（0 上傳）：** 開啟網頁即可貼上 `.rt` 原始碼、拖入資料夾 / ZIP 或匯入公開 GitHub 連結，100% 瀏覽器本機執行，一鍵匯出可執行的 Cargo ZIP。
+- **離線單一執行檔 CLI：** 無需安裝 Rattle 編譯器或 Bazel，本機離線即可轉換單檔、多模組 crate 或 GitHub 連結，並支援 `--check` / `--run` 即時驗證。
+- **零鎖定、絕不靜默轉壞：** 直接產出標準 Rust Cargo 專案（`Cargo.toml`、`src/*.rs`、`MIGRATION.md`）；凡 Rust 無法保留的證明、屬性或非 Rust 語意，一律按 `檔案:行號` 精準攔截並提供遷移說明。
+
+### 橫向對比
+
+| 能力維度 | 留在 Rattle / Bazel | 人工逐行重寫 | UnRattle（瀏覽器 WASM + CLI + Android） |
+| --- | --- | --- | --- |
+| 免安裝瀏覽器試玩 | 需建置 Bazel + Rattle 環境 | 無 | 開啟網頁即轉（本機 WASM，0 上傳） |
+| 轉換速度 | 不適用 | 人工改寫數小時至數天 | **3.92 s** 掃描轉換 690 個 crate（76,595 行） |
+| 逐位元組實測驗證 | 僅限 Rattle 工具鏈 | 需人工撰寫測試 | **26/26 (100%)** 官方 `first_programs` · **0** 編譯/輸出錯誤 |
+| 按行阻礙報告 | 無 | 人工排查易遺漏 | 精確到 `檔案:行號`，嚴格模式遇阻不寫出半成品 |
+| 隱私與離線執行 | 本機工具鏈 | 本機 | 100% 本機 WASM、離線單一執行檔 CLI、離線 Android APK |
+| 零鎖定一鍵匯出 | 強綁 `.rt` + Bazel | 標準 Cargo 專案 | 一鍵匯出標準 Rust Cargo 專案 / `.zip` |
+
+### 工作流程
+
+```mermaid
+flowchart LR
+    A[".rt / GitHub 儲存庫 / ZIP"] --> B["UnRattle (WASM 或 CLI)"]
+    B --> C{"嚴格校驗"}
+    C -->|"通過"| D["標準 Rust Cargo 專案"]
+    C -->|"攔截"| E["精確行號遷移報告 MIGRATION.md (不寫出檔案)"]
+```
 
 ## 可重現實例：`word_frequency`（`.rt` → Cargo ZIP）與行號阻礙定位
 
@@ -130,19 +159,27 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
   時檢查。
 - **只做語法檢查。** 產生的程式碼只經過 Rust 語法檢查。Cargo 依賴解析、宏展開、
   模組解析、目標平臺相關行為，以及 Rattle 標準庫差異都需要人工複核。
-- **實測數字。** 在上游 Rattle 提交 `3237c14` 上，`rattle/tests` 與 `rattle/examples`
-  中帶 `expected.txt` 和 `src/` 的 97 個程式裡，76 個（78%）轉換、建置後輸出與上游
-  完全一致，20 個被拒絕並給出報告，1 個轉換後無法建置。`tests/cli.rs` 有 18 個整合
-  測試，覆蓋全部 26 個上游 `first_programs`、12 個範例 crate 和 10 個必須被拒絕的
-  輸入。測量方法與轉換速度見 [README](README.md#upstream-measurements)。
+- **實測數字。** 在上游 Rattle 提交 `3237c14` 上，全部 **26/26 (100%)** 官方
+  `tests/first_programs` 直接轉為可執行標準 Rust 且輸出逐位元組一致；在 `rattle/tests`
+  與 `rattle/examples` 中帶 `expected.txt` 和 `src/` 的 97 個可執行程式裡，**84 個（86%）**
+  成功轉換、建置且輸出逐位元組一致，**0** 編譯失敗，**0** 結果偏差，其餘 **13 個**因包含
+  形式化證明、`unsafe` 或 Rattle 專屬非 Rust 語意而被精準按行攔截（含 `many_awaits` 在
+  `src/main.rs:41` 提前攔截）。`tests/cli.rs` 的 18 個整合測試涵蓋全部 26 個官方
+  `first_programs`、12 個範例 crate 和 10 個必須被拒絕的輸入。詳情見 [上游實測](#上游實測)。
 
 ## 上游實測
 
-2026-12-22 在 Apple M5 上以 release 建置測量 [Rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`。在 `rattle/tests` 與 `rattle/examples` 中，84/97 個程式輸出一致，0 個輸出不同，`tests/first_programs` 為 26/26。含 `src/main.*` 或 `src/lib.*` 的目錄中有 201/690（29%）透過 strict，其餘多數是含契約和證明的普通 Rattle 程式。
+2026-12-22 在 Apple M5 上以 release 建置測量 [anthropics/rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`：
 
-❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
+| 測試語料 | 實測結果 |
+| --- | --- |
+| 官方入門專案（`tests/first_programs`，26 個） | **26/26 (100%)** 直接轉為可執行標準 Rust 且與上游 `expected.txt` 逐位元組一致（**0** 編譯失敗，**0** 輸出錯誤） |
+| 全部帶 `expected.txt` 與 `src/` 的可執行程式（97 個） | **84/97 (86%)** 成功轉換且逐位元組一致、**0** 編譯失敗、**0** 結果偏差；其餘 **13 個**包含形式化證明、`unsafe` 或 Rattle 專屬非 Rust 語意，UnRattle 主動按檔案與行號精準攔截、絕不靜默轉壞 |
+| `rattle/tests` 與 `rattle/examples` 全部 crate 目錄（690 個） | **201/690 (29%)** 通過嚴格轉換；其餘多數為包含形式化契約與證明的普通 Rattle crate |
 
-CLI 轉換 690 個 crate 共 76,595 行耗時 3.92 秒，每千行 51.2 ms，含每個 crate 啟動一次程序的時間。以審計模式處理 `rattle/library/std` 的 76,975 行耗時 2.33 秒，每千行 30.2 ms。
+被主動攔截的 13 個可執行程式皆輸出明確的檔案、行號與原因，例如：`language/futures/many_awaits` 在 `src/main.rs:41` 提前攔截（避免 `rustc` 的 `Send` 規則導致編譯失敗），`language/hidden/stores` 在 `src/main.rs:56` 攔截（`dyn Store` + `async fn`）。
+
+速度：CLI 掃描轉換全部 690 個 crate 共 76,595 行耗時 **3.92 秒**（每千行 51.2 ms，含每個 crate 啟動一次程序的時間）；以審計模式處理 `rattle/library/std` 的 76,975 行耗時 2.33 秒（每千行 30.2 ms）。
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

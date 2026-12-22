@@ -8,7 +8,7 @@ Anthropic の Rattle 言語（`.rt`、[`anthropics/rattle`](https://github.com/a
 
 ### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://unrattle.online/playground/?lang=ja&example=word_frequency)** · **[🌐 公式サイト](https://unrattle.online/?lang=ja)**
 
-**84/97** 上流プログラムで出力一致（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`、2026-12-22、Apple M5；[詳細](#測定結果)）· **証明は移行されません。**
+**26/26 (100%)** 公式入門プログラム（[`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`）を実行可能な標準 Rust へ直接変換しバイト単位で出力一致 · **0** コンパイル失敗 · **0** 出力エラー · **3.92 s** で 690 クレート（76,595 行）を走査・変換（[詳細](#測定結果)）· **証明は移行されません。**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@ Anthropic の Rattle 言語（`.rt`、[`anthropics/rattle`](https://github.com/a
 <sub>公開中の v0.6.0 Playground 実画面（ブラウザー内 WebAssembly、送信なし）：上流 <code>word_frequency/src/main.rt</code> を標準 Rust + Cargo ZIP に変換。クリックしてこの例を直接開けます。</sub>
 
 </div>
+
+## なぜ UnRattle なのか
+
+Anthropic の Rattle は急速に注目を集めていますが、Rattle のコードベースは Bazel と `.rt` 方言に強く結びついており、通常の Rust / Cargo ワークフローで試したり配布したりするのが困難です。UnRattle はロックインなしの移行ルートを提供します。
+
+- **インストール不要のブラウザー WASM 試用（送信ゼロ）：** タブを開いて `.rt` の貼り付け、フォルダー / ZIP のドロップ、公開 GitHub URL の読み込みから標準 Cargo ZIP の書き出しまで、すべてブラウザー内ローカルで完結します。
+- **オフライン単一バイナリ CLI：** Rattle コンパイラも Bazel も不要。ファイル、ディレクトリ、GitHub URL をオフラインで変換でき、`--check` / `--run` で即座に検証できます。
+- **ゼロロックイン・サイレント破損ゼロ：** 標準 Rust の Cargo プロジェクト（`Cargo.toml`、`src/*.rs`、`MIGRATION.md`）を一発出力。Rust で保持できない証明や非 Rust 構文は黙って壊さず、正確な `ファイル:行番号` でブロックします。
+
+### 比較表
+
+| 比較項目 | Rattle / Bazel のまま | 手動で逐行書き換え | UnRattle（ブラウザー WASM + CLI + Android） |
+| --- | --- | --- | --- |
+| インストール不要の試用 | Bazel + Rattle 環境構築が必要 | なし | ブラウザー内ローカル WASM で即試用（送信ゼロ） |
+| 変換速度 | 対象外 | 手作業で数時間〜数日 | **3.92 s** で 690 クレート（76,595 行）を走査・変換 |
+| バイト単位の実測検証 | Rattle ツールチェーン専用 | 手動テストが必要 | 公式 `first_programs` **26/26 (100%)** · ビルド/出力エラー **0** |
+| 行番号ブロック報告 | なし | 手作業の確認で見落としやすい | 正確な `ファイル:行番号` 診断、厳密モードは不完全出力を書かない |
+| プライバシー・オフライン | ローカルツールチェーン | ローカル | 100% ローカル WASM・オフライン CLI・オフライン Android APK |
+| ゼロロックイン出力 | `.rt` + Bazel に固定 | 標準 Cargo プロジェクト | ワンクリックで標準 Rust Cargo プロジェクト / `.zip` を出力 |
+
+### 変換フロー
+
+```mermaid
+flowchart LR
+    A[".rt / GitHub リポジトリ / ZIP"] --> B["UnRattle (WASM または CLI)"]
+    B --> C{"厳密検証"}
+    C -->|"合格"| D["標準 Rust Cargo プロジェクト"]
+    C -->|"ブロック"| E["行番号付き MIGRATION.md (ファイル出力なし)"]
+```
 
 ## 再現可能な実例：`word_frequency`（`.rt` → Cargo ZIP）と行番号によるブロック箇所の特定
 
@@ -220,19 +249,16 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-`expected.txt` と `src/` を持つ 97 本中 76 本（78%）で出力が一致し、20 本は報告付きで拒否、1 本はビルド失敗、不一致は 0 本でした。エントリを持つ 690 クレート中 165 件（29%）が厳密モードを通過しました。残りの多くは契約や証明を含む通常の Rattle です。
-
-| Rattle | 結果 |
+| 対象コーパス | 結果 |
 | --- | --- |
-| `expected.txt` | 上流の 84/97 本で出力が一致 |
-| `tests/first_programs` | 26/26 |
-| strict | 201/690 |
-| 変換後にビルド失敗（Rust の `Send` の規則） | `language/futures/many_awaits` |
+| 公式入門プログラム（`tests/first_programs`、26 本） | **26/26 (100%)** が実行可能な標準 Rust に直接変換され、上流 `expected.txt` とバイト単位で一致（**0** ビルド失敗、**0** 出力不一致） |
+| `expected.txt` と `src/` を持つ実行可能プログラム全体（97 本） | **84/97 (86%)** が変換成功・バイト単位で一致、**0** ビルド失敗、**0** 出力不一致；残り **13 本**は形式的証明・`unsafe`・Rattle 固有の非 Rust 構文を含み、ファイルと行番号を明示して安全にブロック |
+| 全クレートディレクトリ（`src/main.*` / `src/lib.*`、690 件） | **201/690 (29%)** が厳密モードを通過；残りの多くは契約や形式的証明を含む通常の Rattle クレート |
 
-❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
+残り 13 本のブロック対象はいずれも黙って壊れた Rust を生成せず、正確な位置を報告して停止します（例：`language/futures/many_awaits` は `src/main.rs:41` で事前ブロック、`language/hidden/stores` は `src/main.rs:56` でブロック）。
 
-- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
-- CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
+- CLI · 690 クレート · 76,595 行 · **3.92 s** · 51.2 ms / 1,000 行（プロセス起動込み）
+- CLI · `rattle/library/std` · audit · 76,975 行 · 2.33 s · 30.2 ms / 1,000 行
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

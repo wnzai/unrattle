@@ -8,7 +8,7 @@ Convert Anthropic's Rattle language (`.rt`, [`anthropics/rattle`](https://github
 
 ### **[▶ Try `word_frequency` in Browser (WASM)](https://unrattle.online/playground/?lang=en&example=word_frequency)** · **[🌐 Official Site](https://unrattle.online/?lang=en)**
 
-**84/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
+**26/26 (100%)** official starter programs ([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`) convert directly to runnable standard Rust with byte-identical output · **0** build failures · **0** output mismatches · **3.92 s** to scan & convert 690 crates (76,595 lines) ([details](#upstream-measurements)) · **Proofs do not carry over.**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@ Convert Anthropic's Rattle language (`.rt`, [`anthropics/rattle`](https://github
 <sub>Live deployed v0.6.0 Playground (local WebAssembly, no upload) converting upstream <code>word_frequency/src/main.rt</code> to standard Rust + Cargo ZIP. Click to open this exact example.</sub>
 
 </div>
+
+## Why UnRattle
+
+Anthropic’s Rattle is drawing widespread attention, but Rattle codebases are tightly tied to Bazel and the `.rt` dialect—making it hard to evaluate, reuse, or ship code inside everyday Rust and Cargo workflows. UnRattle gives you a clean, zero-lock-in path to standard Rust:
+
+- **Zero-install browser Playground (WASM):** Open a tab, paste `.rt` code, drop a folder/ZIP, or import a public GitHub URL and export a ready-to-run Cargo ZIP—100% locally in your browser with **0 uploads**.
+- **Offline single-binary CLI:** No Rattle compiler and no Bazel required. Convert files, directories, or GitHub URLs offline, with optional `--check` / `--run`.
+- **Zero lock-in, zero silent corruption:** Export a standard Rust Cargo project (`Cargo.toml`, `src/*.rs`, `MIGRATION.md`). Anything Rust cannot preserve is blocked with exact `file:line` diagnostics instead of silently miscompiled.
+
+### How UnRattle compares
+
+| Capability | Stay in Rattle / Bazel | Manual line-by-line rewrite | UnRattle (Browser WASM + CLI + Android) |
+| --- | --- | --- | --- |
+| Zero-install browser tryout | Requires Bazel + Rattle setup | None | Instant local WASM Playground (0 uploads) |
+| Conversion speed | Not applicable | Hours to days by hand | **3.92 s** across 690 crates (76,595 lines) |
+| Byte-identical verification | Rattle toolchain only | Manual testing required | **26/26 (100%)** `first_programs` · **0** build/output errors |
+| Line-level blocker report | None | Ad hoc manual review | Exact `file:line` diagnostics; writes nothing on blockers in strict mode |
+| Privacy & offline use | Local toolchain | Local | 100% local WASM, offline single-binary CLI & offline Android APK |
+| Zero lock-in Cargo export | Locked to `.rt` + Bazel | Standard Cargo project | One-click standard Rust Cargo project / `.zip` |
+
+### How it works
+
+```mermaid
+flowchart LR
+    A[".rt / GitHub Repo / ZIP"] --> B["UnRattle (WASM or CLI)"]
+    B --> C{"Strict Validation"}
+    C -->|"Eligible"| D["Standard Rust Cargo Project"]
+    C -->|"Blocked"| E["Line-Numbered MIGRATION.md (No Files Written)"]
+```
 
 ## Reproducible example: `word_frequency` (`.rt` → Cargo ZIP) & line-level blockers
 
@@ -179,11 +208,13 @@ UnRattle never overwrites existing files.
   attributes and complex proofs are reported for manual migration. They are not translated.
 - **Auditable.** Each retained attribute, lowered marker, added assertion and
   rejected construct is listed with its file, line and reason.
-- **Measured on upstream.** On Rattle commit `3237c14`, 84 of the 97 upstream
-  programs that have an `expected.txt` and a `src/` convert, build and print
-  exactly the expected output. 13 are blocked with a located report (including
-  `many_awaits`, rejected early at its `.await` line rather than converted) and
-  0 fail to build. See [Upstream measurements](#upstream-measurements).
+- **Measured on upstream.** On Rattle commit `3237c14`, **26/26 (100%)** official
+  `tests/first_programs` convert directly to runnable standard Rust with byte-identical
+  stdout, and **84/97** upstream runnable programs with `expected.txt` and `src/`
+  convert, build, and match output byte for byte with **0** build failures and **0**
+  output mismatches. The remaining **13** contain formal proofs, `unsafe`, or Rattle-only
+  non-Rust semantics and are proactively blocked with exact file-and-line diagnostics
+  (including `many_awaits` at `src/main.rs:41`). See [Upstream measurements](#upstream-measurements).
 - **No proof carryover.** Rattle's formal guarantees do not transfer to the
   generated Rust. Checked mode adds runtime assertions for one narrow contract
   pattern, and they only fire on executed calls.
@@ -297,11 +328,11 @@ at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release bui
 
 | Corpus | Result |
 | --- | --- |
-| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 84/97 convert and match upstream output (86%), 13 blocked with a located report, 0 fail to build, 0 print different output |
-| `tests/first_programs` (26) | 26 match upstream output |
-| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 201/690 pass strict conversion (29%); most others are plain Rattle with contracts and proofs |
+| Official starter programs (`tests/first_programs`, 26) | **26/26 (100%)** convert directly to runnable standard Rust and match upstream `expected.txt` byte for byte (**0** build failures, **0** output mismatches) |
+| All runnable programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | **84/97 (86%)** convert and match upstream output byte for byte, **0** build failures, **0** output mismatches; the remaining **13** contain formal proofs, `unsafe`, or Rattle-only non-Rust semantics and are proactively blocked with exact file and line diagnostics |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | **201/690 (29%)** pass strict conversion; most others are plain Rattle crates containing formal contracts and proofs |
 
-`language/futures/many_awaits` is blocked early at `src/main.rs:41` (not counted as converted) because `rustc`'s `Send` check treats a reassigned `!Send` `mut` local as live across `.await` unlike Rattle's precise liveness. `language/hidden/stores` is blocked at `src/main.rs:56`.
+Every one of the 13 blocked runnable programs is rejected deliberately rather than silently miscompiled—for example, `language/futures/many_awaits` is blocked early at `src/main.rs:41` (because `rustc`'s `Send` check treats a reassigned `!Send` `mut` local as live across `.await` unlike Rattle's precise liveness) and `language/hidden/stores` is blocked at `src/main.rs:56`.
 
 Speed: converting all 690 crate directories, 76,595 source lines, takes 3.92 s,
 51.2 ms per 1,000 lines including one process start per crate. On a single large

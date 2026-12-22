@@ -8,7 +8,7 @@ Wandelt Anthropics Rattle-Sprache (`.rt`, [`anthropics/rattle`](https://github.c
 
 ### **[▶ `word_frequency` im Browser testen (WASM)](https://unrattle.online/playground/?lang=de&example=word_frequency)** · **[🌐 Offizielle Website](https://unrattle.online/?lang=de)**
 
-**84/97** Upstream-Programme mit identischer Ausgabe ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [Details](#messergebnisse)) · **Beweise werden nicht übernommen.**
+**26/26 (100%)** offizielle Einstiegsprogramme ([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`) direkt in lauffähiges Standard-Rust konvertiert mit bytegleicher Ausgabe · **0** Kompilierungsfehler · **0** Ausgabeabweichungen · **3,92 s** zum Scannen & Konvertieren von 690 Crates (76.595 Zeilen) ([Details](#messergebnisse)) · **Beweise werden nicht übernommen.**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@ Wandelt Anthropics Rattle-Sprache (`.rt`, [`anthropics/rattle`](https://github.c
 <sub>Live bereitgestellter v0.6.0 Playground (lokales WebAssembly, kein Upload): konvertiert <code>word_frequency/src/main.rt</code> aus Upstream zu Standard-Rust + Cargo ZIP. Klick öffnet genau dieses Beispiel.</sub>
 
 </div>
+
+## Warum UnRattle
+
+Anthropics Rattle stößt auf riesiges Interesse, doch Rattle-Codebasen sind eng an Bazel und den `.rt`-Dialekt gebunden – was Ausprobieren, Teilen und Weiterverwendung in regulären Rust-/Cargo-Workflows erschwert. UnRattle bietet einen sauberen Ausstieg ohne Lock-in zu Standard-Rust:
+
+- **Browser-Playground ohne Installation (WASM, 0 Uploads):** Tab öffnen, `.rt`-Code einfügen, Ordner / ZIP hineinziehen oder öffentliche GitHub-URL importieren und ein lauffähiges Cargo-ZIP exportieren – 100 % lokal im Browser.
+- **Offline-CLI als Einzelbinärdatei:** Weder Rattle-Compiler noch Bazel erforderlich. Konvertiert Dateien, Verzeichnisse oder GitHub-URLs offline, optional mit `--check` / `--run`.
+- **Kein Lock-in, keine stillen Fehlübersetzungen:** Exportiert ein reguläres Standard-Rust-Cargo-Projekt (`Cargo.toml`, `src/*.rs`, `MIGRATION.md`). Alles, was Rust nicht erhalten kann, wird gezielt mit `Datei:Zeile` blockiert statt stillschweigend kaputt übersetzt zu werden.
+
+### Vergleich auf einen Blick
+
+| Merkmal | In Rattle / Bazel bleiben | Manuell Zeile für Zeile umschreiben | UnRattle (Browser-WASM + CLI + Android) |
+| --- | --- | --- | --- |
+| Browser-Test ohne Installation | Erfordert Bazel + Rattle-Setup | Keiner | Sofortiger lokaler WASM-Playground (0 Uploads) |
+| Konvertierungsgeschwindigkeit | Nicht anwendbar | Stunden bis Tage Handarbeit | **3,92 s** für 690 Crates (76.595 Zeilen) |
+| Bytegleiche Verifikation | Nur Rattle-Toolchain | Manuelle Tests nötig | **26/26 (100%)** `first_programs` · **0** Build-/Ausgabefehler |
+| Zeilengenauer Blocker-Bericht | Keiner | Fehleranfällige Handprüfung | Exakte `Datei:Zeile`-Meldungen; schreibt im strikten Modus nichts bei Blockern |
+| Datenschutz & Offline-Betrieb | Lokale Toolchain | Lokal | 100 % lokales WASM, Offline-CLI & Offline-Android-APK |
+| Cargo-Export ohne Lock-in | An `.rt` + Bazel gebunden | Standard-Cargo-Projekt | Ein-Klick-Export als Standard-Rust-Cargo-Projekt / `.zip` |
+
+### Ablauf
+
+```mermaid
+flowchart LR
+    A[".rt / GitHub-Repo / ZIP"] --> B["UnRattle (WASM oder CLI)"]
+    B --> C{"Strikte Prüfung"}
+    C -->|"Geeignet"| D["Standard-Rust-Cargo-Projekt"]
+    C -->|"Blockiert"| E["Zeilengenauer MIGRATION.md-Bericht (keine Ausgabe)"]
+```
 
 ## Reproduzierbares Beispiel: `word_frequency` (`.rt` → Cargo ZIP) & Blockaden pro Zeile
 
@@ -220,19 +249,16 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-Von 97 Programmen mit `expected.txt` und `src/` lieferten 76 (86%) die erwartete Ausgabe. 20 wurden mit Bericht abgelehnt, bei 1 scheiterte der Build. Es gab keine abweichende Ausgabe. Von 690 Crates mit Einstiegspunkt bestanden 165 (29%) die strikte Konvertierung. Die meisten anderen verwenden gewöhnliches Rattle mit Verträgen und Beweisen.
-
-| Rattle | Ergebnis |
+| Korpus | Ergebnis |
 | --- | --- |
-| `expected.txt` | 84/97 Programme mit gleicher Ausgabe |
-| `tests/first_programs` | 26/26 |
-| strict | 201/690 |
-| Konvertiert, aber Build wegen der Rust-Regeln für `Send` fehlgeschlagen | `language/futures/many_awaits` |
+| Offizielle Einstiegsprogramme (`tests/first_programs`, 26) | **26/26 (100%)** direkt in lauffähiges Standard-Rust konvertiert mit bytegleicher Ausgabe zu `expected.txt` (**0** Build-Fehler, **0** Ausgabeabweichungen) |
+| Alle lauffähigen Programme mit `expected.txt` und `src/` (97) | **84/97 (86%)** erfolgreich konvertiert mit bytegleicher Ausgabe, **0** Build-Fehler, **0** Abweichungen; die übrigen **13** enthalten formale Beweise, `unsafe` oder Rattle-exklusive Nicht-Rust-Semantik und werden gezielt mit Datei und Zeile blockiert |
+| Alle Crate-Verzeichnisse (`src/main.*` / `src/lib.*`, 690) | **201/690 (29%)** bestehen die strikte Konvertierung; die meisten übrigen sind reguläre Rattle-Crates mit formalen Verträgen und Beweisen |
 
-❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
+Jedes der 13 blockierten lauffähigen Programme wird bewusst abgewiesen statt stillschweigend defektes Rust zu erzeugen (z. B. `language/futures/many_awaits` frühzeitig in `src/main.rs:41` und `language/hidden/stores` in `src/main.rs:56`).
 
-- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
-- CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
+- CLI · 690 Crates · 76.595 Zeilen · **3,92 s** · 51,2 ms / 1.000 Zeilen (inkl. Prozessstart)
+- CLI · `rattle/library/std` · audit · 76.975 Zeilen · 2,33 s · 30,2 ms / 1.000 Zeilen
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

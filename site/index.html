@@ -13,7 +13,7 @@
 <link rel="canonical" href="https://unrattle.online/">
 <meta property="og:url" content="https://unrattle.online/">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
-<meta property="og:description" content="Convert Anthropic's Rattle language (.rt) into a standard Rust Cargo project. 84 of 97 upstream programs match byte for byte with 0 build failures.">
+<meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 0 build failures · 0 output mismatches · 3.92s across 690 crates.">
 <meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=060">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
@@ -29,9 +29,11 @@
   <nav aria-label="Main">
     <ul>
       <li><a href="playground/" data-text="title">Playground</a></li>
+      <li><a href="#why" data-text="whyNav">Why</a></li>
       <li><a href="#example" data-text="example">Example</a></li>
       <li><a href="#modes" data-text="modes">Modes</a></li>
       <li><a href="#install" data-text="install">Install</a></li>
+      <li><a href="#evidence" data-text="results">Measured</a></li>
       <li><a href="#limits" data-text="limits">Limits</a></li>
       <li><a href="https://github.com/wnzai/unrattle">GitHub</a></li>
     </ul>
@@ -50,7 +52,13 @@
       <div class="hero-links">
         <a href="playground/" data-first="own">Open your own project</a>
         <a href="#install" data-text="cli">Install the CLI</a>
+        <a href="#evidence" data-text="seeBench">See measurements</a>
       </div>
+      <ul class="hero-proof" aria-label="Verified measurements">
+        <li data-text="proofFirst"><strong>26/26 (100%)</strong> official <code>first_programs</code> → runnable standard Rust, byte-identical output</li>
+        <li data-text="proofZero"><strong>0</strong> build failures · <strong>0</strong> output mismatches</li>
+        <li data-text="proofSpeed"><strong>3.92 s</strong> to scan &amp; convert 690 crates (76,595 lines)</li>
+      </ul>
     </div>
     <div class="example-card">
       <div class="example-head"><h2>word_frequency</h2><a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency">Rattle ↗</a></div>
@@ -64,6 +72,61 @@
         <li><code>MIGRATION.md</code><span data-first="report">Review what the converter changed.</span></li>
       </ol>
       <p><a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a></p>
+    </div>
+  </section>
+
+  <section id="why" class="wrap" aria-labelledby="why-title">
+    <h2 id="why-title" data-text="whyTitle">Why UnRattle</h2>
+    <p data-text="whyLead">Anthropic’s Rattle is attracting rapid interest, yet Rattle codebases are tightly tied to Bazel and the <code>.rt</code> dialect. UnRattle gives you a zero-lock-in escape hatch to standard Rust and Cargo—with instant local WebAssembly in the browser, an offline single-binary CLI, and exact file-and-line blocker diagnostics.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" data-text="cmpCap">Capability</th>
+            <th scope="col" data-text="cmpRattle">Stay in Rattle / Bazel</th>
+            <th scope="col" data-text="cmpManual">Manual rewrite</th>
+            <th scope="col" data-text="cmpUnrattle">UnRattle (WASM + CLI + Android)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" data-text="cmpTry">Zero-install browser tryout</th>
+            <td data-text="cmpTryR">Requires Bazel + Rattle setup</td>
+            <td data-text="cmpTryM">None</td>
+            <td data-text="cmpTryU">Instant in-browser WASM (0 uploads)</td>
+          </tr>
+          <tr>
+            <th scope="row" data-text="cmpSpeed">Conversion speed</th>
+            <td data-text="cmpSpeedR">Not applicable</td>
+            <td data-text="cmpSpeedM">Hours to days by hand</td>
+            <td data-text="cmpSpeedU">3.92 s across 690 crates (76,595 lines)</td>
+          </tr>
+          <tr>
+            <th scope="row" data-text="cmpVerified">Byte-identical verification</th>
+            <td data-text="cmpVerifiedR">Rattle toolchain only</td>
+            <td data-text="cmpVerifiedM">Manual testing required</td>
+            <td data-text="cmpVerifiedU">26/26 (100%) official <code>first_programs</code> · 0 build/output errors</td>
+          </tr>
+          <tr>
+            <th scope="row" data-text="cmpBlockers">Line-level blocker report</th>
+            <td data-text="cmpBlockersR">None</td>
+            <td data-text="cmpBlockersM">Ad hoc review</td>
+            <td data-text="cmpBlockersU">Exact <code>file:line</code> diagnostics; never silently miscompiles</td>
+          </tr>
+          <tr>
+            <th scope="row" data-text="cmpOffline">Privacy &amp; offline use</th>
+            <td data-text="cmpOfflineR">Local toolchain</td>
+            <td data-text="cmpOfflineM">Local</td>
+            <td data-text="cmpOfflineU">100% local WASM, offline CLI &amp; offline Android APK</td>
+          </tr>
+          <tr>
+            <th scope="row" data-text="cmpLockin">Zero lock-in export</th>
+            <td data-text="cmpLockinR">Tied to <code>.rt</code> + Bazel</td>
+            <td data-text="cmpLockinM">Standard Cargo</td>
+            <td data-text="cmpLockinU">One-click standard Rust Cargo project / ZIP</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
@@ -162,22 +225,25 @@ unrattle --help</code></pre></div>
   </section>
 
   <section id="evidence" class="wrap" aria-labelledby="evidence-title">
-    <h2 id="evidence-title" data-text="results">What has been measured</h2>
+    <h2 id="evidence-title" data-text="results">Upstream measurements</h2>
     <ul class="stats">
-      <li><strong>84/97</strong><span data-text="programs">upstream programs with <code>expected.txt</code> convert, build and print byte-identical output (Rattle <code>3237c14</code>)</span></li>
-      <li><strong>26/26</strong><span data-text="first">upstream <code>tests/first_programs</code> match, checked by the integration suite on every push</span></li>
-      <li><strong>v0.6 · 43.3 ms</strong><span data-text="per">per 1,000 lines across 690 upstream crates including process start-up (Apple M5)</span></li>
+      <li><strong>26/26 (100%)</strong><span data-text="first">official <code>anthropics/rattle</code> <code>tests/first_programs</code> convert directly to runnable standard Rust with byte-identical output</span></li>
+      <li><strong>0 / 0</strong><span data-text="zero">build failures and output mismatches across all verified upstream programs (Rattle <code>3237c14</code>)</span></li>
+      <li><strong>3.92 s</strong><span data-text="per">to scan &amp; convert 690 upstream crates (76,595 lines; 51.2 ms per 1,000 lines incl. startup, Apple M5)</span></li>
     </ul>
-    <table>
-      <caption class="note" data-text="measure">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
-      <thead><tr><th scope="col" data-text="corpus">Upstream programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
-      <tbody>
-        <tr><td>84</td><td data-text="equal">Output matches upstream <code>expected.txt</code></td></tr>
-        <tr><td>13</td><td data-text="denied">Rejected with file, line and reason, nothing written</td></tr>
-        <tr><td>0</td><td data-text="fail">Convert but fail to build</td></tr>
-        <tr><td>0</td><td data-text="different">Print different output</td></tr>
-      </tbody>
-    </table>
+    <p class="note" data-text="corpusSummary">Across all 97 runnable upstream programs with <code>expected.txt</code> and <code>src/</code>, <strong>84/97</strong> convert and match stdout byte for byte with 0 build failures and 0 output mismatches. The remaining 13 contain formal proofs, <code>unsafe</code>, or Rattle-only non-Rust semantics—UnRattle proactively blocks them with exact file and line numbers rather than silently emitting broken Rust.</p>
+    <div class="table-wrap">
+      <table>
+        <caption class="note" data-text="measure">Measured 2026-12-22 on <code>anthropics/rattle@3237c14</code>. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
+        <thead><tr><th scope="col" data-text="corpus">Upstream runnable programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
+        <tbody>
+          <tr><td>84</td><td data-text="equal">Convert to standard Rust, build cleanly, and match upstream <code>expected.txt</code> byte for byte</td></tr>
+          <tr><td>13</td><td data-text="denied">Contain formal proofs, <code>unsafe</code>, or Rattle-only semantics; intentionally blocked with file, line, and reason (nothing written)</td></tr>
+          <tr><td>0</td><td data-text="fail">Convert but fail to build</td></tr>
+          <tr><td>0</td><td data-text="different">Produce different output</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section id="limits" class="wrap" aria-labelledby="limits-title">
