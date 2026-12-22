@@ -4,6 +4,30 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
+### Added
+
+- **Local `#[path = "..."]` and `#[cfg_attr(..., path = "...")]` modules in `.rs` files**: resolves top-level and nested inline module paths (including `#[path = "dir"] mod m { ... }`, submodules beside `#[path]`-loaded files, and non-`.rs` local targets such as `parts/table.in` under full safety checks) while rejecting escaping `..`, absolute paths, `.rt` targets, `.rt`-file `#[path]`, and single-file mode.
+- **Numeric `fn main() -> u8` lowering**: lowers eligible plain top-level `fn main() -> u8` entry points to `std::process::ExitCode` via a collision-free inner `fn` wrapper, preserving early returns, stdout flushing, inner attributes, drop order, and exit status. Non-`u8` integers, `#![no_std]`, contracts, and recursive `main()` calls remain rejected.
+- **Compatible `BUILD.bazel` `crate_edition` carry-over**: carries `crate_edition = "2015" | "2018" | "2021" | "2024"` to `Cargo.toml` with a `[lowered]` finding for `.rs` crates (rejecting older editions on crates containing `.rt` files, conflicting editions, and unsupported edition values).
+- **Local nested library crate conversion**: converts self-contained direct nested library crates (`<name>/src/lib.{rt,rs}`) into Cargo path dependencies under `crates/<name>/` with full recursive validation of nested sources, `BUILD.bazel`, and `.antt` proof files across CLI, WASM, Playground ZIP export, and `pack.mjs`.
+- **Submodule `.rt` `#![dialect(Rust)]` inheritance & rule-aware `BUILD.bazel` `deps`**: submodule `.rt` files inherit `#![dialect(Rust)]` from the crate root; multi-line stdlib `deps` (`std`/`core`/`alloc`) and auxiliary `errors_test(...)` rules are accepted without false positives.
+- **Actionable early diagnostics & recovery playbook**: detects `async` `Send` precise-liveness mismatches (`mut` `!Send` locals reassigned across `.await` under `Send` bounds, including inside `macro_rules!`, rejecting `many_awaits` early at line 41 rather than failing Cargo build), Rattle `pin` parameter modifiers (`pin self`, `pin x: T`), and named impl aliases (`impl Trait for T as Name`), with migration examples and `--audit` recovery paths in `docs/migration-guide.md`.
+- **Official offline-signed Android release APK & public domain**: adds `scripts/build-android-release.sh` with certificate pinning (`android/release-cert.sha256`), publishes release-signed `unrattle-android-v0.6.0-vc600-release.apk` + `.sha256`, and points public site/Playground links to `https://unrattle.online/` (keeping GitHub Pages `https://wnzai.github.io/unrattle/` as a live mirror).
+
+### Measurements (`anthropics/rattle@3237c14`, `rustc 1.100.1`, `scripts/measure-upstream.sh`)
+
+| Revision | Runnable stdout matches (97) | Build fails | Blocked with report | Strict crate conversions (690) |
+| --- | --- | --- | --- | --- |
+| `94a0da8` (v0.4.0) | 76 (78%) | 1 (`many_awaits`) | 20 | 165 (23%) |
+| `3ebcea6` (v0.5.1 + owner rename) | 71 (73%) | 1 (`many_awaits`) | 25 | 150 (21%) |
+| `a8b11fd` (PR #5) | 80 (82%) | 0 | 17 | 194 (28%) |
+| **v0.6.0** | **84 (86%)** | **0** | **13** | **201 (29%)** |
+
+- All 84 passing runnable programs compile and match upstream `expected.txt` byte-for-byte with 0 output differences and 0 Cargo build failures (`many_awaits` is counted in the 13 blocked diagnostics, not as converted).
+- Shared CLI/WASM converter verified byte-for-byte identical across all fixtures (`wasm/tests/parity.mjs`) and offline Playground ZIP export.
+
 ## [0.5.1] - 2026-12-22
 
 - Correct release sizes (about 271 KB gzip WASM), pin downloads and clarify Android test signing and WebView support. No change to conversion semantics.
@@ -75,7 +99,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/wnzai/unrattle/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/wnzai/unrattle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wnzai/unrattle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wnzai/unrattle/compare/v0.3.0...v0.4.0

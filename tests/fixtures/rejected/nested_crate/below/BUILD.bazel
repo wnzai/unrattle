@@ -1,0 +1,7 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "below",
+    debug_assertions = False,
+    deps = ["//library/std"],
+)

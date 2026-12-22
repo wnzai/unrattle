@@ -141,24 +141,24 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          Correct release sizes (about 271 KB gzip WASM), pin downloads and clarify Android test signing and WebView support. No change to conversion semantics. The Playground imports public GitHub repositories, subdirectories and ZIP files. Install the offline PWA or use the Node kit from CI. Review Bazel dependency diagnostics before running generated code.
+          Raises upstream Rattle conversion coverage on \`anthropics/rattle@3237c14\` to **84/97 (86%)** runnable programs matching stdout byte-for-byte with **0** Cargo build failures and **0** output differences (13 blocked with actionable located diagnostics; 201/690 strict crate conversions). Adds support for local \`#[path]\` / \`#[cfg_attr(..., path = ...)]\` modules in \`.rs\` files (including local non-\`.rs\` files under full safety checks), eligible \`fn main() -> u8\` lowering to \`std::process::ExitCode\`, compatible \`BUILD.bazel\` \`crate_edition\` carry-over, self-contained local nested library crates as Cargo path dependencies (\`crates/<name>/\`), submodule \`.rt\` \`#![dialect(Rust)]\` inheritance, rule-aware \`BUILD.bazel\` \`errors_test\` filtering, and early \`async\` \`Send\` / Rattle syntax diagnostics.
 
           Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
           Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.
-          Try the [WebAssembly Playground](https://wnzai.github.io/unrattle/playground/) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
-          See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for measurements and limitations.
+          Try the [WebAssembly Playground](https://unrattle.online/playground/) (GitHub Pages mirror: [wnzai.github.io/unrattle/playground](https://wnzai.github.io/unrattle/playground/)) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
+          See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) and [migration guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/migration-guide.md) for measurements, unsupported categories, and recovery paths.
 
           ### Downloads
 
-          Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three archives.
+          Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three CLI archives.
           Each binary archive is paired with a SHA-256 checksum file.
           See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md) for verification instructions.
 
           The offline PWA and Node kit are separate CI artifacts. Sign-in is required and artifacts expire.
 
-          ### Android testing
+          ### Android release APK
 
-          The [CI runs](https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3A$GITHUB_REF_NAME) provide a separate **unrattle-android-test-apk** artifact with a temporary test signature. It is not production-signed. Each build uses a fresh key. The APK processes local files and ZIPs without network permission. WebView 91 lacks required WASM support. Use an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md) for installation and limitations.
+          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc600-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
 
           ### Install from source with Cargo
 

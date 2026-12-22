@@ -35,7 +35,11 @@ await init({ module_or_path: fs.readFileSync(new URL('./pkg/unrattle_wasm_bg.was
 const result = JSON.parse(migrate(Object.entries(data.files).flat(), data.directory, data.name, data.build ?? undefined, 'strict'));
 const files = [['MIGRATION.md', result.report]];
 if (result.write) {
-  files.push(['Cargo.toml', result.manifest], ...result.files.map(([p, text]) => ['src/' + p, text]));
+  files.push(
+    ['Cargo.toml', result.manifest],
+    ...result.files.map(([p, text]) => ['src/' + p, text]),
+    ...(result.extra_files ?? []).map(([p, text]) => [p, text]),
+  );
 } else {
   console.error(result.report);
   process.exitCode = 1;

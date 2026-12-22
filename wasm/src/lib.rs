@@ -67,6 +67,11 @@ pub fn migrate_json(
         .iter()
         .map(|(path, rust)| format!("[{},{}]", quote(&slash(path)), quote(rust)))
         .collect();
+    let extra: Vec<String> = migration
+        .extra_files
+        .iter()
+        .map(|(path, text)| format!("[{},{}]", quote(&slash(path)), quote(text)))
+        .collect();
     let entries: Vec<String> = migration
         .entries
         .iter()
@@ -81,13 +86,14 @@ pub fn migrate_json(
         })
         .collect();
     Ok(format!(
-        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"entries\":[{}]}}",
+        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}]}}",
         migration.write,
         quote(&migration.summary),
         migration.counts,
         quote(&migration.report),
         quote(&migration.manifest),
         generated.join(","),
+        extra.join(","),
         entries.join(",")
     ))
 }
@@ -262,6 +268,48 @@ mod tests {
         assert!(
             ed_bad.contains("\"write\":false") && ed_bad.contains("applies only to .rs"),
             "{ed_bad}"
+        );
+
+        // Self-contained nested library crate converts to extra_files; blocked subcrate rejects.
+        let nested_ok = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "fn main() { println!(\"{}\", below::here()); }\n".into(),
+                "below/src/lib.rs".into(),
+                "pub fn here() -> &'static str { \"below\" }\n".into(),
+                "below/BUILD.bazel".into(),
+                "rattle_library(name = \"below\", deps = [\"//library/std\"])\n".into(),
+            ],
+            true,
+            "nested_ok",
+            Some("program_test(name = \"nested_ok\", deps = [\"//library/std\", \"//tests/below\"])\n".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            nested_ok.contains("\"write\":true")
+                && nested_ok.contains("crates/below/Cargo.toml")
+                && nested_ok.contains("crates/below/src/lib.rs"),
+            "{nested_ok}"
+        );
+        let nested_bad = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "fn main() { below::here(); }\n".into(),
+                "below/src/lib.rs".into(),
+                "pub fn here() {}\n".into(),
+                "below/BUILD.bazel".into(),
+                "rattle_library(name = \"below\", debug_assertions = False)\n".into(),
+            ],
+            true,
+            "nested_bad",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            nested_bad.contains("\"write\":false") && nested_bad.contains("below/BUILD.bazel"),
+            "{nested_bad}"
         );
     }
 }

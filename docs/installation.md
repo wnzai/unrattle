@@ -7,7 +7,7 @@ Use the archive for your platform from [GitHub Releases](https://github.com/wnza
 On Linux x86_64 or macOS arm64, without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 ```
 
 Or from a checkout of this repository:
@@ -15,7 +15,7 @@ Or from a checkout of this repository:
 ```sh
 sh scripts/install.sh
 # Or choose an explicitly published version:
-sh scripts/install.sh v0.5.1
+sh scripts/install.sh v0.6.0
 "$HOME/.local/bin/unrattle" --version
 ```
 
@@ -24,7 +24,7 @@ The installer uses public HTTPS downloads and verifies SHA-256 before replacing 
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 
 ```powershell
-$archive = 'unrattle-v0.5.1-x86_64-pc-windows-msvc.zip'
+$archive = 'unrattle-v0.6.0-x86_64-pc-windows-msvc.zip'
 $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).TrimEnd()
 if ($expected -cne "$digest  $archive") { throw 'SHA-256 verification failed' }

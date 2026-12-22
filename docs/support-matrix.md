@@ -11,7 +11,7 @@
 | Unsafe code and unsafe attributes such as `#[unsafe(no_mangle)]` | Manual migration required. |
 | `&pin mut` / `&pin const` references, `pin` parameters, named impl aliases (`impl Trait for T as Name`) | Rejected with the line; rewrite pinned types with `std::pin::Pin` and named impl aliases with a newtype struct. |
 | `async` futures with `!Send` `mut` locals reassigned after `.await` under `Send` bounds | Rejected early at the `.await` line (not converted); shadow with a fresh `let` binding or move into an inner block before `.await` after reviewing drop order. |
-| Nested library crates (Bazel `deps` inside the input tree) | Rejected at the first `crate::item` use; convert the dependency separately. |
+| Self-contained local nested library crates (`<name>/src/lib.{rt,rs}`) | Converted recursively into Cargo path dependencies under `crates/<name>/` (with `[dependencies]`) across CLI, WASM, and Playground ZIP export when the nested crate and its `BUILD.bazel`/sources have no blockers or `.antt` proofs. External Bazel `deps` and blocked nested crates are rejected with exact subcrate locations. |
 | `BUILD.bazel` `crate_edition`, `deps`, `crate_features`, `crate_env`, `debug_assertions` | Supported `crate_edition` (`"2015"`, `"2018"`, `"2021"`, `"2024"`) carries over to `Cargo.toml` for `.rs` crates (`.rt` crates require edition 2024). Built-in stdlib `deps` (`std`/`core`/`alloc`) and auxiliary `errors_test` rules are accepted; non-stdlib crate `deps`, mixed/unknown editions, `crate_features`, `crate_env`, and `debug_assertions` are rejected. |
 | Platform-specific libraries and Rattle standard-library differences | Review APIs and dependencies, migrate them manually, and test on relevant targets. |
 
@@ -53,15 +53,16 @@ with exit status 1, write nothing, and report this line and reason:
 | `build_macro.rt` | `build_macro.rt:3: Build-dependent macro requires manual migration` (`env!`) |
 | `no_dialect.rt` | `no_dialect.rt:1: Each .rt file needs an explicit #![dialect(Rust)]` |
 | `missing_module/` | `src/main.rt:3: mod helpers; has no source file; expected helpers.rt or helpers/mod.rt` |
-| `nested_crate/` | `src/main.rs:2: uses crate `below` from below/, a separate crate …` |
+| `nested_crate/` | `below/BUILD.bazel:5: debug_assertions changes cfg(debug_assertions) …` |
 | `old_edition/` | `BUILD.bazel:5: crate_edition = "2021" applies only to .rs files in Rattle while .rt files keep edition 2024 …` |
 
 ## Upstream corpus
 
 All 26 upstream `tests/first_programs` convert and match upstream output; the
-integration suite checks them. The wider upstream measurement (80 of 97 runnable
-programs converted and matching stdout; 17 blocked with located diagnostics,
-including `many_awaits` rejected early rather than converted) and how to
-reproduce it are in the [README](../README.md#upstream-measurements).
+integration suite checks them. The wider upstream measurement (84 of 97 runnable
+programs converted and matching stdout byte-for-byte; 0 build failures; 13
+blocked with actionable located diagnostics, including `many_awaits` rejected
+early rather than converted) and how to reproduce it are in the
+[README](../README.md#upstream-measurements).
 
 See [installation](installation.md) for the binary platform matrix and the [migration guide](migration-guide.md) for project validation.

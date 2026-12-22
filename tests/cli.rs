@@ -349,7 +349,7 @@ fn unsupported_features_are_rejected_with_line_and_reason() {
         ),
         (
             "nested_crate",
-            "src/main.rs:2: uses crate `below` from below/",
+            "below/BUILD.bazel:5: debug_assertions changes cfg(debug_assertions)",
         ),
         (
             "old_edition",
@@ -967,5 +967,65 @@ fn crate_edition_carries_over_for_rs_and_errors_test_deps_are_ignored() {
         String::from_utf8_lossy(&res.stderr).contains("BUILD.bazel:3: crate_edition"),
         "{}",
         String::from_utf8_lossy(&res.stderr)
+    );
+}
+
+#[test]
+fn local_nested_library_crate_converts_and_blocks_on_subcrate_issues() {
+    let tmp = Scratch::new();
+    // Positive: self-contained nested library crate becomes a Cargo path dependency.
+    let out = tmp.0.join("nested_ok");
+    success(migrate(&fixture("edges/nested_crate"), &out, None));
+    assert!(out.join("crates/below/Cargo.toml").is_file());
+    assert!(out.join("crates/below/src/lib.rs").is_file());
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    assert!(
+        manifest.contains("below = { path = \"crates/below\" }"),
+        "{manifest}"
+    );
+    let run = cargo(&out, "run", &["--quiet"]);
+    success(run.clone());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "below\n");
+
+    // Negative: unsafe inside nested crate blocks the entire project and writes nothing.
+    let bad = tmp.0.join("nested_unsafe");
+    fs::create_dir_all(bad.join("src")).unwrap();
+    fs::create_dir_all(bad.join("helper/src")).unwrap();
+    fs::write(bad.join("src/main.rs"), "fn main() { helper::run(); }\n").unwrap();
+    fs::write(
+        bad.join("helper/src/lib.rs"),
+        "pub fn run() { unsafe {} }\n",
+    )
+    .unwrap();
+    let bad_out = tmp.0.join("nested_unsafe_out");
+    let res = migrate(&bad, &bad_out, None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(!bad_out.exists());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("helper/src/lib.rs:1: Unsafe Rust"),
+        "{stderr}"
+    );
+
+    // Negative: .antt proof inside nested crate blocks the entire project and writes nothing.
+    let proof_dir = tmp.0.join("nested_proof");
+    fs::create_dir_all(proof_dir.join("src")).unwrap();
+    fs::create_dir_all(proof_dir.join("helper/src")).unwrap();
+    fs::create_dir_all(proof_dir.join("helper/proofs")).unwrap();
+    fs::write(
+        proof_dir.join("src/main.rs"),
+        "fn main() { helper::ok(); }\n",
+    )
+    .unwrap();
+    fs::write(proof_dir.join("helper/src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    fs::write(proof_dir.join("helper/proofs/Lib.antt"), "theorem t\n").unwrap();
+    let proof_out = tmp.0.join("nested_proof_out");
+    let res = migrate(&proof_dir, &proof_out, None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(!proof_out.exists());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("helper/proofs/Lib.antt:1: AnTT proof/specification file"),
+        "{stderr}"
     );
 }

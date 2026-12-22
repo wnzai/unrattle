@@ -80,7 +80,7 @@ export async function local(items, signal) {
     seen.add(key);
     const path = full.slice(prefix.length);
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
-    if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel') continue;
+    if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel' && !path.endsWith('/BUILD.bazel')) continue;
     total += file.size;
     if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());

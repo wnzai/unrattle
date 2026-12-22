@@ -499,7 +499,7 @@ pub(crate) fn convert_with_dialect(
                 source,
                 token.range.start,
                 Rejected,
-                "Unsafe Rust requires review of its proof and safety assumptions.",
+                "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
             )),
             "include" | "include_str" | "include_bytes" | "env" | "option_env"
                 if token_at(i + 1) == Some("!") =>
@@ -508,7 +508,7 @@ pub(crate) fn convert_with_dialect(
                     source,
                     token.range.start,
                     Rejected,
-                    "Build-dependent macro requires manual migration.",
+                    "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
                 ));
             }
             _ => {}
@@ -709,25 +709,23 @@ pub(crate) fn convert_with_dialect(
             ));
         }
         let mut diagnosed_rattle = false;
-        if is_rt {
-            for offset in rattle_pin_param_offsets(&tokens) {
-                diagnosed_rattle = true;
-                findings.push(finding(
-                    source,
-                    offset,
-                    Rejected,
-                    "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
-                ));
-            }
-            for offset in rattle_named_impl_offsets(&tokens) {
-                diagnosed_rattle = true;
-                findings.push(finding(
-                    source,
-                    offset,
-                    Rejected,
-                    "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
-                ));
-            }
+        for offset in rattle_pin_param_offsets(&tokens) {
+            diagnosed_rattle = true;
+            findings.push(finding(
+                source,
+                offset,
+                Rejected,
+                "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
+            ));
+        }
+        for offset in rattle_named_impl_offsets(&tokens) {
+            diagnosed_rattle = true;
+            findings.push(finding(
+                source,
+                offset,
+                Rejected,
+                "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
+            ));
         }
         if !diagnosed_rattle {
             findings.push(finding(

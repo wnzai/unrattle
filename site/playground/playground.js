@@ -119,7 +119,12 @@ function convert() {
   const selected = menu.value;
   menu.replaceChildren(new Option(t().all, ''));
   for (const [path] of state.result.files) menu.append(new Option('src/' + path, path));
-  menu.value = state.result.files.some(([path]) => path === selected) ? selected : '';
+  for (const [path] of state.result.extra_files ?? []) menu.append(new Option(path, path));
+  const allPaths = [
+    ...state.result.files.map(([p]) => p),
+    ...(state.result.extra_files ?? []).map(([p]) => p),
+  ];
+  menu.value = allPaths.includes(selected) ? selected : '';
   menu.setAttribute('aria-label', t().output);
   showOutput();
   const bad = new Set(problems.filter((e) => e.file === state.current).map((e) => e.line));
@@ -135,14 +140,24 @@ function emptyOutput() {
 function generatedRust() {
   const r = state.result;
   if (!r.write || state.mode === 'audit') return '// ' + emptyOutput();
-  const selected = r.files.find(([path]) => path === $('generated').value);
-  if (selected) return selected[1];
-  return r.files.map(([p, rust]) => (r.files.length > 1 ? `// ===== src/${p} =====\n` : '') + rust).join('\n');
+  const val = $('generated').value;
+  if (val) {
+    const inSrc = r.files.find(([path]) => path === val);
+    if (inSrc) return inSrc[1];
+    const inExtra = (r.extra_files ?? []).find(([path]) => path === val);
+    if (inExtra) return inExtra[1];
+  }
+  const combined = [
+    ...r.files.map(([p, text]) => ['src/' + p, text]),
+    ...(r.extra_files ?? []),
+  ];
+  return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${p} =====\n` : '') + rust).join('\n');
 }
 function showOutput() {
   const r = state.result;
   if (!r || state.tab === 'source') return;
-  $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || r.files.length < 2;
+  const totalOut = r.files.length + (r.extra_files?.length ?? 0);
+  $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || totalOut < 2;
   const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
   $('out').innerHTML = state.tab === 'rust' ? text.split('\n').map(highlightLine).join('\n') : escape(text);
 }
@@ -345,7 +360,11 @@ async function main() {
     const root = `${state.name.replace(/[^a-zA-Z0-9_.-]/g, '_') || 'migrated-rattle'}-rs`;
     const entries = [[`${root}/MIGRATION.md`, r.report]];
     if (r.write && state.mode !== 'audit') {
-      entries.push([`${root}/Cargo.toml`, r.manifest], ...r.files.map(([p, rust]) => [`${root}/src/${p}`, rust]));
+      entries.push(
+        [`${root}/Cargo.toml`, r.manifest],
+        ...r.files.map(([p, rust]) => [`${root}/src/${p}`, rust]),
+        ...(r.extra_files ?? []).map(([p, text]) => [`${root}/${p}`, text]),
+      );
     }
     const blob = new Blob([zip(entries)], { type: 'application/zip' });
     if (android) {
