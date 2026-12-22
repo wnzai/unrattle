@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="word_frequency를 Rattle에서 표준 Rust로 변환하는 UnRattle Playground" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground 로컬 WebAssembly 실시간 녹화: word_frequency 표준 Rust 변환, Cargo.toml 및 MIGRATION.md 확인, 줄 단위 계약 차단 감지, Cargo ZIP 다운로드" />
   </picture>
 </a>
 <br />
-<sub>새 Playground가 업스트림 <code>word_frequency/src/main.rt</code>를 표준 Rust로 변환하는 화면. 로컬 WebAssembly라 코드는 전송되지 않습니다. 클릭하면 이 예제가 열립니다.</sub>
+<sub>실제 로컬 WebAssembly 변환 녹화: <code>word_frequency</code> 실시간 표준 Rust 변환(<code>Cargo.toml</code>, <code>MIGRATION.md</code>, Cargo ZIP 포함)과 <code>rejected/contract</code> 줄 단위 차단 감지. 코드는 전송되지 않습니다. 클릭해 바로 체험해 보세요.</sub>
 
 <br /><br />
 
@@ -299,6 +299,86 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 웹사이트는 동일 출처의 리소스만 불러옵니다. 오프라인 데모는 디스크에서 바로 열 수 있는 정적 페이지이며 `tests/fixtures/`와 실제 출력 결과를 사용합니다. 실시간 변환은 하지 않습니다. 미리 보기, Pages 배포, 로고, 터미널 영상과 공유 이미지 생성 방법은 아래를 참고하세요.
 
 [site/index.html](site/index.html) · [1280×640 · docs/assets/](docs/assets/) · [scripts/brand/](scripts/brand/) · [site/README.md](site/README.md#brand-assets)
+
+## 자주 묻는 질문 (FAQ)
+
+<details>
+<summary><strong>내 코드가 외부 서버로 업로드되나요?</strong></summary>
+
+아니요. 네이티브 CLI와 브라우저 Playground 모두 100% 로컬에서 실행됩니다. Playground는 동일한 Rust 변환 엔진을 WebAssembly로 컴파일해 브라우저 안에서 직접 실행합니다. 공개 GitHub URL 가져오기를 직접 요청할 때만 `api.github.com`과 `raw.githubusercontent.com`에 접속합니다.
+
+</details>
+
+<details>
+<summary><strong>형식적 증명, 계약(<code>requires</code> / <code>ensures</code>), <code>unsafe</code>가 포함된 <code>.rt</code> 파일은 어떻게 처리되나요?</strong></summary>
+
+UnRattle은 증명을 조용히 버리거나 불완전한 Rust를 출력하지 않습니다. 기본 `strict` 모드에서는 형식적 계약, Rattle 검증 속성(예: `#[total]`), `.antt` 증명 파일, ghost 문법, `unsafe` 블록이 발견되면 정확한 `file:line` 진단을 보고하고 파일을 전혀 쓰지 않습니다. 전체 목록을 보려면 `--audit`(`MIGRATION.md`), 지원되는 부호 없는 정수 등식 계약을 런타임 단언으로 낮추려면 `--checked`를 사용하세요.
+
+</details>
+
+<details>
+<summary><strong>생성된 Rust Cargo 프로젝트를 오프라인 환경에서 바로 빌드·실행할 수 있나요?</strong></summary>
+
+네. UnRattle은 Bazel이나 Rattle 런타임 종속성 없이 표준 `Cargo.toml`(Rust edition 2024, 오버플로 검사 및 panic abort 활성화)과 `src/*.rs`를 생성합니다. 표준 라이브러리 기반 프로젝트는 `cargo run --offline`으로 바로 컴파일·실행됩니다.
+
+</details>
+
+<details>
+<summary><strong>브라우저 Playground(WASM)와 CLI의 변환 결과가 완전히 동일한가요?</strong></summary>
+
+네, 바이트 단위로 완전히 동일합니다. 둘 다 같은 Rust 코어 크레이트에서 빌드되며, CI가 전체 픽스처 코퍼스에 대해 `wasm/tests/parity.mjs`로 WASM과 네이티브 CLI의 바이트 동등성을 지속적으로 검증합니다.
+
+</details>
+
+<details>
+<summary><strong>UnRattle이 기존 파일을 덮어쓸 가능성이 있나요?</strong></summary>
+
+없습니다. `--out`은 입력 디렉터리 외부의 새 디렉터리나 빈 디렉터리여야 하며, `strict` 또는 `checked` 모드에서 차단 항목이 하나라도 있으면 부분 파일을 쓰지 않고 0이 아닌 코드로 종료합니다.
+
+</details>
+
+## 문서 안내
+
+| 문서 | 설명 |
+| --- | --- |
+| [아키텍처](docs/architecture.md) | 변환기 파이프라인, 크레이트 구조 및 설계 원칙 |
+| [지원 매트릭스](docs/support-matrix.md) | 지원 문법, 공식 예제 및 의도적 차단 항목 |
+| [마이그레이션 가이드](docs/migration-guide.md) | 차단된 Rattle 문법을 표준 Rust로 이전하는 방법 |
+| [설치 및 릴리스](docs/installation.md) | 오프라인 소스 빌드, 사전 빌드 바이너리 및 SHA-256 검증 |
+| [저장소 가져오기](docs/repository-import.md) | 로컬 폴더, ZIP 아카이브 및 공개 GitHub 저장소 가져오기 |
+| [웹사이트 & Playground](site/README.md) | 로컬 미리보기, GitHub Pages 배포 및 브랜드 자산 |
+| [변경 이력](CHANGELOG.md) | 버전별 릴리스 노트와 주요 변경 사항 |
+| [보안 정책](SECURITY.md) | 오프라인 보장 범위 및 취약점 제보 절차 |
+
+## 기여 및 커뮤니티
+
+PR을 언제나 환영합니다. 업스트림 Rattle 문법 예제 추가, 변환 회귀 테스트, 버그 수정, 다국어 문서 및 UI 번역 등 자유롭게 참여해 주세요. 자세한 지침은 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
+
+PR을 열기 전에 로컬에서 아래 검증 명령을 실행해 주세요:
+
+```sh
+cargo fmt --check && cargo test --locked
+```
+
+- 질문 및 아이디어: [GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
+- 버그 제보 및 기능 요청: [GitHub Issues](https://github.com/wnzai/unrattle/issues)
+
+## @wnzai의 더 많은 프로젝트
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Claude Code / Codex / OpenCode용 초경량 순수 Rust 로컬 게이트웨이(경량 Magpie 대안, 양방향 프로토콜 브리지 + 예산 루프 방지 + 모바일 원탭 긴급 차단).
+- **[Curtain](https://github.com/wnzai/curtain)** — 컴퓨터 제어 에이전트가 Mac 화면에서 보는 내용을 투명하게 확인하고 가려 주는 로컬 감사·마스킹 레이어(Skydive / Claude Computer Use 대응).
+- **[Parachute](https://github.com/wnzai/parachute)** — AI로 전송하기 전에 민감한 텍스트와 스크린샷을 로컬에서 자동 마스킹하고 웹 페이지의 숨겨진 프롬프트 인젝션을 탐지.
+- **[PortaPlug](https://github.com/wnzai/portaplug)** — OpenAI/Codex 플러그인을 Claude Code, Cursor, OpenCode에서 매끄럽게 변환하고 실행.
+
+## ⭐ Star History
+
+<a href="https://www.star-history.com/?repos=wnzai%2Funrattle&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+    <img alt="Star History Chart for wnzai/unrattle" src="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+  </picture>
+</a>
 
 ## 라이선스
 
