@@ -223,7 +223,7 @@ try {
     es: 'Conversión finalizada', de: 'Konvertierung abgeschlossen', fr: 'Conversion terminée' };
   for (const [lang, marker] of Object.entries(markers)) {
     await send('Page.navigate', { url: new URL('?lang=' + lang, base).href });
-    await until(`document.querySelector('#hero-title') && document.querySelector('#lang').value === '${lang}'`, lang + ' home');
+    await until(`document.querySelector('#hero-title') && document.querySelectorAll('#lang option').length === 8 && document.querySelector('#lang').value === '${lang}'`, lang + ' home');
     check(await js(`document.querySelectorAll('#lang option').length === 8 && !document.body.innerText.includes('undefined') &&
       new URL(document.querySelector('#run-example').href).searchParams.get('lang') === '${lang}'`), lang + ' links');
     const capture = async (page) => {
