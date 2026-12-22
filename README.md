@@ -18,6 +18,8 @@
 
 **[▶ Try in browser](https://wunianze666-netizen.github.io/unrattle/playground/) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html)**
 
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
 </div>
 
 <div align="center">
@@ -69,7 +71,7 @@ Baseline measured on 2026-12-22, Apple M5, headless Chrome, against the deployed
 
 | | |
 | --- | --- |
-| WebAssembly size | Deployed `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 831,082 bytes, **266 KB with gzip -9**, 273 KB as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. A local macOS build is 895,875 bytes, 239 KB gzipped. |
+| WebAssembly size | Deployed `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 831,411 bytes, **266 KB with gzip -9** (265,897 bytes), 273 KB (272,889 bytes) as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. A local macOS build is 829,930 bytes, 266 KB gzipped. |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 10.7 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 177/177 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
@@ -110,9 +112,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-`unrattle new` is on `main` and will ship in the next release. With v0.1.0,
-[build from source](docs/installation.md#install-from-source) or skip this step
-and convert your own crate.
+v0.2.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 

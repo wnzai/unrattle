@@ -2,7 +2,7 @@
 
 ## Prebuilt binaries
 
-Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases) once a version is published. Each archive has a companion `.sha256` file. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
+Use the archive for your platform from [GitHub Releases](https://github.com/wunianze666-netizen/unrattle/releases). Each archive has a companion `.sha256` file. The release also includes `SHA256SUMS.txt` for all three archives. On Linux, run `sha256sum --check SHA256SUMS.txt` in the directory containing all three downloads. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
 
 On Linux x86_64 or macOS arm64, without a checkout:
 
@@ -15,7 +15,7 @@ Or from a checkout of this repository:
 ```sh
 sh scripts/install.sh
 # Or choose an explicitly published version:
-sh scripts/install.sh v0.1.0
+sh scripts/install.sh v0.2.0
 "$HOME/.local/bin/unrattle" --version
 ```
 
@@ -24,7 +24,7 @@ The installer uses public HTTPS downloads and verifies SHA-256 before replacing 
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 
 ```powershell
-$archive = 'unrattle-v0.1.0-x86_64-pc-windows-msvc.zip'
+$archive = 'unrattle-v0.2.0-x86_64-pc-windows-msvc.zip'
 $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).TrimEnd()
 if ($expected -cne "$digest  $archive") { throw 'SHA-256 verification failed' }

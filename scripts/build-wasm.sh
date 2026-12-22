@@ -6,7 +6,15 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-"$root/site/playground/pkg"}
-(cd "$root/wasm" && cargo build --offline --locked --release --target wasm32-unknown-unknown)
+# Keep absolute checkout paths out of panic locations in the published module.
+(
+    cd "$root/wasm"
+    # Cargo's encoded flags preserve spaces in the checkout path.
+    separator=$(printf '\037')
+    flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')}
+    export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$root=."
+    cargo build --offline --locked --release --target wasm32-unknown-unknown
+)
 wasm-bindgen --target web --no-typescript --out-dir "$out" \
     "$root/wasm/target/wasm32-unknown-unknown/release/unrattle_wasm.wasm"
 for file in "$out"/unrattle_wasm.js "$out"/unrattle_wasm_bg.wasm; do

@@ -81,6 +81,9 @@ try {
   await send('Page.navigate', { url });
   await until(`document.getElementById('status').classList.contains('ok')`, 'initial conversion');
 
+  const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
+  check(await js("document.getElementById('version').textContent") === 'v' + cliVersion, 'Playground version matches CLI');
+
   // 1. Load: default sample converts and shows Rust.
   check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
   check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: Rust dialect (edition 2024)'), 'shows generated Rust');

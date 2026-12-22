@@ -48,13 +48,20 @@ jobs:
       - name: Test and build with vendored dependencies
         run: |
           cargo +"$RUST_VERSION" test --locked --offline --target "$TARGET"
+          checkout="$(pwd -P)"
+          if [[ "$RUNNER_OS" == Windows ]]; then checkout="$(cygpath -w "$checkout")"; fi
+          export RUSTFLAGS="--remap-path-prefix=$checkout=."
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            RUSTFLAGS+=" -C link-arg=/PDBALTPATH:%_PDB%"
+          fi
           cargo +"$RUST_VERSION" build --release --locked --offline --target "$TARGET"
       - name: Check CLI and package binaries
         run: |
           binary="target/$TARGET/release/$EXECUTABLE"
           PYTHON=python3
           "$PYTHON" -c 'import sys' 2>/dev/null || PYTHON=python
-          "$binary" --help | tr -d '\r' | grep -Fx 'Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]'
+          "$binary" --help | tr -d '\r' | grep -Fx '  unrattle convert <file-or-dir> --out <dir> [--checked | --audit]'
+          "$binary" --help | tr -d '\r' | grep -Fx '  unrattle new <dir>'
           VERSION="$(cargo +"$RUST_VERSION" metadata --offline --locked --no-deps --format-version 1 | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           export VERSION
           test "$("$binary" --version | tr -d '\r')" = "unrattle $VERSION"
@@ -76,6 +83,13 @@ jobs:
           dist.mkdir()
           archive = dist / f"unrattle-v{os.environ['VERSION']}-{target}.{archive_format}"
           files = [Path("target") / target / "release" / executable, Path("LICENSE")]
+          if os.fsencode(os.getcwd()) in files[0].read_bytes():
+              raise SystemExit("absolute checkout path in binary")
+          def anonymous(info):
+              info.uid = info.gid = 0
+              info.uname = info.gname = ""
+              return info
+
           if archive_format == "zip":
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
                   for path in files:
@@ -83,7 +97,7 @@ jobs:
           else:
               with tarfile.open(archive, "w:gz") as output:
                   for path in files:
-                      output.add(path, arcname=path.name)
+                      output.add(path, arcname=path.name, filter=anonymous)
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
           archive.with_name(f"{archive.name}.sha256").write_bytes(
               f"{digest}  {archive.name}\n".encode("ascii")
@@ -121,7 +135,20 @@ jobs:
             test -f "$asset" && test -f "$asset.sha256" || exit 1
             test "$(cut -c 67- "$asset.sha256")" = "$asset"
           done
+          cat *.sha256 > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 3
+          sha256sum --check --strict SHA256SUMS.txt
           cat > release-notes.md <<NOTES
+          ### What changed
+
+          Create a sample crate with **unrattle new hello**, convert it with **unrattle convert hello --out hello-rs**, then run **cd hello-rs && cargo run**.
+          This release fixes silent conversion errors involving modules, nested dependencies, Bazel settings and package names.
+          Try the [WebAssembly Playground](https://wunianze666-netizen.github.io/unrattle/playground/) in eight languages. Conversion runs locally. Generated Rust does not inherit Rattle proofs.
+          See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for measurements and limitations.
+
+          ### Downloads
+
+          Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three archives.
           Each binary archive is paired with a SHA-256 checksum file.
           See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md) for verification instructions.
 
@@ -138,5 +165,5 @@ jobs:
           NOTES
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "UnRattle $GITHUB_REF_NAME" \
-            --notes-file release-notes.md -- *.tar.gz *.zip *.sha256
+            --notes-file release-notes.md -- *.tar.gz *.zip *.sha256 SHA256SUMS.txt
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -18,6 +18,8 @@
 
 **[▶ ブラウザーで試す](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja) · [クイックスタート](#quick-start) · [インストール](docs/installation.md) · [サイト](https://wunianze666-netizen.github.io/unrattle/?lang=ja) · [対応一覧](docs/support-matrix.md) · [測定結果](#upstream-measurements) · [オフラインデモ](demo/index.html)**
 
+[変更履歴](CHANGELOG.md) · [貢献ガイド](CONTRIBUTING.md) · [セキュリティ](SECURITY.md)
+
 </div>
 
 <div align="center">
@@ -58,8 +60,8 @@
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,082 B → **266 KB (gzip -9)** → 273 KB (GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 895,875 B → 239 KB (gzip)
+- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS · 829,930 B → 266 KB (gzip)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - 3 モードすべてで報告書、`Cargo.toml`、ソースが CLI とバイト単位で一致。CI の全テストデータで 177/177 回、上流の 690 クレートで 2,070/2,070 回。
 
@@ -96,7 +98,7 @@ Windows の手順と SHA-256 の検証方法は[導入ガイド](docs/installati
 
 **2. `unrattle new`**
 
-サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 `unrattle new` は次のリリースに含まれます。v0.1.0 ではソースからビルドするか、手元のクレートを変換してください。 [main · ソースからビルド](docs/installation.md#install-from-source)
+サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 v0.2.0 には `unrattle new` と移行処理の修正が含まれています。 [ソースからビルド](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

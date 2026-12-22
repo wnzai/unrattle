@@ -18,6 +18,8 @@
 
 **[▶ Éditeur en ligne](https://wunianze666-netizen.github.io/unrattle/playground/?lang=fr) · [Démarrage rapide](#quick-start) · [Installation](docs/installation.md) · [Site web](https://wunianze666-netizen.github.io/unrattle/?lang=fr) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#upstream-measurements) · [Démo hors ligne](demo/index.html)**
 
+[Journal des modifications](CHANGELOG.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
+
 </div>
 
 <div align="center">
@@ -58,8 +60,8 @@ Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` e
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,082 B → **266 KB (gzip -9)** → 273 KB (GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 895,875 B → 239 KB (gzip)
+- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS · 829,930 B → 266 KB (gzip)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - Le rapport, `Cargo.toml` et les sources sont identiques à ceux de la CLI à l’octet près dans les trois modes. Résultats sur tous les cas de CI : 177/177 exécutions, et sur les 690 crates d’origine : 2,070/2,070.
 
@@ -96,7 +98,7 @@ Consultez le [guide d’installation](docs/installation.md) pour Windows et la v
 
 **2. `unrattle new`**
 
-Créez un exemple ou utilisez votre propre crate avec `src/main.rt` ou `src/lib.rt`. `unrattle new` sera disponible dans la prochaine version. Avec la v0.1.0, compilez les sources ou convertissez votre propre crate. [main · Depuis les sources](docs/installation.md#install-from-source)
+Créez un exemple ou utilisez votre propre crate avec `src/main.rt` ou `src/lib.rt`. La version v0.2.0 inclut `unrattle new` et des correctifs de migration. [Depuis les sources](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

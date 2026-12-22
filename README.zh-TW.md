@@ -18,6 +18,8 @@
 
 **[▶ 線上試用](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW) · [快速開始](#快速開始) · [安裝](docs/installation.md) · [官網](https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html)**
 
+[更新紀錄](CHANGELOG.md) · [貢獻指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
+
 </div>
 
 <div align="center">
@@ -61,11 +63,11 @@
 - 可把產生的 Cargo 專案下載為 `.zip`，或用 URL hash 分享程式碼。
 - 官網和線上試用支援八種語言，預設跟隨瀏覽器。選單選擇或 `?lang=zh-TW` 指定的語言會被記住，亮暗主題跟隨系統。
 
-2026-12-22 在 Apple M5、無介面 Chrome 下對第三輪線上部署版本實測：
+2026-12-22 在 Apple M5、無介面 Chrome 下對線上部署版本實測：
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | 線上部署的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上建置）：831,082 位元組，**gzip -9 後 266 KB**，GitHub Pages 以 gzip 傳輸 273 KB；另有 2.8 KB（gzip）JS 膠水程式碼。本機 macOS 建置為 895,875 位元組、gzip 後 239 KB。 |
+| WebAssembly 體積 | 線上部署的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上建置）：831,411 位元組，**gzip -9 後 266 KB**（265,897 位元組），GitHub Pages 以 gzip 傳輸 273 KB（272,889 位元組）；另有 2.8 KB（gzip）JS 膠水程式碼。本機 macOS 建置為 829,930 位元組、gzip 後 266 KB。 |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 10.7 ms） |
 | wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 177/177 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 
@@ -127,7 +129,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-`unrattle new` 已在 `main` 分支，將隨下一個版本釋出；v0.1.0 使用者請從原始碼建置，或跳過第 2 步直接轉換自己的 crate。
+v0.2.0 包含 `unrattle new` 和移轉修正。
 
 遇到無法翻譯的寫法時，`convert` 不寫任何檔案，按 `檔案:行號: 原因 [rejected]`
 逐條報告並以狀態 1 退出；用法或 I/O 錯誤退出碼為 2。`--out` 必須是輸入目錄之外的

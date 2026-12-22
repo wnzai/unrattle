@@ -18,6 +18,8 @@
 
 **[▶ 온라인 실습](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko) · [빠른 시작](#quick-start) · [설치](docs/installation.md) · [웹사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [지원 목록](docs/support-matrix.md) · [측정 결과](#upstream-measurements) · [오프라인 데모](demo/index.html)**
 
+[변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
+
 </div>
 
 <div align="center">
@@ -58,8 +60,8 @@
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,082 B → **266 KB (gzip -9)** → 273 KB (GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS · 895,875 B → 239 KB (gzip)
+- Linux / Pages · `unrattle_wasm_bg.wasm` · 831,411 B · **266 KB (265,897 B, gzip -9)** · 273 KB (272,889 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
+- macOS · 829,930 B → 266 KB (gzip)
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
 - 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 177/177회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
@@ -96,7 +98,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. `unrattle new`는 다음 버전에 포함됩니다. v0.1.0에서는 소스에서 빌드하거나 기존 크레이트를 변환하세요. [main · 소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.2.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
