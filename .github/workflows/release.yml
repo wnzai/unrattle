@@ -141,7 +141,7 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          The Playground now imports public GitHub repositories, subdirectories and ZIP files. Install the offline PWA or use the Node kit from CI. Review Bazel dependency diagnostics before running generated code.
+          Correct release sizes (about 271 KB gzip WASM), pin downloads and clarify Android test signing and WebView support. No change to conversion semantics. The Playground imports public GitHub repositories, subdirectories and ZIP files. Install the offline PWA or use the Node kit from CI. Review Bazel dependency diagnostics before running generated code.
 
           Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
           Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.
@@ -154,9 +154,11 @@ jobs:
           Each binary archive is paired with a SHA-256 checksum file.
           See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md) for verification instructions.
 
+          The offline PWA and Node kit are separate CI artifacts. Sign-in is required and artifacts expire.
+
           ### Android testing
 
-          The [CI runs](https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3A$GITHUB_REF_NAME) provide a separate **unrattle-android-test-apk** artifact with a temporary test signature. It is not production-signed. Each build uses a fresh key. The APK processes local files and ZIPs without network permission. Use an up-to-date Android System WebView. See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md) for installation and limitations.
+          The [CI runs](https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3A$GITHUB_REF_NAME) provide a separate **unrattle-android-test-apk** artifact with a temporary test signature. It is not production-signed. Each build uses a fresh key. The APK processes local files and ZIPs without network permission. WebView 91 lacks required WASM support. Use an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md) for installation and limitations.
 
           ### Install from source with Cargo
 

@@ -4,22 +4,24 @@
 
 # UnRattle
 
-**[v0.5.0 · 公開 GitHub リポジトリ、フォルダー、ZIP を読み込み、インストール後はオフラインで変換できます。](docs/repository-import.md) · [Android APK · 一時テスト署名](android/README.md)**
+**[v0.5.1 · 公開 GitHub リポジトリ、フォルダー、ZIP を読み込み、インストール後はオフラインで変換できます。](docs/repository-import.md) · [Android APK · 一時テスト署名](android/README.md)**
+
+Android 8+ · WebView 91 ✗ · Chromium 114+ ✓ · [CI test APK / PWA](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml?query=branch%3Av0.5.1)
 
 ### ドロップ → 変換 → 実行。
 
 コマンド 1 つで Anthropic Rattle を実行可能な Rust 2024 Cargo プロジェクトに変換。
 
-**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上流と一致 · ~271 KB WASM (gzip)**
+**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (v0.5.0 first_programs audit) · 76/97 上流と一致 · ~271 KB WASM (gzip)**
 
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.5.1-blue?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
 [![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-271_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja">▶ ブラウザーで試す (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=ja">🌐 公式サイト</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 ディスカッション</a></h4>
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ja">▶ ブラウザーで試す (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=ja">🌐 公式サイト</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 ディスカッション</a></h4>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
@@ -50,7 +52,7 @@
 
 **Claude Code · Codex**
 
-> 公式 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest) リリースのチェックサムを検証して UnRattle をインストールし、現在の Rattle ディレクトリを厳密モードで同じ階層の新規 Cargo プロジェクトに変換し、実行せずに MIGRATION.md を要約してください。
+> 公式 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) リリースのチェックサムを検証して UnRattle をインストールし、現在の Rattle ディレクトリを厳密モードで同じ階層の新規 Cargo プロジェクトに変換し、実行せずに MIGRATION.md を要約してください。
 
 ```sh
 unrattle new hello && unrattle hello --run
@@ -62,7 +64,7 @@ unrattle new hello && unrattle hello --run
 
 > 証明は引き継がれません。 生成した Rust に Rattle の形式的保証はありません。検査モードが実行時に検査するのは特定の契約形式だけで、実際に呼び出された場合に限ります。 AnTT ファイルと複雑な証明は手動で移行してください。 ファイル、行、理由のみを報告します。
 
-## `unrattle <target>` · v0.5.0
+## `unrattle <target>` · v0.5.1
 
 `--out` を省略すると同じ階層に新しいディレクトリを作成します（`hello` → `hello-rs`、`foo.rt` → `foo-rs`）。URL の場合は作業ディレクトリ内です。既に存在する場合は `--out` で別の場所を指定してください。変換後に `--check` でコンパイルを確認するか `--run` で実行できます。Cargo が失敗するとプロジェクトを残して 1 を返します。どちらも `--audit` と併用できません。
 
@@ -116,7 +118,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 変換ツールは単体で動作する実行ファイルです。Linux x86_64 と Apple Silicon 搭載 Mac では次のスクリプトが SHA-256 を検証し、`~/.local/bin` にインストールします。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -125,7 +127,7 @@ Windows の手順と SHA-256 の検証方法は[導入ガイド](docs/installati
 
 **2. `unrattle new`**
 
-サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 v0.5.0 には `unrattle new` と移行処理の修正が含まれています。 [ソースからビルド](docs/installation.md#install-from-source)
+サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 v0.5.1 には `unrattle new` と移行処理の修正が含まれています。 [ソースからビルド](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

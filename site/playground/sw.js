@@ -1,4 +1,4 @@
-const cacheName = 'unrattle-playground-0.5.0-2';
+const cacheName = 'unrattle-playground-0.5.1-1';
 const shell = ['./', './index.html', './manifest.webmanifest', './logo-mark.svg', '../apple-touch-icon.png',
   '../favicon.ico', '../language.js', './playground.css', './playground.js', './messages.js',
   './examples.js', './import.js', './archive.js', './zip.js', './pkg/unrattle_wasm.js', './pkg/unrattle_wasm_bg.wasm'];

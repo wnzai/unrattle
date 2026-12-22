@@ -1,4 +1,4 @@
-# Android test APK · v0.5.0
+# Android test APK · v0.5.1
 
 Download **unrattle-android-test-apk** from the [CI run](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml) for the desired commit. Extract the artifact and install `unrattle-test.apk` on a test device with Android 8+ and an up-to-date Android System WebView (Chromium 114+ recommended for deflated ZIPs). WebView 91 lacks required WASM support. Each build has a new temporary signing identity, so uninstall an earlier test build first. This artifact is for sideloading and has no production signing key.
 

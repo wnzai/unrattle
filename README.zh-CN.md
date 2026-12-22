@@ -4,22 +4,24 @@
 
 # UnRattle
 
-**[v0.5.0 · 导入公开 GitHub 仓库、文件夹或 ZIP。安装 Playground 后可离线使用。](docs/repository-import.md) · [Android APK · 临时测试签名](android/README.md)**
+**[v0.5.1 · 导入公开 GitHub 仓库、文件夹或 ZIP。安装 Playground 后可离线使用。](docs/repository-import.md) · [Android APK · 临时测试签名](android/README.md)**
+
+Android 8+ · WebView 91 ✗ · Chromium 114+ ✓ · [CI test APK / PWA](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml?query=branch%3Av0.5.1)
 
 ### 拖入 · 转换 · 直跑。
 
 一条命令将 Anthropic Rattle 转成可运行的 Rust 2024 Cargo 项目。
 
-**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上游一致 · ~271 KB WASM (gzip)**
+**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (v0.5.0 first_programs audit) · 76/97 上游一致 · ~271 KB WASM (gzip)**
 
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.5.1-blue?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
 [![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-271_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">▶ 浏览器试用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN">🌐 官方网站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 讨论区</a></h4>
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">▶ 浏览器试用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN">🌐 官方网站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 讨论区</a></h4>
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
@@ -50,7 +52,7 @@
 
 **Claude Code · Codex**
 
-> 从官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
+> 从官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
 
 ```sh
 unrattle new hello && unrattle hello --run
@@ -63,7 +65,7 @@ unrattle new hello && unrattle hello --run
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
 > 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
 
-## `unrattle <target>` · v0.5.0
+## `unrattle <target>` · v0.5.1
 
 省略 `--out` 会新建同级目录（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），链接输入写到当前目录下。若目标已存在，请用 `--out` 另选目录。转换后可用 `--check` 检查编译，或用 `--run` 直接运行。Cargo 失败时返回 1，保留项目。两者均不能与 `--audit` 合用。
 
@@ -148,7 +150,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 ```sh
 # 1. 安装发布版（Linux x86_64、macOS Apple Silicon），会校验 SHA-256
-curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 export PATH="$HOME/.local/bin:$PATH"
 # 2. 生成示例 Rattle crate（也可以用你自己的 crate 目录）
 unrattle new hello
@@ -157,7 +159,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-v0.5.0 包含 `unrattle new` 和迁移修复。
+v0.5.1 包含 `unrattle new` 和迁移修复。
 
 遇到无法翻译的写法时，`convert` 不写任何文件，按 `文件:行号: 原因 [rejected]`
 逐条报告并以状态 1 退出；用法或 I/O 错误退出码为 2。`--out` 必须是输入目录之外的

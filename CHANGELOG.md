@@ -4,6 +4,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+- Correct release sizes (about 271 KB gzip WASM), pin downloads and clarify Android test signing and WebView support. No change to conversion semantics.
+
 ## [0.5.0] - 2026-12-22
 
 - Import public repositories, GitHub tree URLs, local folders and ZIPs in the Playground or CI's offline Node kit. The PWA supports offline reload after caching. CI also publishes a [test-signed Android APK](android/README.md) with the converter bundled and no network permission. See the [limits and smoke tests](docs/repository-import.md).
@@ -71,7 +75,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/wunianze666-netizen/unrattle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.2.0...v0.3.0

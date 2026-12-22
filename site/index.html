@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
 <meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
-<meta property="og:image" content="https://wunianze666-netizen.github.io/unrattle/assets/social-preview.png?v=050">
+<meta property="og:image" content="https://wunianze666-netizen.github.io/unrattle/assets/social-preview.png?v=051">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
 <script type="module" src="home.js"></script>
@@ -40,7 +40,7 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div>
-      <span class="eyebrow">UnRattle &nbsp; / &nbsp; v0.5.0 · ZIP · PWA · Android test APK</span><h1 id="hero-title">Drop → Convert → Run.</h1>
+      <span class="eyebrow">UnRattle &nbsp; / &nbsp; v0.5.1 · ZIP · PWA · Android test APK</span><h1 id="hero-title">Drop → Convert → Run.</h1>
       <p class="lede" data-text="lead">Skip the manual port. Drop Rattle files into your browser and download a Rust 2024 Cargo ZIP. Local files stay on your device. GitHub imports use the network.</p>
       <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle new hello &amp;&amp; unrattle hello --run</code></pre><button id="copy-command" type="button" aria-label="Copy">⧉</button></div>
       <div class="cta">
@@ -128,8 +128,9 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title">
     <h2 id="install-title" data-text="start">Install and try it</h2>
+    <p><a href="https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1">CLI v0.5.1 ↗</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/v0.5.1/android/README.md">Android 8+ · test APK · WebView 91 ✗ · Chromium 114+ ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
-    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/v0.5.1/scripts/install.sh | sh -s -- v0.5.1
 <span class="p">$ </span>unrattle new hello
 <span class="p">$ </span>unrattle hello --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
