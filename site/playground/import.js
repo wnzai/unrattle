@@ -45,8 +45,9 @@ export async function github(value, signal, progress = () => {}) {
   let total = 0;
   for (const entry of tree.tree) {
     const path = entry.path;
+    if (!safePath(path)) throw Error('Select a smaller, regular source tree');
     if (!relevant(path) || entry.type === 'tree') continue;
-    if (!safePath(path) || !['100644', '100755'].includes(entry.mode) ||
+    if (!['100644', '100755'].includes(entry.mode) ||
         !Number.isSafeInteger(entry.size) || entry.size < 0 ||
         selected.length >= 256 || (total += entry.size) > limit) {
       throw Error('Select a smaller, regular source tree');
