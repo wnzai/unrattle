@@ -10,13 +10,13 @@
 
 一行指令將 Anthropic Rattle 轉成可執行的 Rust 2024 Cargo 專案。
 
-**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上游一致 · ~244 KB WASM**
+**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上游一致 · ~271 KB WASM (gzip)**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
 [![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
+[![WASM](https://img.shields.io/badge/WASM-271_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
 <h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW">▶ 瀏覽器試用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW">🌐 官方網站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 討論區</a></h4>

@@ -124,4 +124,4 @@ section{scroll-margin-top:6rem}
 .cta .ghost{border:1px solid var(--line);background:var(--panel)}
 .facts li{line-height:1.4;background:var(--panel);border-radius:.7rem}
 @media(min-width:960px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr)}}
-@media(max-width:650px){header.bar nav{display:none}.hero{padding-block:2rem}.hero-media{grid-row:1}.cta{gap:.5rem}.term img{min-width:0}}
+@media(max-width:650px){header.bar{position:static}header.bar nav{order:3;width:100%;font-size:.88rem}nav ul{gap:.25rem .8rem}.hero{padding-block:2rem}.cta{gap:.5rem}.term img{min-width:0}}

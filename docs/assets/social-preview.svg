@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="t d">
 <title id="t">UnRattle: migrate Rattle to portable Rust</title>
-<desc id="d">UnRattle logo, tagline, a Rattle dialect line becoming a Rust comment, and the measured results: 76 of 97 upstream programs match, 10.7 ms per 1000 lines.</desc>
+<desc id="d">UnRattle logo, tagline, a Rattle dialect line becoming a Rust comment, and the measured results: 76 of 97 upstream programs match, 6–7 ms per 1000 lines.</desc>
 <style>
 .sans{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -26,8 +26,8 @@
 <text x="82" y="574" class="sans" font-size="52" font-weight="800" fill="#f08a4b">76/97</text>
 <text x="252" y="556" class="sans" font-size="22" fill="#e8ebf1">upstream programs</text>
 <text x="252" y="584" class="sans" font-size="22" fill="#e8ebf1">match byte for byte</text>
-<text x="560" y="574" class="sans" font-size="52" font-weight="800" fill="#f08a4b">10.7 ms</text>
+<text x="560" y="574" class="sans" font-size="52" font-weight="800" fill="#f08a4b">6–7 ms</text>
 <text x="780" y="556" class="sans" font-size="22" fill="#e8ebf1">per 1,000 lines</text>
-<text x="780" y="584" class="sans" font-size="22" fill="#e8ebf1">converted</text>
+<text x="780" y="584" class="sans" font-size="22" fill="#e8ebf1">first_programs audit</text>
 <text x="1168" y="458" text-anchor="end" class="sans" font-size="18" fill="#a9b1bf">Proofs are reported, not carried over</text>
 </svg>
