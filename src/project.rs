@@ -38,6 +38,8 @@ pub struct Migration {
     /// Whether the mode allows writing output (audit always does).
     pub write: bool,
     pub summary: String,
+    /// Convertible sources, blocked sources, AnTT files and project issues.
+    pub counts: [usize; 4],
     pub report: String,
     pub manifest: String,
     /// Generated sources, relative to the project's `src/`.
@@ -402,6 +404,7 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     Migration {
         write,
         summary,
+        counts: [migrated, blocked, proof_files, project_issues],
         report,
         manifest,
         files: output,

@@ -5,36 +5,15 @@ import init, { migrate, version } from './pkg/unrattle_wasm.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
-const TEXT = {
-  en: {
-    title: 'Playground', example: 'Example', mode: 'Mode', source: 'Rattle source', output: 'Output',
-    copy: 'Copy', download: 'Download .zip', share: 'Share link', custom: 'Your code (from link)',
-    privacy: 'Runs entirely in your browser as WebAssembly. Your code never leaves this page.',
-    foot: "Generated Rust carries none of Rattle's proofs. Review MIGRATION.md before use.",
-    loading: 'Loading the converter…', ok: 'Converted.', audit: 'Audit report written; blockers are listed below.',
-    blocked: (n) => `Blocked: ${n} problem${n === 1 ? '' : 's'}. Nothing would be written.`,
-    noRust: '// No Rust is generated while conversion is blocked.\n// See the problems above, or switch to audit mode for the report.',
-    copied: 'Copied to the clipboard.', shared: 'Link copied. It contains the code, encoded in the URL.',
-    shareFallback: 'Copy this link from the address bar.', downloaded: 'Downloaded',
-    groups: { 'UnRattle samples': 'UnRattle samples', 'Upstream first_programs': 'Upstream first_programs', 'Rejected on purpose': 'Rejected on purpose' },
-  },
-  zh: {
-    title: '在线试用', example: '示例', mode: '模式', source: 'Rattle 源码', output: '输出',
-    copy: '复制', download: '下载 .zip', share: '分享链接', custom: '你的代码（来自链接）',
-    privacy: '完全在浏览器中以 WebAssembly 运行，代码不会离开本页面。',
-    foot: '生成的 Rust 不带有 Rattle 的任何证明，使用前请先阅读 MIGRATION.md。',
-    loading: '正在加载转换器…', ok: '转换完成。', audit: '已生成审计报告，阻塞项见下方。',
-    blocked: (n) => `已阻止：${n} 个问题，不会写出任何文件。`,
-    noRust: '// 转换被阻止时不生成 Rust。\n// 请查看上方的问题，或切换到 audit 模式查看报告。',
-    copied: '已复制到剪贴板。', shared: '链接已复制，代码编码在 URL 中。',
-    shareFallback: '请从地址栏复制链接。', downloaded: '已下载',
-    groups: { 'UnRattle samples': 'UnRattle 示例', 'Upstream first_programs': '上游 first_programs', 'Rejected on purpose': '故意被拒绝的示例' },
-  },
-};
+import { languageMenu } from '../language.js';
+import { TEXT } from './messages.js';
+
+const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
+const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  lang: localStorage.getItem('unrattle-lang') || (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+  lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   mode: 'strict', tab: 'rust', result: null,
 };
@@ -57,23 +36,36 @@ function render(text, badLines) {
   const lines = text.split('\n');
   $('highlight').innerHTML = lines.map((line, i) =>
     `<span class="ln${badLines.has(i + 1) ? ' bad' : ''}" data-line="${i + 1}">${highlightLine(line) || ' '}</span>`).join('');
-  $('gutter').innerHTML = lines.map((_, i) => badLines.has(i + 1) ? `<span class="bad" title="rejected">${i + 1}</span>` : `${i + 1}`).join('\n');
+  $('gutter').innerHTML = lines.map((_, i) => badLines.has(i + 1) ? `<span class="bad" title="${t().review}">${i + 1}</span>` : `${i + 1}`).join('\n');
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
 }
 
 // ---------- conversion ----------
+// Keep the original diagnostic in the downloadable, CLI-identical report.
+function diagnostic(message) {
+  if (state.lang === 'en') return message;
+  if (message.startsWith("Rattle's Drop derive")) return t().drop;
+  if (message.startsWith('Unsupported Rattle attribute')) return t().attribute;
+  if (/^(requires|ensures) /.test(message)) return t().contract;
+  if (message.includes('pinned reference')) return t().pin;
+  if (message.startsWith('Unsupported or invalid Rust syntax')) return t().syntax;
+  if (message.includes('has no source file')) return t().module;
+  if (message.includes('#![dialect(Rust)]')) return t().dialect;
+  return t().manual;
+}
+
 function convert() {
   const pairs = Object.entries(state.files).flat();
   state.result = JSON.parse(migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
   const problems = state.result.entries.filter((e) => e.label === 'rejected');
   const status = $('status');
-  if (state.mode === 'audit') { status.textContent = `${t().audit} ${state.result.summary}`; status.className = problems.length ? 'status bad' : 'status ok'; }
-  else if (!state.result.write) { status.textContent = t().blocked(problems.length); status.className = 'status bad'; }
-  else { status.textContent = `${t().ok} ${state.result.summary}`; status.className = 'status ok'; }
+  const heading = state.mode === 'audit' ? t().audit : state.result.write ? t().ok : format(t().blocked, [problems.length]);
+  status.textContent = [heading, format(t().summary, state.result.counts)].join(' ');
+  status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
   $('problems').innerHTML = problems.map((e) =>
-    `<li data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(e.message)}</li>`).join('');
+    `<li data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
   showOutput();
   const bad = new Set(problems.filter((e) => e.file === state.current).map((e) => e.line));
   render(state.files[state.current] ?? '', bad);
@@ -82,14 +74,17 @@ function convert() {
     o.textContent = n ? `${o.value}  (${n} ✗)` : o.value;
   });
 }
+function emptyOutput() {
+  return state.mode === 'audit' ? t().auditOnly : t().noRust;
+}
 function generatedRust() {
   const r = state.result;
-  if (!r.write || state.mode === 'audit') return t().noRust;
+  if (!r.write || state.mode === 'audit') return '// ' + emptyOutput();
   return r.files.map(([p, rust]) => (r.files.length > 1 ? `// ===== src/${p} =====\n` : '') + rust).join('\n');
 }
 function showOutput() {
   const r = state.result;
-  const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : '');
+  const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
   $('out').innerHTML = state.tab === 'rust' ? text.split('\n').map(highlightLine).join('\n') : escape(text);
 }
 
@@ -116,9 +111,12 @@ function decodeHash() {
 
 // ---------- UI ----------
 function applyLanguage() {
-  document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = 'UnRattle · ' + t().title;
+  $('file').setAttribute('aria-label', t().file);
+  $('input').setAttribute('aria-label', t().source);
+  document.querySelector('.brand').href = '../?lang=' + state.lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t()[el.dataset.i18n]; });
-  $('lang').textContent = state.lang === 'zh' ? 'English' : '中文';
+  if (!state.result) $('status').textContent = state.failed ? t().error : t().loading;
   fillExamples();
   if (state.result) convert();
 }
@@ -128,7 +126,7 @@ function fillExamples() {
   if (state.example === null) select.append(new Option(t().custom, ''));
   const groups = new Map();
   for (const ex of EXAMPLES) {
-    if (!groups.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t().groups[ex.group]; groups.set(ex.group, g); select.append(g); }
+    if (!groups.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; groups.set(ex.group, g); select.append(g); }
     groups.get(ex.group).append(new Option(ex.name, ex.id));
   }
   select.value = state.example ?? '';
@@ -161,7 +159,7 @@ function flash(message) {
 }
 
 async function main() {
-  $('status').textContent = t().loading;
+  languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   await init();
   $('version').textContent = `v${version()}`;
   const shared = decodeHash();
@@ -172,10 +170,10 @@ async function main() {
     loadExample('samples/structs_traits');
   }
   document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
-  applyLanguage();
+  fillExamples();
   convert();
 
-  $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname); loadExample(e.target.value); } });
+  $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname + location.search); loadExample(e.target.value); } });
   $('file').addEventListener('change', (e) => { state.current = e.target.value; $('input').value = state.files[state.current]; convert(); });
   let pending = 0;
   $('input').addEventListener('input', (e) => {
@@ -204,10 +202,9 @@ async function main() {
     const line = document.querySelector(`#highlight .ln[data-line="${item.dataset.line}"]`);
     line?.scrollIntoView({ block: 'center' });
   });
-  $('lang').addEventListener('click', () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('unrattle-lang', state.lang); applyLanguage(); });
   $('copy').addEventListener('click', async () => {
-    const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? state.result.report : state.result.manifest;
-    try { await navigator.clipboard.writeText(text); flash(t().copied); } catch { flash(t().shareFallback); }
+    const text = $('out').textContent;
+    try { await navigator.clipboard.writeText(text); flash(t().copied); } catch { flash(t().copyError); }
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
@@ -224,7 +221,7 @@ async function main() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    flash(`${t().downloaded} ${root}.zip (${entries.length} files).`);
+    flash(`${t().downloaded} ${root}.zip`);
   });
   $('share').addEventListener('click', async () => {
     history.replaceState(null, '', encodeState());
@@ -240,4 +237,8 @@ async function main() {
     convert();
   });
 }
-main();
+main().catch(() => {
+  state.failed = true;
+  $('status').className = 'status bad';
+  $('status').textContent = t().error;
+});

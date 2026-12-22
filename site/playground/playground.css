@@ -56,3 +56,6 @@ button:hover,select:hover{border-color:var(--acc)}
   .panes{grid-template-columns:minmax(0,1fr)}
   .pane{min-height:22rem}
 }
+.controls,.controls label,.modes{min-width:0;max-width:100%}
+.controls select{min-width:0}
+.status,.problems,.foot{overflow-wrap:anywhere}

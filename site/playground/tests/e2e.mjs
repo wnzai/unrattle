@@ -46,12 +46,19 @@ async function until(expression, what, ms = 20000) {
 }
 let passed = 0;
 function check(condition, message) { if (!condition) throw new Error(`FAIL: ${message}`); passed++; console.log(`ok - ${message}`); }
-async function shot(name, scheme, width) {
+async function shot(name, scheme, width, full = false) {
   if (!shots) return;
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 500 });
   await sleep(400);
-  const r = await send('Page.captureScreenshot', { format: 'png' });
+  const options = { format: 'png' };
+  if (full) {
+    await js('Promise.all([...document.images].map(img => { img.loading = "eager"; return img.decode(); }))');
+    check(await js('document.documentElement.scrollWidth <= innerWidth && [...document.images].every(i => i.naturalWidth)'), name + ' layout and images');
+    options.captureBeyondViewport = true;
+    options.clip = { x: 0, y: 0, width, height: await js('document.documentElement.scrollHeight'), scale: 1 };
+  }
+  const r = await send('Page.captureScreenshot', options);
   fs.mkdirSync(shots, { recursive: true });
   fs.writeFileSync(path.join(shots, name), Buffer.from(r.result.data, 'base64'));
 }
@@ -136,11 +143,46 @@ try {
   check((await js(`document.getElementById('input').value`)).includes('Total words:'), 'shared link restores the edited code');
   check(await js(`document.querySelector('input[name=mode]:checked').value`) === 'checked', 'shared link restores the mode');
 
-  // Language switch, persisted.
-  await js(`document.getElementById('lang').click()`);
-  check(await js(`document.querySelector('[data-i18n=download]').textContent`) === '下载 .zip', 'switches to Simplified Chinese');
-  check(await js(`document.documentElement.lang`) === 'zh-CN', 'sets lang=zh-CN');
-  await js(`document.getElementById('lang').click()`);
+  const choose = (code) => js(`(() => {
+    const menu = document.querySelector('#lang');
+    menu.value = '${code}';
+    menu.dispatchEvent(new Event('change'));
+    return document.documentElement.lang === menu.value && localStorage.getItem('unrattle-lang') === menu.value;
+  })()`);
+  check(await choose('zh-CN') && await js('location.hash.startsWith("#code=")'), 'switch preserves shared source');
+  await send('Page.navigate', { url });
+  await until("document.querySelector('#status.ok') && !location.hash && document.documentElement.lang === 'zh-CN'", 'stored preference');
+
+  const markers = { en: 'Converted.', 'zh-CN': '转换完成', 'zh-TW': '轉換完成', ja: '変換完了', ko: '변환 완료',
+    es: 'Conversión finalizada', de: 'Konvertierung abgeschlossen', fr: 'Conversion terminée' };
+  for (const [lang, marker] of Object.entries(markers)) {
+    await send('Page.navigate', { url: new URL('?lang=' + lang, base).href });
+    await until(`document.querySelector('#hero-title') && document.querySelector('#lang').value === '${lang}'`, lang + ' home');
+    check(await js(`document.querySelectorAll('#lang option').length === 8 && !document.body.innerText.includes('undefined') &&
+      [...document.querySelectorAll('a[href^="playground/"]')].every(a => a.search === '?lang=${lang}')`), lang + ' links');
+    const capture = async (page) => {
+      if (!shots || !['en', 'zh-CN', 'ja', 'de'].includes(lang)) return;
+      for (const width of [1280, 360]) for (const scheme of ['light', 'dark']) {
+        await shot(`${page}-${lang}-${width}-${scheme}.png`, scheme, width, true);
+      }
+    };
+    await capture('home');
+    await js("document.querySelector('.primary').click()");
+    await until(`document.querySelector('#status.ok') && document.documentElement.lang === '${lang}'`, lang + ' playground');
+    const status = await js("document.querySelector('#status').textContent");
+    check(status.includes(marker) && status.match(/\d+/g)?.join() === '1,0,0,0', lang + ' counts ' + status);
+    await capture('playground');
+    await js("document.querySelector('#example').value='rejected/contract'; document.querySelector('#example').dispatchEvent(new Event('change'))");
+    check(await js("!!document.querySelector('#status.bad') && document.querySelector('#out').textContent.includes('MIGRATION.md')"), lang + ' rejection');
+    if (lang !== 'en') {
+      const localized = () => js(`!(/source file|blocked|requiring review|project issue|Nothing would|No Rust|Audit report|Converted\\./i.test(
+        ['status','problems','out'].map(id => document.getElementById(id).textContent).join(' ')))`);
+      check(!status.includes('source file') && await localized(), lang + ' localized rejection');
+      await js("document.querySelector('[value=audit]').click()");
+      check(await localized() && await js("document.querySelector('#status').textContent.includes('AnTT')"), lang + ' localized audit');
+    }
+    check(await choose('en'), lang + ' switch');
+  }
 
   // Screenshots for the README and site.
   await send('Page.navigate', { url });

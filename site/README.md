@@ -1,8 +1,8 @@
 # Static site
 
-`site/index.html` is a single page with inline CSS. It loads only local files
-(favicon, hero and terminal images) and no fonts, scripts, analytics or other
-network resources. It links to the
+`site/index.html` uses same-origin CSS, JavaScript and images. Both pages
+support `?lang=en|zh-CN|zh-TW|ja|ko|es|de|fr` and store explicit choices in
+`unrattle-lang`. No third-party fonts or analytics are loaded. It links to the
 offline demo at `demo/` and to the public GitHub repository.
 
 ## Preview locally
@@ -13,9 +13,11 @@ workflow publishes:
 ```sh
 site_output=$(mktemp -d)
 mkdir -p "$site_output/demo" "$site_output/assets"
-cp site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
+sh scripts/build-wasm.sh
+cp -R site/playground "$site_output/"
+cp site/home.css site/home.js site/language.js site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
 cp demo/index.html "$site_output/demo/"
-cp docs/assets/social-preview.svg docs/assets/social-preview.png \
+cp docs/assets/playground*.png docs/assets/social-preview.svg docs/assets/social-preview.png \
    docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif "$site_output/assets/"
 python3 -m http.server 8000 --directory "$site_output"
 ```

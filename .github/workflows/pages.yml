@@ -37,7 +37,7 @@ jobs:
       - name: Stage static files
         run: |
           mkdir -p _site/demo _site/assets
-          cp site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png _site/
+          cp site/home.css site/language.js site/home.js site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png _site/
           cp demo/index.html _site/demo/
           cp docs/assets/social-preview.svg docs/assets/social-preview.png \
              docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif \
@@ -49,7 +49,7 @@ jobs:
           done
           mkdir -p _site/playground/pkg
           cp site/playground/index.html site/playground/playground.css site/playground/playground.js \
-             site/playground/examples.js site/playground/zip.js site/playground/logo-mark.svg _site/playground/
+             site/playground/messages.js site/playground/examples.js site/playground/zip.js site/playground/logo-mark.svg _site/playground/
           cp site/playground/pkg/unrattle_wasm.js site/playground/pkg/unrattle_wasm_bg.wasm _site/playground/pkg/
           for ref in $(grep -oE '(src|href)="[^"#:]+"' _site/playground/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
             test -e "_site/playground/$ref" || { echo "missing playground/$ref"; exit 1; }

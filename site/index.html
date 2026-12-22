@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="UnRattle migrates a narrow subset of Rattle's Rust dialect to a portable Rust 2024 Cargo project and records every edit and rejection in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
@@ -13,149 +14,46 @@
 <meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
 <meta property="og:image" content="https://wunianze666-netizen.github.io/unrattle/assets/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
-<style>
-:root{
-  color-scheme:dark;
-  --bg:#0f1115;--panel:#171a21;--code:#0b0d10;--line:#2c323d;
-  --fg:#e8ebf1;--mut:#a9b1bf;--acc:#f08a4b;--acc-ink:#101216;
-  --ok:#9be0b6;--bad:#ff9a9a;--kw:#f0a35e;--cream:#efe3cf;--cm:#8f98a8;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  font:17px/1.6 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--fg)}
-a{color:var(--acc);text-underline-offset:.2em}
-a:hover{text-decoration-thickness:2px}
-:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:3px}
-.skip{position:absolute;left:-999px;top:0;background:var(--acc);color:var(--acc-ink);padding:.5rem 1rem;font-weight:700;z-index:2}
-.skip:focus{left:1rem;top:1rem}
-.wrap{width:min(72rem,calc(100% - 2.5rem));margin-inline:auto}
-header.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem 1.5rem;padding-block:1rem;border-bottom:1px solid var(--line)}
-.brand{display:inline-flex;align-items:center;gap:.55rem;font-size:1.2rem;font-weight:750;color:var(--fg);text-decoration:none}
-.brand svg{flex:none}
-nav ul{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;margin:0;padding:0;list-style:none}
-nav a{color:var(--mut);text-decoration:none;font-weight:600}
-nav a:hover,nav a:focus-visible{color:var(--fg);text-decoration:underline}
-section{padding-block:3.25rem;border-bottom:1px solid var(--line)}
-section:last-of-type{border-bottom:0}
-h1{font-size:clamp(2.1rem,5.5vw,3.6rem);line-height:1.08;letter-spacing:-.02em;margin:0 0 1rem}
-h1 em{font-style:normal;color:var(--acc)}
-h2{font-size:clamp(1.45rem,3vw,1.9rem);line-height:1.2;margin:0 0 1rem}
-h3{font-size:1.05rem;margin:0 0 .4rem}
-p{margin:0 0 1rem;max-width:44rem}
-.lede{font-size:1.15rem;color:var(--mut)}
-.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:2.5rem;align-items:center;padding-block:4rem 3.5rem}
-.hero-art{width:100%;height:auto;display:block}
-.hero{grid-template-columns:minmax(0,1fr)}
-.hero-media img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line)}
-.brand .un{color:var(--acc)}
-.pg-shot img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line);margin:1rem 0}
-.term{margin:1.5rem 0 0;overflow-x:auto;border-radius:12px}
-.term img{width:100%;min-width:640px;height:auto;display:block;border-radius:12px}
-.cta{display:flex;flex-wrap:wrap;gap:.75rem;margin:1.5rem 0 1rem}
-.btn{display:inline-block;padding:.7rem 1.15rem;border-radius:8px;font-weight:700;text-decoration:none;border:2px solid var(--acc)}
-.btn.primary{background:var(--acc);color:var(--acc-ink)}
-.btn.ghost{color:var(--fg)}
-.facts{display:flex;flex-wrap:wrap;gap:.5rem;margin:0;padding:0;list-style:none}
-.facts li{font:600 .8rem/1 var(--mono);padding:.45rem .6rem;border:1px solid var(--line);border-radius:6px;color:var(--mut)}
-pre:focus-visible{outline-offset:-3px}
-pre{margin:0;overflow-x:auto;font:.82rem/1.55 var(--mono);color:#d8dde7;tab-size:4}
-code{font-family:var(--mono);font-size:.9em}
-.cmd{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:.85rem 1rem;margin:0 0 1rem}
-.cmd .p{color:var(--acc);user-select:none}
-.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1.5rem}
-.pane{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:0}
-.pane h3{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:0;padding:.6rem 1rem;border-bottom:1px solid var(--line);font:600 .78rem/1.4 var(--mono);color:var(--mut)}
-.pane h3 b{color:var(--fg);font-weight:600}
-.pane pre{padding:1rem}
-.pane.wide{grid-column:1/-1}
-.k{color:var(--kw)}.c{color:var(--cm)}.g{color:var(--ok)}.r{color:var(--bad)}
-.note{font-size:.92rem;color:var(--mut)}
-.compare+.note{margin-top:1rem}
-.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1.5rem 0 0;padding:0;list-style:none}
-.modes li{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:10px;padding:1.1rem 1.1rem 1.2rem}
-.modes li:nth-child(2){border-top-color:var(--ok)}
-.modes li:nth-child(3){border-top-color:#9ab6ff}
-.modes p{font-size:.95rem;margin:.4rem 0}
-.modes .cmd{margin:.75rem 0 0;padding:.55rem .7rem}
-.tag{font:600 .75rem var(--mono);color:var(--mut)}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1.5rem 0;padding:0;list-style:none}
-.stats li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem}
-.stats strong{display:block;font-size:2rem;line-height:1.1;color:var(--acc)}
-.stats span{color:var(--mut);font-size:.92rem}
-table{width:100%;border-collapse:collapse;font-size:.92rem}
-th,td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--mut);font-weight:600}
-td code{white-space:nowrap}
-.limits{border:2px solid var(--bad);border-radius:12px;padding:1.5rem;background:#1c1416}
-.limits h2{color:#ffd0d0}
-.limits ul{margin:0 0 1rem;padding-left:1.2rem}
-.limits li{margin-bottom:.5rem;max-width:48rem}
-footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}
-@media (max-width:900px){
-  .hero,.compare,.two{grid-template-columns:minmax(0,1fr)}
-  .hero{padding-block:2.5rem}
-  .modes,.stats{grid-template-columns:minmax(0,1fr)}
-}
-@media (max-width:520px){
-  :root{font-size:16px}
-  .wrap{width:calc(100% - 1.5rem)}
-  pre{font-size:.76rem}
-}
-@media (prefers-color-scheme:light){
-  :root{color-scheme:light;--bg:#fbf8f4;--panel:#fff;--code:#f3eee8;--line:#d6cdc2;--fg:#17191d;--mut:#4a505b;--acc:#b4470f;--acc-ink:#fff;--ok:#11663a;--bad:#b3141b;--kw:#9a3a0a;--cm:#5c6370}
-  pre{color:#1d2128}
-  .limits{background:#fff3f2}
-  .limits h2{color:#8a0f14}
-  :focus-visible{outline-color:#000}
-  .modes li:nth-child(3){border-top-color:#2f55c4}
-}
-@media (forced-colors:active){
-  .btn,.modes li,.pane,.limits,.stats li{border:2px solid CanvasText}
-  .btn.primary{background:ButtonText;color:ButtonFace}
-  :focus-visible{outline:3px solid Highlight}
-}
-</style>
+<link rel="stylesheet" href="home.css">
+<script type="module" src="home.js"></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main" data-text="skip">Skip to content</a>
 <header class="bar wrap">
-  <a class="brand" href="./" aria-label="UnRattle home">
+  <a class="brand" href="./" aria-label="UnRattle">
     <img src="favicon.svg" width="32" height="32" alt="">
     <span><span class="un">Un</span>Rattle</span>
   </a>
   <nav aria-label="Main">
     <ul>
-      <li><a href="playground/">Playground</a></li>
-      <li><a href="#example">Example</a></li>
-      <li><a href="#modes">Modes</a></li>
-      <li><a href="#install">Install</a></li>
-      <li><a href="#limits">Limits</a></li>
+      <li><a href="playground/" data-text="title">Playground</a></li>
+      <li><a href="#example" data-text="example">Example</a></li>
+      <li><a href="#modes" data-text="modes">Modes</a></li>
+      <li><a href="#install" data-text="install">Install</a></li>
+      <li><a href="#limits" data-text="limits">Limits</a></li>
       <li><a href="https://github.com/wunianze666-netizen/unrattle">GitHub</a></li>
     </ul>
   </nav>
+  <select id="lang" aria-label="Language"></select>
 </header>
 
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div>
-      <h1 id="hero-title">Migrate Rattle to <em>portable Rust</em>.</h1>
-      <p class="lede"><code>unrattle convert</code> turns a narrow subset of Rattle’s Rust dialect into a plain Rust 2024 Cargo project. It runs locally and offline, and writes <code>MIGRATION.md</code> with every edit and every rejection.</p>
+      <h1 id="hero-title" data-text="hero">Migrate Rattle to <em>portable Rust</em>.</h1>
+      <p class="lede" data-text="lead"><code>unrattle convert</code> turns a narrow subset of Rattle’s Rust dialect into a plain Rust 2024 Cargo project. It runs locally and offline, and writes <code>MIGRATION.md</code> with every edit and every rejection.</p>
       <div class="cta">
-        <a class="btn primary" href="playground/">▶ Try it in your browser</a>
-        <a class="btn ghost" href="#install">Install the CLI</a>
-        <a class="btn ghost" href="demo/">Open the offline demo</a>
-        <a class="btn ghost" href="https://github.com/wunianze666-netizen/unrattle">View on GitHub</a>
+        <a class="btn primary" href="playground/" data-text="try">▶ Try it in your browser</a>
+        <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
+        <a class="btn ghost" href="demo/" data-text="demo">Open the offline demo</a>
+        <a class="btn ghost" href="https://github.com/wunianze666-netizen/unrattle" data-text="github">View on GitHub</a>
       </div>
       <ul class="facts" aria-label="Key properties">
-        <li>76/97 upstream programs match</li>
-        <li>10.7 ms per 1,000 lines</li>
-        <li>No network</li>
-        <li>No Rattle compiler</li>
-        <li>No proof carryover</li>
+        <li data-text="match">76/97 upstream programs match</li>
+        <li data-text="speed">10.7 ms per 1,000 lines</li>
+        <li data-text="offline">No network</li>
+        <li data-text="compiler">No Rattle compiler</li>
+        <li data-text="proof">No proof carryover</li>
       </ul>
     </div>
     <picture class="hero-media">
@@ -165,24 +63,24 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
   </section>
 
   <section id="playground" class="wrap" aria-labelledby="playground-title">
-    <h2 id="playground-title">Try it in your browser</h2>
-    <p>The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
+    <h2 id="playground-title" data-text="try">Try it in your browser</h2>
+    <p data-text="online">The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
     <a class="pg-shot" href="playground/">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/playground-dark.png">
         <img src="assets/playground.png" width="1280" height="820" loading="lazy" alt="UnRattle Playground: Rattle source on the left with rejected lines 3 and 5 highlighted, the strict-mode report on the right.">
       </picture>
     </a>
-    <p class="note">266 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
+    <p class="note" data-text="size">266 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
   </section>
 
   <section id="example" class="wrap" aria-labelledby="example-title">
-    <h2 id="example-title">A real fixture, before and after</h2>
-    <p>Input is <code>tests/fixtures/contracts.rt</code> from the repository. Output is the converter’s captured result in checked mode, abridged to the first function. The full files are in the <a href="demo/">offline demo</a>.</p>
+    <h2 id="example-title" data-text="before">A real fixture, before and after</h2>
+    <p data-text="fixture">Input is <code>tests/fixtures/contracts.rt</code> from the repository. Output is the converter’s captured result in checked mode, abridged to the first function. The full files are in the <a href="demo/">offline demo</a>.</p>
     <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle convert tests/fixtures/contracts.rt --out checked --checked</code></pre></div>
     <div class="compare">
       <div class="pane">
-        <h3><b>tests/fixtures/contracts.rt</b><span>Rattle input</span></h3>
+        <h3><b>tests/fixtures/contracts.rt</b><span data-text="input">Rattle input</span></h3>
 <pre tabindex="0"><code><span class="k">#![dialect(Rust)]</span>
 
 <span class="k">fn</span> only_seven(x: u8) -&gt; u8
@@ -191,7 +89,7 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
 {x}</code></pre>
       </div>
       <div class="pane">
-        <h3><b>checked/src/main.rs</b><span>generated Rust</span></h3>
+        <h3><b>checked/src/main.rs</b><span data-text="generated">generated Rust</span></h3>
 <pre tabindex="0"><code><span class="c">/* UnRattle: Rust dialect (edition 2024). */</span>
 
 <span class="k">fn</span> only_seven(x: u8) -&gt; u8
@@ -202,102 +100,102 @@ footer{padding-block:2rem 3rem;color:var(--mut);font-size:.92rem;display:flex;fl
 { <span class="k">let</span> value: ::core::primitive::u8 = x; <span class="g">::core::assert!</span>(value as ::core::primitive::u128 == 7u128, "UnRattle ensures failed"); value }}</code></pre>
       </div>
       <div class="pane wide">
-        <h3><b>checked/MIGRATION.md</b><span>findings, abridged</span></h3>
+        <h3><b>checked/MIGRATION.md</b><span data-text="excerpt">findings, abridged</span></h3>
 <pre tabindex="0"><code><span class="g">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
 <span class="g">contracts.rt:4: Added runtime requires assertion for "x ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
 <span class="g">contracts.rt:5: Added runtime ensures assertion for "result ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span></code></pre>
       </div>
     </div>
-    <p class="note">In strict mode the same file is rejected: each <code>requires</code> and <code>ensures</code> is reported as a contract that strict conversion cannot preserve, and nothing is written.</p>
+    <p class="note" data-text="refused">In strict mode the same file is rejected: each <code>requires</code> and <code>ensures</code> is reported as a contract that strict conversion cannot preserve, and nothing is written.</p>
   </section>
 
   <section id="modes" class="wrap" aria-labelledby="modes-title">
-    <h2 id="modes-title">Three modes</h2>
+    <h2 id="modes-title" data-text="three">Three modes</h2>
     <ul class="modes">
       <li>
-        <h3>Strict <span class="tag">default</span></h3>
-        <p>Writes the Cargo project and <code>MIGRATION.md</code> only if every input is eligible. Any blocker gives a nonzero exit, a report on stderr, and no output.</p>
+        <h3><span data-text="strict">Strict</span> <span class="tag" data-text="default">default</span></h3>
+        <p data-text="strictText">Writes the Cargo project and <code>MIGRATION.md</code> only if every input is eligible. Any blocker gives a nonzero exit, a report on stderr, and no output.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert input.rt --out migrated</code></pre></div>
       </li>
       <li>
-        <h3>Checked <span class="tag">--checked</span></h3>
-        <p>Same as strict, but lowers supported unsigned integer equality contracts to runtime assertions. They fire only on executed calls and stay active in release builds.</p>
+        <h3><span data-text="checked">Checked</span> <span class="tag">--checked</span></h3>
+        <p data-text="checkedText">Same as strict, but lowers supported unsigned integer equality contracts to runtime assertions. They fire only on executed calls and stay active in release builds.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert src --out checked --checked</code></pre></div>
       </li>
       <li>
-        <h3>Audit <span class="tag">--audit</span></h3>
-        <p>Writes only <code>MIGRATION.md</code> with strict eligibility, blockers included. Exits <code>0</code> once the audit completes.</p>
+        <h3><span data-text="auditLabel">Audit</span> <span class="tag">--audit</span></h3>
+        <p data-text="auditText">Writes only <code>MIGRATION.md</code> with strict eligibility, blockers included. Exits <code>0</code> once the audit completes.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert src --out audit --audit</code></pre></div>
       </li>
     </ul>
   </section>
 
   <section id="install" class="wrap" aria-labelledby="install-title">
-    <h2 id="install-title">Install and try it</h2>
-    <p>You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
+    <h2 id="install-title" data-text="start">Install and try it</h2>
+    <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
     <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
 <span class="p">$ </span>unrattle new hello
 <span class="p">$ </span>unrattle convert hello --out hello-rs
 <span class="p">$ </span>cd hello-rs &amp;&amp; cargo run</code></pre></div>
-    <p class="note"><code>unrattle new</code> ships with the next release; with v0.1.0, build from source or convert your own crate.</p>
+    <p class="note" data-text="next"><code>unrattle new</code> ships with the next release; with v0.1.0, build from source or convert your own crate.</p>
     <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">
       <img src="assets/terminal.gif" width="1011" height="709" loading="lazy" alt="Animated terminal recording: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3.">
     </figure>
     <div class="two">
       <div>
-        <h3>From source</h3>
-        <p>Rust 1.88 or later. Dependencies are vendored, so the build is offline.</p>
+        <h3 data-text="sourceBuild">From source</h3>
+        <p data-text="vendor">Rust 1.88 or later. Dependencies are vendored, so the build is offline.</p>
         <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/wunianze666-netizen/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --help</code></pre></div>
       </div>
       <div>
-        <h3>Release archives</h3>
-        <p>Linux x86_64, macOS arm64 and Windows x86_64 archives are published on <a href="https://github.com/wunianze666-netizen/unrattle/releases">GitHub Releases</a> once a version is tagged. Each has a <code>.sha256</code> file. From a checkout on Linux or macOS:</p>
+        <h3 data-text="archives">Release archives</h3>
+        <p data-text="release">Linux x86_64, macOS arm64 and Windows x86_64 archives are published on <a href="https://github.com/wunianze666-netizen/unrattle/releases">GitHub Releases</a> once a version is tagged. Each has a <code>.sha256</code> file. From a checkout on Linux or macOS:</p>
         <div class="cmd"><pre tabindex="0"><code>sh scripts/install.sh</code></pre></div>
-        <p class="note">See the <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
+        <p class="note" data-text="windows">See the <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
       </div>
     </div>
   </section>
 
   <section id="evidence" class="wrap" aria-labelledby="evidence-title">
-    <h2 id="evidence-title">What has been measured</h2>
+    <h2 id="evidence-title" data-text="results">What has been measured</h2>
     <ul class="stats">
-      <li><strong>76/97</strong><span>upstream programs with <code>expected.txt</code> convert, build and print byte-identical output (Rattle <code>3237c14</code>)</span></li>
-      <li><strong>26/26</strong><span>upstream <code>tests/first_programs</code> match, checked by the integration suite on every push</span></li>
-      <li><strong>10.7 ms</strong><span>per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
+      <li><strong>76/97</strong><span data-text="programs">upstream programs with <code>expected.txt</code> convert, build and print byte-identical output (Rattle <code>3237c14</code>)</span></li>
+      <li><strong>26/26</strong><span data-text="first">upstream <code>tests/first_programs</code> match, checked by the integration suite on every push</span></li>
+      <li><strong>10.7 ms</strong><span data-text="per">per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
     </ul>
     <table>
-      <caption class="note" style="text-align:left;caption-side:bottom;padding-top:.6rem">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wunianze666-netizen/unrattle#upstream-measurements">upstream measurements</a>.</caption>
-      <thead><tr><th scope="col">Upstream programs (97)</th><th scope="col">Result</th></tr></thead>
+      <caption class="note" data-text="measure">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wunianze666-netizen/unrattle#upstream-measurements">upstream measurements</a>.</caption>
+      <thead><tr><th scope="col" data-text="corpus">Upstream programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
       <tbody>
-        <tr><td>76</td><td>Output matches upstream <code>expected.txt</code></td></tr>
-        <tr><td>19</td><td>Rejected with file, line and reason, nothing written</td></tr>
-        <tr><td>2</td><td>Convert but fail to build (Rust-only <code>Send</code> and dyn rules)</td></tr>
-        <tr><td>0</td><td>Print different output</td></tr>
+        <tr><td>76</td><td data-text="equal">Output matches upstream <code>expected.txt</code></td></tr>
+        <tr><td>19</td><td data-text="denied">Rejected with file, line and reason, nothing written</td></tr>
+        <tr><td>2</td><td data-text="fail">Convert but fail to build (Rust-only <code>Send</code> and dyn rules)</td></tr>
+        <tr><td>0</td><td data-text="different">Print different output</td></tr>
       </tbody>
     </table>
   </section>
 
   <section id="limits" class="wrap" aria-labelledby="limits-title">
     <div class="limits">
-      <h2 id="limits-title">Limits: plan for manual migration</h2>
+      <h2 id="limits-title" data-text="manual">Limits: plan for manual migration</h2>
       <ul>
-        <li><strong>Proofs are not inherited.</strong> Rattle’s formal guarantees do not transfer to the generated Rust. Checked mode turns one narrow contract pattern into runtime assertions, which only test the calls that actually run.</li>
-        <li><strong>AnTT files and complex proofs need manual migration.</strong> UnRattle reports them with file, line and reason. It does not translate them.</li>
-        <li>Ghost syntax, Rattle verification attributes such as <code>#[total]</code>, unsafe code and the numeric <code>main</code> exit status are also reported, not converted.</li>
-        <li>Only the Rust dialect subset is handled. Each <code>.rt</code> file must declare <code>#![dialect(Rust)]</code>.</li>
-        <li>Output is syntax-checked only. Build and test it on your target platforms, and review dependencies, macros, module resolution and standard-library differences.</li>
+        <li data-text="proofText"><strong>Proofs are not inherited.</strong> Rattle’s formal guarantees do not transfer to the generated Rust. Checked mode turns one narrow contract pattern into runtime assertions, which only test the calls that actually run.</li>
+        <li data-text="antt"><strong>AnTT files and complex proofs need manual migration.</strong> UnRattle reports them with file, line and reason. It does not translate them.</li>
+        <li data-text="unsafe">Ghost syntax, Rattle verification attributes such as <code>#[total]</code>, unsafe code and the numeric <code>main</code> exit status are also reported, not converted.</li>
+        <li data-text="subset">Only the Rust dialect subset is handled. Each <code>.rt</code> file must declare <code>#![dialect(Rust)]</code>.</li>
+        <li data-text="syntax">Output is syntax-checked only. Build and test it on your target platforms, and review dependencies, macros, module resolution and standard-library differences.</li>
       </ul>
-      <p><a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/support-matrix.md">Support matrix</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/migration-guide.md">Migration guide</a></p>
+      <p><a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/support-matrix.md" data-text="matrix">Support matrix</a> · <a href="https://github.com/wunianze666-netizen/unrattle/blob/main/docs/migration-guide.md" data-text="guide">Migration guide</a></p>
     </div>
   </section>
 </main>
 
 <footer class="wrap">
-  <span>UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0.</span>
-  <a href="https://github.com/wunianze666-netizen/unrattle">Source on GitHub</a>
+  <span data-text="license">UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0.</span>
+  <a href="https://github.com/wunianze666-netizen/unrattle" data-text="repo">Source on GitHub</a>
 </footer>
 </body>
 </html>

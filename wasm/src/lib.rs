@@ -34,7 +34,7 @@ fn quote(text: &str) -> String {
 }
 
 /// Converts files given as `[path, text, path, text, ...]` and returns JSON:
-/// `{write, summary, report, manifest, files: [[path, rust]], entries: [...]}`.
+/// `{write, summary, counts, report, manifest, files: [[path, rust]], entries: [...]}`.
 /// `directory` selects crate-directory semantics, as `unrattle convert <dir>`.
 pub fn migrate_json(
     files: &[String],
@@ -81,9 +81,10 @@ pub fn migrate_json(
         })
         .collect();
     Ok(format!(
-        "{{\"write\":{},\"summary\":{},\"report\":{},\"manifest\":{},\"files\":[{}],\"entries\":[{}]}}",
+        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"entries\":[{}]}}",
         migration.write,
         quote(&migration.summary),
+        migration.counts,
         quote(&migration.report),
         quote(&migration.manifest),
         generated.join(","),
