@@ -1,0 +1,251 @@
+<div align="center">
+
+[English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+</picture>
+
+### 輸入 Rattle 的 Rust 方言，輸出普通的 Rust 2024 Cargo 專案。
+
+`unrattle convert` 在本地離線執行，並產生 `MIGRATION.md`，逐條記錄每一處修改和拒絕及其檔案和行號。不聯網，不需要 Rattle 編譯器，也不繼承任何形式化證明。
+
+[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+
+**[▶ 線上試用](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW) · [快速開始](#快速開始) · [安裝](docs/installation.md) · [官網](https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html)**
+
+</div>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
+  <img src="docs/assets/hero.svg" alt="上游 Rattle word_frequency 原始碼與 UnRattle 產生的 Rust 對照，只有 dialect 一行發生變化。97 個上游程式中 76 個轉換後輸出完全一致，速度為每千行 10.7 ms。" width="1200" />
+</picture>
+</div>
+
+<p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW"><b>▶ 在瀏覽器裡直接試用</b></a>
+  <br />
+  <sub>無需安裝。轉換器以 WebAssembly 在本地執行，程式碼不會上傳。</sub>
+</p>
+
+<p align="center">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
+      <img src="docs/assets/playground.png" alt="UnRattle 線上試用：左側為 Rattle 原始碼，第 3、5 行被標為拒絕；右側為 strict 模式報告，可切換 strict、checked、audit 三種模式。" width="900" />
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/terminal.gif" alt="終端動圖：unrattle new、unrattle convert、cargo run 輸出與上游 expected.txt 一致，以及 strict 模式拒絕 linear_drop.rt 第 3 行。" width="860" />
+  <br />
+  <sub>終端動圖，用 <a href="https://github.com/asciinema/agg">agg</a> 根據真實命令輸出產生（<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>）：<code>new</code>、轉換、<code>cargo run</code> 與上游一致、strict 模式報出行號的拒絕。</sub>
+</p>
+
+> **證明不會自動繼承。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案和
+> 複雜證明 必須人工遷移；UnRattle 只報告它們，不做翻譯。
+
+## 線上試用
+
+[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW) 在瀏覽器中執行轉換器。它和 CLI 是同一份
+`unrattle::project::migrate` 程式碼，編譯為 WebAssembly（`wasm/`），頁面不向自身以外的任何地址發請求。
+
+- 左側編輯 Rattle 原始碼，右側即時顯示產生的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒絕的行會高亮並給出原因。
+- 可切換 strict、checked、audit；內建 12 個範例、6 個上游 `first_programs` 和 4 個故意被拒絕的輸入。
+- 可把產生的 Cargo 專案下載為 `.zip`，或用 URL hash 分享程式碼。
+- 官網和線上試用支援八種語言，預設跟隨瀏覽器。選單選擇或 `?lang=zh-TW` 指定的語言會被記住，亮暗主題跟隨系統。
+
+2026-12-22 在 Apple M5、無介面 Chrome 下對第三輪線上部署版本實測：
+
+| | |
+| --- | --- |
+| WebAssembly 體積 | 線上部署的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上建置）：831,082 位元組，**gzip -9 後 266 KB**，GitHub Pages 以 gzip 傳輸 273 KB；另有 2.8 KB（gzip）JS 膠水程式碼。本機 macOS 建置為 895,875 位元組、gzip 後 239 KB。 |
+| 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 10.7 ms） |
+| wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 177/177 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
+
+復現命令如下。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.130
+cargo build --release --offline --locked
+sh scripts/build-wasm.sh                      # prints raw and gzip sizes
+node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle tests/fixtures/samples/*
+node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/rattle/library/std audit
+python3 -m http.server 8770 --directory site &
+node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
+```
+
+## 範圍與邊界
+
+- **只支援窄子集。** 僅處理 Rattle *Rust 方言*（`#![dialect(Rust)]`）中的
+  受限子集。AnTT 檔案、ghost 語法、Rattle 驗證屬性（如 `#[total]`、
+  `#[never_panics]`）和複雜證明 只會被報告，需要人工遷移，不會被翻譯。
+- **證明不會自動繼承。** Rattle 的形式化證明和驗證保證不會轉移到產生的 Rust
+  程式碼中。checked 模式只對一種很窄的契約寫法產生執行時斷言，且只在呼叫實際執行
+  時檢查。
+- **只做語法檢查。** 產生的程式碼只經過 Rust 語法檢查。Cargo 依賴解析、宏展開、
+  模組解析、目標平臺相關行為，以及 Rattle 標準庫差異都需要人工複核。
+- **實測數字。** 在上游 Rattle 提交 `3237c14` 上，`rattle/tests` 與 `rattle/examples`
+  中帶 `expected.txt` 和 `src/` 的 97 個程式裡，76 個（78%）轉換、建置後輸出與上游
+  完全一致，19 個被拒絕並給出報告，2 個轉換後無法建置。`tests/cli.rs` 有 15 個整合
+  測試，覆蓋全部 26 個上游 `first_programs`、12 個範例 crate 和 10 個必須被拒絕的
+  輸入。測量方法與轉換速度見 [README](README.md#upstream-measurements)。
+
+## 上游實測
+
+2026-12-22 在 Apple M5 上以 release 建置測量 [Rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`。在 `rattle/tests` 與 `rattle/examples` 中，76/97 個程式輸出一致，0 個輸出不同，`tests/first_programs` 為 26/26。含 `src/main.*` 或 `src/lib.*` 的目錄中有 166/690（24%）透過 strict，其餘多數是含契約和證明的普通 Rattle 程式。
+
+兩項建置失敗分別是 `language/futures/many_awaits`（Future 僅在 Rattle 中滿足 `Send`）和 `language/hidden/stores`（用作 `dyn` 的 trait 含 `async fn`）。語法檢查無法發現這兩類問題。
+
+CLI 轉換 690 個 crate 共 76,595 行耗時 2.97 秒，每千行 38.8 ms，含每個 crate 啟動一次程序的時間。以審計模式處理 `rattle/library/std` 的 76,975 行耗時 0.82 秒，每千行 10.7 ms。
+
+```sh
+git clone https://github.com/anthropics/rattle.git /tmp/rattle
+cargo build --release --offline --locked
+sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
+```
+
+## 快速開始
+
+需要 Rust 工具鏈（`cargo`，Rust 1.88+，可用 [rustup](https://rustup.rs) 安裝）來建置產生的專案。
+
+```sh
+# 1. 安裝釋出版（Linux x86_64、macOS Apple Silicon），會驗證 SHA-256
+curl -fsSL https://raw.githubusercontent.com/wunianze666-netizen/unrattle/main/scripts/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+# 2. 產生範例 Rattle crate（也可以用你自己的 crate 目錄）
+unrattle new hello
+# 3. 轉換並執行
+unrattle convert hello --out hello-rs
+cd hello-rs && cargo run
+```
+
+`unrattle new` 已在 `main` 分支，將隨下一個版本釋出；v0.1.0 使用者請從原始碼建置，或跳過第 2 步直接轉換自己的 crate。
+
+遇到無法翻譯的寫法時，`convert` 不寫任何檔案，按 `檔案:行號: 原因 [rejected]`
+逐條報告並以狀態 1 退出；用法或 I/O 錯誤退出碼為 2。`--out` 必須是輸入目錄之外的
+新目錄或空目錄，UnRattle 從不覆蓋已有檔案。
+
+## 安裝
+
+需要 Rust 1.88 或更高版本。Cargo 依賴已放在 `vendor/` 中，
+`.cargo/config.toml` 會把 crates.io 指向它，因此建置無需聯網。
+
+從原始碼安裝（離線）；發行套件與 SHA-256 驗證見[安裝說明](docs/installation.md)：
+
+```sh
+cargo install --locked --offline --path .
+```
+
+```sh
+cargo build --offline --locked
+./target/debug/unrattle --help
+# Usage: unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
+```
+
+## 執行範例
+
+```sh
+./target/debug/unrattle convert input.rt --out migrated              # strict（預設）
+./target/debug/unrattle convert input-dir --out checked --checked
+./target/debug/unrattle convert input-dir --out audit --audit
+```
+
+## 三種模式
+
+| 模式 | 引數 | 輸出 | 退出碼 |
+| --- | --- | --- | --- |
+| Strict | 預設 | 所有輸入均可轉換時，寫出 Cargo 專案和 `MIGRATION.md` | 有任何阻斷項即非零退出，報告輸出到 stderr，不寫任何專案 |
+| Checked | `--checked` | 同 strict，但把受支援的契約降級為執行時斷言 | 仍有阻斷項時非零退出 |
+| Audit | `--audit` | 只寫 `MIGRATION.md`，按 strict 規則判定可轉換性 | 審計完成即返回 `0`，即使存在阻斷項 |
+
+**Checked** 支援的寫法：引數為普通無符號整數時的 `requires { x ≡ 7 }`，以及
+返回型別為無符號整數、函式體只有一個整數字面量或識別符號時的
+`ensures { result ≡ 7 }`。常量必須在引數或返回型別的取值範圍內。`≡` 兩側必須有空格。僅限普通自由函式，斷言在 release
+建置中同樣生效。其他契約仍會阻斷轉換。
+
+## 輸入目錄
+
+目錄根部或 `src/` 下應包含 `main.rt`、`lib.rt`、`main.rs` 或 `lib.rs`。
+如果這兩個位置之一恰好只有一個頂層原始檔，可以使用自定義入口檔名：含頂層
+`main` 的自定義入口產生 binary，否則產生 library。轉換器保留原始碼相對的模組路徑，
+並把 `.rt` 副檔名改為 `.rs`。每個 `.rt` 檔案都必須顯式宣告 `#![dialect(Rust)]`。
+單個輸入檔案被視為獨立的 Cargo target。
+
+單檔案含 `mod name;` 時會被拒絕，請轉換整個 crate。每個模組都需有對應的 `name.rt`、`name.rs` 或 `name/mod.*`。轉換器會跟隨原始檔符號連結。Cargo 目標採用專案相對路徑，包名取自輸入目錄名，無效時使用 `migrated-rattle`。巢狀庫（如 `name/src/lib.rs`）不會轉為依賴，引用它的 `name::item` 會被拒絕。輸入旁的 `BUILD.bazel` 如果設定了 `crate_edition`、`crate_features`、`crate_env` 或 `debug_assertions`，也會因影響程式語義被拒絕。
+
+## Cargo 輸出
+
+輸出路徑必須不存在或為空目錄。轉換後的專案包含 `Cargo.toml`、`src/…` 和
+`MIGRATION.md`。產生的 `Cargo.toml` 在 dev 和 release profile 中都開啟溢位檢查，
+panic 時 abort：
+
+```toml
+[profile.dev]
+overflow-checks = true
+panic = "abort"
+
+[profile.release]
+overflow-checks = true
+panic = "abort"
+```
+
+## 遷移報告
+
+`MIGRATION.md` 記錄保留的屬性、被降級的 方言標記和斷言，以及被拒絕的結構，
+每條都帶輸入相對路徑、行號和原因。以下是 `tests/fixtures/contracts.rt` 在 strict
+模式下的報告片段：
+
+```text
+contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
+```
+
+對目錄輸入，轉換器會在整個目錄樹中查詢 AnTT 附屬檔案；單檔案輸入只檢查該檔案。
+
+## 限制
+
+- 不支援、需人工遷移：AnTT 檔案、ghost 語法、Rattle 驗證屬性、複雜證明、
+  unsafe 程式碼、Rattle 的數字型 `main` 退出碼。
+- 不繼承形式化證明，執行時斷言只覆蓋上面列出的契約子集。
+- 產生專案只經過語法檢查，依賴、宏、模組解析和標準庫差異需人工複核。
+
+## 離線測試與 CI
+
+```sh
+cargo fmt --check
+cargo test --offline --locked -- --nocapture
+```
+
+整合測試會離線建置並執行產生的專案。
+[.github/workflows/ci.yml](.github/workflows/ci.yml) 執行同樣的兩條命令。
+
+[安裝與釋出說明](docs/installation.md) · [架構](docs/architecture.md) ·
+[支援矩陣](docs/support-matrix.md) · [遷移指南](docs/migration-guide.md) ·
+[官網與 Pages 部署](site/README.md)
+
+## 官網與示範
+
+[site/index.html](site/index.html) 是官網頁面，釋出在
+<https://wunianze666-netizen.github.io/unrattle/>。樣式、指令碼和圖片均從同源載入，
+不向第三方發出請求。本地預覽、Pages workflow 和品牌資產說明見 [site/README.md](site/README.md)。
+
+[demo/index.html](demo/index.html) 是單個靜態頁面，不發出任何外部請求，可直接從
+磁碟開啟。頁面中的程式碼和報告都是快照，輸入取自 `tests/fixtures/`，輸出來自對這些
+檔案執行 `unrattle convert` 的結果。
+
+logo、主視覺、終端錄製和 1280×640 社交預覽圖都在 [docs/assets/](docs/assets/)，
+產生指令碼在 [scripts/brand/](scripts/brand/)，檔案清單見
+[site/README.md](site/README.md#brand-assets)。
+
+## 許可證
+
+MIT，見 [LICENSE](LICENSE)。`tests/fixtures/official/` 中的上游樣例保留其
+Apache-2.0 許可證和 NOTICE。

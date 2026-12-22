@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](README.md) · **简体中文**
+[English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
@@ -16,7 +16,7 @@
 [![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
 [![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
 
-**[▶ 在线试用](https://wunianze666-netizen.github.io/unrattle/playground/) · [快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/) · [支持矩阵](docs/support-matrix.md) · [上游实测](README.md#upstream-measurements) · [离线演示](demo/index.html)**
+**[▶ 在线试用](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN) · [快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html)**
 
 </div>
 
@@ -28,13 +28,13 @@
 </div>
 
 <p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/"><b>▶ 在浏览器里直接试用</b></a>
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN"><b>▶ 在浏览器里直接试用</b></a>
   <br />
   <sub>无需安装。转换器以 WebAssembly 在本地运行，代码不会上传。</sub>
 </p>
 
 <p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/">
+  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
       <img src="docs/assets/playground.png" alt="UnRattle 在线试用：左侧为 Rattle 源码，第 3、5 行被标为拒绝；右侧为 strict 模式报告，可切换 strict、checked、audit 三种模式。" width="900" />
@@ -53,15 +53,15 @@
 
 ## 在线试用
 
-[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/) 在浏览器中运行转换器。它和 CLI 是同一份
+[https://wunianze666-netizen.github.io/unrattle/playground/](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN) 在浏览器中运行转换器。它和 CLI 是同一份
 `unrattle::project::migrate` 代码，编译为 WebAssembly（`wasm/`），页面不向自身以外的任何地址发请求。
 
 - 左侧编辑 Rattle 源码，右侧实时显示生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒绝的行会高亮并给出原因。
 - 可切换 strict、checked、audit；内置 12 个示例、6 个上游 `first_programs` 和 4 个故意被拒绝的输入。
 - 可把生成的 Cargo 项目下载为 `.zip`，或用 URL hash 分享代码。
-- 界面有英文和简体中文，跟随浏览器语言；亮暗主题跟随系统。
+- 官网和在线试用支持八种语言，默认跟随浏览器。菜单选择或 `?lang=zh-CN` 指定的语言会被记住，亮暗主题跟随系统。
 
-2026-12-22 在 Apple M5、无界面 Chrome 下对线上部署版本实测：
+2026-12-22 在 Apple M5、无界面 Chrome 下对第三轮线上部署版本实测：
 
 | | |
 | --- | --- |
@@ -69,7 +69,18 @@
 | 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 10.7 ms） |
 | wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 177/177 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
 
-复现命令见 [README](README.md#playground)。
+复现命令如下。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.130
+cargo build --release --offline --locked
+sh scripts/build-wasm.sh                      # prints raw and gzip sizes
+node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle tests/fixtures/samples/*
+node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/rattle/library/std audit
+python3 -m http.server 8770 --directory site &
+node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
+```
 
 ## 范围与边界
 
@@ -86,6 +97,20 @@
   完全一致，19 个被拒绝并给出报告，2 个转换后无法构建。`tests/cli.rs` 有 15 个集成
   测试，覆盖全部 26 个上游 `first_programs`、12 个示例 crate 和 10 个必须被拒绝的
   输入。测量方法与转换速度见 [README](README.md#upstream-measurements)。
+
+## 上游实测
+
+2026-12-22 在 Apple M5 上以 release 构建测量 [Rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`。在 `rattle/tests` 与 `rattle/examples` 中，76/97 个程序输出一致，0 个输出不同，`tests/first_programs` 为 26/26。含 `src/main.*` 或 `src/lib.*` 的目录中有 166/690（24%）通过 strict，其余多数是含契约和证明的普通 Rattle 程序。
+
+两项构建失败分别是 `language/futures/many_awaits`（Future 仅在 Rattle 中满足 `Send`）和 `language/hidden/stores`（用作 `dyn` 的 trait 含 `async fn`）。语法检查无法发现这两类问题。
+
+CLI 转换 690 个 crate 共 76,595 行耗时 2.97 秒，每千行 38.8 ms，含每个 crate 启动一次进程的时间。以审计模式处理 `rattle/library/std` 的 76,975 行耗时 0.82 秒，每千行 10.7 ms。
+
+```sh
+git clone https://github.com/anthropics/rattle.git /tmp/rattle
+cargo build --release --offline --locked
+sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
+```
 
 ## 快速开始
 
@@ -154,6 +179,8 @@ cargo build --offline --locked
 并把 `.rt` 扩展名改为 `.rs`。每个 `.rt` 文件都必须显式声明 `#![dialect(Rust)]`。
 单个输入文件被视为独立的 Cargo target。
 
+单文件含 `mod name;` 时会被拒绝，请转换整个 crate。每个模块都需有对应的 `name.rt`、`name.rs` 或 `name/mod.*`。转换器会跟随源文件符号链接。Cargo 目标采用项目相对路径，包名取自输入目录名，无效时使用 `migrated-rattle`。嵌套库（如 `name/src/lib.rs`）不会转为依赖，引用它的 `name::item` 会被拒绝。输入旁的 `BUILD.bazel` 如果设置了 `crate_edition`、`crate_features`、`crate_env` 或 `debug_assertions`，也会因影响程序语义被拒绝。
+
 ## Cargo 输出
 
 输出路径必须不存在或为空目录。转换后的项目包含 `Cargo.toml`、`src/…` 和
@@ -207,7 +234,7 @@ cargo test --offline --locked -- --nocapture
 ## 官网与演示
 
 [site/index.html](site/index.html) 是官网页面，发布在
-<https://wunianze666-netizen.github.io/unrattle/>。CSS 内嵌，只加载自身的图片，
+<https://wunianze666-netizen.github.io/unrattle/>。样式、脚本和图片均从同源加载，
 不向第三方发出请求。本地预览、Pages workflow 和品牌资产说明见 [site/README.md](site/README.md)。
 
 [demo/index.html](demo/index.html) 是单个静态页面，不发出任何外部请求，可直接从

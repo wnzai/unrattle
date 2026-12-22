@@ -1,6 +1,6 @@
 <div align="center">
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
@@ -63,9 +63,9 @@ same `unrattle::project::migrate` code as the CLI, compiled to WebAssembly
 - Switch between strict, checked and audit. Pick one of 12 samples, 6 upstream
   `first_programs`, or 4 inputs that are rejected on purpose.
 - Download the generated Cargo project as a `.zip`, or share the code in the URL hash.
-- English and Simplified Chinese, following the browser language; light and dark follow the system.
+- Eight languages on both pages. The browser language is the default. Select a language or use `?lang=ja` to remember a preference. Light and dark follow the system.
 
-Measured on 2026-12-22, Apple M5, headless Chrome, against the deployed build:
+Baseline measured on 2026-12-22, Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
@@ -253,9 +253,9 @@ at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release bui
 
 | Corpus | Result |
 | --- | --- |
-| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76 match upstream output (78%), 19 blocked with a report, 2 convert but fail to build, 0 print different output |
+| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76/97 match upstream output (78%), 19 blocked with a report, 2 convert but fail to build, 0 print different output |
 | `tests/first_programs` (26) | 26 match upstream output |
-| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 166 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 166/690 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
 
 The two build failures are `language/futures/many_awaits` (a future that is
 `Send` in Rattle but not in Rust) and `language/hidden/stores` (an `async fn` in
@@ -281,8 +281,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 ## Website and demo
 
 [site/index.html](site/index.html) is the landing page, published at
-<https://wunianze666-netizen.github.io/unrattle/>. It uses inline CSS, loads only
-its own images, and makes no third-party requests. [site/README.md](site/README.md)
+<https://wunianze666-netizen.github.io/unrattle/>. It loads its CSS, scripts and images from the same origin, and makes no third-party requests. [site/README.md](site/README.md)
 explains local preview, the Pages workflow, and the brand assets.
 
 [demo/index.html](demo/index.html) is a single static page with no external
