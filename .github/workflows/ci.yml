@@ -81,23 +81,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Locate or provision Android SDK 35
+      - name: Install SDK 35 with pinned Android command-line tools 12.0
         run: |
-          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [[ ! -x "$sdk/build-tools/35.0.0/aapt2" || ! -f "$sdk/platforms/android-35/android.jar" ]]; then
-            sdk="$RUNNER_TEMP/sdk"
-            mkdir -p "$sdk/platforms" "$sdk/build-tools"
-            cd "$sdk"
-            base=https://dl.google.com/android/repository
-            curl -fsSL --retry 3 "$base/platform-35_r02.zip" -o platform.zip
-            curl -fsSL --retry 3 "$base/build-tools_r35_linux.zip" -o tools.zip
-            echo '0bb560a90a7a2cbd0dd8348224d518b638fe7949  platform.zip' | sha1sum --check
-            echo '2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc  tools.zip' | sha1sum --check
-            unzip -q platform.zip -d platforms
-            unzip -q tools.zip -d build-tools
-            mv build-tools/android-15 build-tools/35.0.0
-          fi
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o command-tools.zip
+          echo 'd313adb7aedccf6cf0cfca51ec180f0059f5f8f8  command-tools.zip' | sha1sum --check
+          unzip -q command-tools.zip -d android-tools
+          export PATH="$RUNNER_TEMP/android-tools/cmdline-tools/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
       - run: sh scripts/build-android.sh
       - uses: actions/upload-artifact@v4
         with:
