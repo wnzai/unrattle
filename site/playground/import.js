@@ -46,8 +46,11 @@ export async function github(value, signal, progress = () => {}) {
   for (const entry of tree.tree) {
     const path = entry.path;
     if (!relevant(path) || entry.type === 'tree') continue;
-    if (!safePath(path) || !['100644','100755'].includes(entry.mode) ||
-        (!Number.isSafeInteger(entry.size) || entry.size < 0) || selected.length >= 256 || (total += entry.size) > limit) throw Error('Select a smaller, regular source tree');
+    if (!safePath(path) || !['100644', '100755'].includes(entry.mode) ||
+        !Number.isSafeInteger(entry.size) || entry.size < 0 ||
+        selected.length >= 256 || (total += entry.size) > limit) {
+      throw Error('Select a smaller, regular source tree');
+    }
     selected.push([path, entry.size]);
   }
   const items = [];
@@ -70,7 +73,7 @@ export async function local(items, signal) {
   const files = Object.create(null);
   let total = 0, count = 0, build = null;
   for (const [full, file] of items) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw signal.reason;
     const key = full.normalize().toLowerCase();
     if (!safePath(full) || seen.has(key)) throw Error('Unsafe or duplicate path');
     seen.add(key);
@@ -78,7 +81,7 @@ export async function local(items, signal) {
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
     if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel') continue;
     total += file.size;
-    if (!safePath(path) || ++count > 256 || total > limit || Object.hasOwn(files, path)) throw Error();
+    if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     if (path === 'BUILD.bazel') build = text;
     else files[path] = text;
@@ -95,7 +98,7 @@ export async function dropped(transfer, signal) {
   if (!entries.length || entries.some(e => !e)) return local([...transfer.files].map(f => [f.name, f]), signal);
   const items = [];
   async function walk(entry) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw signal.reason;
     if (items.length >= 4096) throw Error();
     if (entry.name.startsWith('.') || entry.name === 'target') return;
     if (entry.isFile) {

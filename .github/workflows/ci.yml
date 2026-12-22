@@ -68,6 +68,27 @@ jobs:
             site/apple-touch-icon.png
             site/favicon.ico
 
+  android:
+    needs: wasm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unrattle-offline-pwa-and-node
+          path: site
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: sh scripts/build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unrattle-android-test-apk
+          path: target/unrattle-test.apk
+          if-no-files-found: error
+
   native:
     strategy:
       matrix:

@@ -4,18 +4,18 @@
 
 # UnRattle
 
-**[v0.5.0 RC · 导入公开 GitHub 仓库、文件夹或 ZIP。安装 Playground 后可离线使用。](docs/repository-import.md)**
+**[v0.5.0 RC · 导入公开 GitHub 仓库、文件夹或 ZIP。安装 Playground 后可离线使用。](docs/repository-import.md) · [Android APK](android/README.md)**
 
 ### 拖入 · 转换 · 直跑。
 
 一条命令将 Anthropic Rattle 转成可运行的 Rust 2024 Cargo 项目。
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上游一致 · ~244 KB WASM**
+**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上游一致 · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
@@ -63,7 +63,7 @@ unrattle new hello && unrattle hello --run
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
 > 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
 
-## `unrattle <target>` · v0.4.0
+## `unrattle <target>` · v0.5.0 RC
 
 省略 `--out` 会新建同级目录（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），链接输入写到当前目录下。若目标已存在，请用 `--out` 另选目录。转换后可用 `--check` 检查编译，或用 `--run` 直接运行。Cargo 失败时返回 1，保留项目。两者均不能与 `--audit` 合用。
 

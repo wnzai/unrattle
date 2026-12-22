@@ -7,7 +7,7 @@ function resolve(tag) {
   if (!tag) return;
   if (/^zh(-|$)/i.test(tag)) return /-(Hant|TW|HK|MO)\b/i.test(tag) ? 'zh-TW' : 'zh-CN';
   const code = tag.split('-')[0].toLowerCase();
-  if (Object.hasOwn(languages, code)) return code;
+  if (Object.prototype.hasOwnProperty.call(languages, code)) return code;
 }
 
 export function languageMenu(apply) {

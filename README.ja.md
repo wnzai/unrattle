@@ -4,18 +4,18 @@
 
 # UnRattle
 
-**[v0.5.0 RC · 公開 GitHub リポジトリ、フォルダー、ZIP を読み込み、インストール後はオフラインで変換できます。](docs/repository-import.md)**
+**[v0.5.0 RC · 公開 GitHub リポジトリ、フォルダー、ZIP を読み込み、インストール後はオフラインで変換できます。](docs/repository-import.md) · [Android APK](android/README.md)**
 
 ### ドロップ → 変換 → 実行。
 
 コマンド 1 つで Anthropic Rattle を実行可能な Rust 2024 Cargo プロジェクトに変換。
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上流と一致 · ~244 KB WASM**
+**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上流と一致 · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
@@ -62,7 +62,7 @@ unrattle new hello && unrattle hello --run
 
 > 証明は引き継がれません。 生成した Rust に Rattle の形式的保証はありません。検査モードが実行時に検査するのは特定の契約形式だけで、実際に呼び出された場合に限ります。 AnTT ファイルと複雑な証明は手動で移行してください。 ファイル、行、理由のみを報告します。
 
-## `unrattle <target>` · v0.4.0
+## `unrattle <target>` · v0.5.0 RC
 
 `--out` を省略すると同じ階層に新しいディレクトリを作成します（`hello` → `hello-rs`、`foo.rt` → `foo-rs`）。URL の場合は作業ディレクトリ内です。既に存在する場合は `--out` で別の場所を指定してください。変換後に `--check` でコンパイルを確認するか `--run` で実行できます。Cargo が失敗するとプロジェクトを残して 1 を返します。どちらも `--audit` と併用できません。
 

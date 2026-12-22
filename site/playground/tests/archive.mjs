@@ -52,3 +52,15 @@ controller.abort();
 await assert.rejects(local([['main.rs', new File([''], 'main.rs')]], controller.signal), { name: 'AbortError' });
 globalThis.fetch = async () => new Response(new Uint8Array(8 * MiB + 1));
 await assert.rejects(github('https://github.com/a/b'), /Size limit/);
+
+await assert.rejects(read(zip([['main.rt', 'x'.repeat(MiB)], ['lib.rt', 'x']])));
+await assert.rejects(read(zip(Array.from({ length: 257 }, (_, i) => [i + '.rt', '']))));
+for (const invalid of [
+  { path: '../bad.rt' }, { mode: '120000' }, { size: MiB + 1 },
+]) {
+  const replies = [{ sha, commit: { tree: { sha } } }, {
+    tree: [{ path: 'main.rt', mode: '100644', type: 'blob', size: 1, ...invalid }],
+  }];
+  globalThis.fetch = async () => new Response(JSON.stringify(replies.shift()));
+  await assert.rejects(github('https://github.com/a/b'), /regular source tree/);
+}

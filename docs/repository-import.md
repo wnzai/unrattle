@@ -4,7 +4,7 @@ Open the [Playground](https://wunianze666-netizen.github.io/unrattle/playground/
 
 ## Offline kit and automation
 
-Download **unrattle-offline-pwa-and-node** from the CI run. Extract the artifact, run `python3 -m http.server 8770 --bind 127.0.0.1` there and visit `http://127.0.0.1:8770/playground/`. This is a PWA distribution, not a signed APK. The same kit includes a headless command for Node 22.13+.
+Download **unrattle-offline-pwa-and-node** from the CI run. Extract the artifact, run `python3 -m http.server 8770 --bind 127.0.0.1` there and visit `http://127.0.0.1:8770/playground/`. The separate [Android test APK](../android/README.md) is available from the same CI run. The same kit includes a headless command for Node 22.13+.
 
 ```sh
 node playground/pack.mjs ./my-folder result.zip

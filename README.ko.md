@@ -4,18 +4,18 @@
 
 # UnRattle
 
-**[v0.5.0 RC · 공개 GitHub 저장소, 폴더 또는 ZIP을 가져오세요. 설치 후 오프라인으로 변환할 수 있습니다.](docs/repository-import.md)**
+**[v0.5.0 RC · 공개 GitHub 저장소, 폴더 또는 ZIP을 가져오세요. 설치 후 오프라인으로 변환할 수 있습니다.](docs/repository-import.md) · [Android APK](android/README.md)**
 
 ### 놓기 → 변환 → 실행.
 
 명령 하나로 Anthropic Rattle을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하세요.
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 줄 (v0.3.0) · 76/97 출력 일치 · ~244 KB WASM**
+**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 줄 (first_programs audit) · 76/97 출력 일치 · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
@@ -62,7 +62,7 @@ unrattle new hello && unrattle hello --run
 
 > 증명은 이전되지 않습니다. 생성된 Rust에는 Rattle의 형식적 보장이 없습니다. 검사 모드는 특정 형태의 계약만 런타임 단언문으로 바꾸며 실제 호출에만 적용합니다. AnTT 파일과 복잡한 증명은 직접 이전해야 합니다. 파일, 줄, 사유만 보고합니다.
 
-## `unrattle <target>` · v0.4.0
+## `unrattle <target>` · v0.5.0 RC
 
 `--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
 

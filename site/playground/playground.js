@@ -229,10 +229,18 @@ function enableImports() {
     open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
   $('generated').onchange = showOutput;
-  for (const id of ['input', 'example']) $(id).addEventListener('input', () => request++);
+  for (const id of ['input', 'example']) $(id).addEventListener('input', () => {
+    if (!$('progress').hidden) $('cancel').click();
+  });
 }
 
+const android = window.UnRattleAndroid;
 async function main() {
+  if (android) {
+    for (const el of document.querySelectorAll('#url, #folder, #sample, #share, [type=submit], .privacy, footer a')) el.hidden = true;
+    $('single').removeAttribute('accept');
+    document.querySelector('.brand').removeAttribute('href');
+  }
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   await init();
   $('version').textContent = `v${version()}`;
@@ -289,6 +297,16 @@ async function main() {
       entries.push([`${root}/Cargo.toml`, r.manifest], ...r.files.map(([p, rust]) => [`${root}/src/${p}`, rust]));
     }
     const blob = new Blob([zip(entries)], { type: 'application/zip' });
+    if (android) {
+      if (blob.size > 12 * 1024 * 1024) {
+        $('status').textContent = 'ZIP > 12 MiB';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => android.save(reader.result.split(',')[1]);
+      reader.readAsDataURL(blob);
+      return;
+    }
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = `${root}.zip`;
@@ -315,7 +333,7 @@ async function main() {
 main().catch(() => {
   state.failed = true;
   $('status').className = 'status bad';
-  $('status').textContent = t().error;
+  $('status').textContent = t().error + (android ? ' Update Android System WebView.' : '');
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if (!android && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

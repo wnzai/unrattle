@@ -4,18 +4,18 @@
 
 # UnRattle
 
-**[v0.5.0 RC · Import a public GitHub repository, folder or ZIP. Install the Playground for offline use.](docs/repository-import.md)**
+**[v0.5.0 RC · Import a public GitHub repository, folder or ZIP. Install the Playground for offline use.](docs/repository-import.md) · [Android APK](android/README.md)**
 
 ### Drop → Convert → Run.
 
 Convert Anthropic Rattle to a runnable Rust 2024 Cargo project in one command.
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 lines (v0.3.0) · 76/97 upstream matches · ~244 KB WASM**
+**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 lines (first_programs audit) · 76/97 upstream matches · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
@@ -64,7 +64,7 @@ unrattle new hello && unrattle hello --run
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
 
-## `unrattle <target>` · v0.4.0
+## `unrattle <target>` · v0.5.0 RC
 
 Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
 

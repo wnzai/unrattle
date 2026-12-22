@@ -6,7 +6,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ### 0.5.0 candidate
 
-- Import public repositories, GitHub tree URLs, local folders and ZIPs in the Playground or CI's offline Node kit. The PWA supports offline reload after caching. See the [limits and smoke tests](docs/repository-import.md).
+- Import public repositories, GitHub tree URLs, local folders and ZIPs in the Playground or CI's offline Node kit. The PWA supports offline reload after caching. CI also publishes a [test-signed Android APK](android/README.md) with the converter bundled and no network permission. See the [limits and smoke tests](docs/repository-import.md).
 - Flag unrecognized Bazel deps assignments with their source line. Preserve the report when strict conversion blocks.
 - Release optimization level 2 produced a 1,115,920-byte macOS arm64 CLI. Two local seven-run medians measured 6.1–6.9 ms per 1,000 lines versus 9.0–10.8 ms with the earlier size-oriented build (754,320 bytes). Reproduce with `python3 scripts/bench-import.py target/release/unrattle`. This single-process audit covers 2,244 lines across 26 vendored samples, including startup and report writing. It is a different workload from the v0.4 standard library measurement. Local WASM measured 922,120 bytes, 244,067 bytes with gzip -9.
 

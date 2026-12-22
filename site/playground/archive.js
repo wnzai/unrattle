@@ -13,7 +13,7 @@ export async function bounded(stream, max, signal) {
   let n = 0;
   try {
     for (;;) {
-      signal?.throwIfAborted();
+      if (signal?.aborted) throw signal.reason;
       const { done, value } = await reader.read();
       if (done) return data.subarray(0, n);
       if (n + value.length > max) throw Error('Size limit exceeded');
@@ -36,14 +36,15 @@ export async function unzip(file, signal) {
   while (end >= 0 && u32(end) !== 0x06054b50) end--;
   check(end >= 0 && end + 22 + u16(end+20) === b.length && !u32(end+4));
   const count = u16(end+10);
-  let pos = u32(end+16), total = 0;
+  let pos = u32(end+16), total = 0, sources = 0;
   check(count <= 4096 && count === u16(end+8) && pos + u32(end+12) === end);
   const items = [], seen = new Set();
   for (let i = 0; i < count; i++) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw signal.reason;
     check(u32(pos) === 0x02014b50 && !(u16(pos+8) & 1) && !u16(pos+34));
     const method = u16(pos+10), crc = u32(pos+16), size = u32(pos+20), length = u32(pos+24);
     const path = name(pos+46, u16(pos+28)), offset = u32(pos+42);
+    check(path.length <= 513);
     const key = path.replace(/\/$/, '').normalize().toLowerCase();
     check(safePath(key) && !seen.has(key) && (u16(pos+40) & 0xf000) !== 0xa000);
     seen.add(key);
@@ -54,7 +55,7 @@ export async function unzip(file, signal) {
     pos += 46 + u16(pos+28) + u16(pos+30) + u16(pos+32);
     check(pos <= end && (total += length) <= 32 * MiB);
     if (!/\.(rt|rs|antt)$|(^|\/)BUILD\.bazel$/.test(path)) continue;
-    check(length <= MiB && items.length < 256);
+    check((sources += length) <= MiB && items.length < 256);
     let bytes = b.subarray(start, start+size);
     if (method === 8) {
       bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), length, signal);
