@@ -1,6 +1,8 @@
-# Android test APK · v0.5.1
+# Android APK · v0.5.1
 
-Download **unrattle-android-test-apk** from the [CI run](https://github.com/wnzai/unrattle/actions/workflows/ci.yml) for the desired commit. Extract the artifact and install `unrattle-test.apk` on a test device with Android 8+ and an up-to-date Android System WebView (Chromium 114+ recommended for deflated ZIPs). WebView 91 lacks required WASM support. Each build has a new temporary signing identity, so uninstall an earlier test build first. This artifact is for sideloading and has no production signing key.
+CI builds a disposable **unrattle-android-test-apk** from the [CI run](https://github.com/wnzai/unrattle/actions/workflows/ci.yml) for automated verification (`unrattle-test.apk`, fresh key per build). Official release APKs are signed offline with a dedicated long-term release key so future versions upgrade cleanly in place — see [SIGNING.md](SIGNING.md) for the public certificate fingerprint, offline signing workflow, migration from test APKs, and keystore recovery.
+
+Install on a device with Android 8+ and an up-to-date Android System WebView (Chromium 114+ recommended for deflated ZIPs). WebView 91 lacks required WASM support. If switching from a disposable `unrattle-test.apk` to an official release APK, export any open work and uninstall the test build first.
 
 The APK includes examples, the editor and the same WASM module tested by CI. It requests no permissions. Open a local UTF-8 .rt or .rs file or a ZIP through the Android document picker. Choose **Download .zip** to save the generated project or a report-only ZIP through the system dialog. The app limits exports to 12 MiB. It does not persist edits or request access to an entire folder. The system picker may offer third-party storage providers. Use device storage for offline work.
 
