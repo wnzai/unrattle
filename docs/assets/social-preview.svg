@@ -1,33 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="t d">
-<title id="t">UnRattle: migrate Rattle to portable Rust</title>
-<desc id="d">UnRattle logo, tagline, a Rattle dialect line becoming a Rust comment, and the measured results: 76 of 97 upstream programs match, 6–7 ms per 1000 lines.</desc>
+<title id="t">UnRattle: Rattle .rt to Rust 2024 Cargo project</title>
+<desc id="d">UnRattle flat mark, real word_frequency .rt to .rs conversion snippet with Cargo ZIP export, 76/97 upstream programs matching stdout, and note that proofs do not carry over.</desc>
 <style>
 .sans{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 </style>
 <rect width="1280" height="640" fill="#0f1115"/>
-<!-- Mark at 2x. -->
-<g transform="translate(80 80) scale(2)">
+
+<!-- Header: existing flat mark + wordmark + version -->
+<g transform="translate(72 56) scale(1.375)">
   <rect x="1" y="1" width="62" height="62" rx="13" fill="#17191d" stroke="#3a3f4a" stroke-width="2"/>
   <rect x="7" y="22" width="10" height="20" rx="5" fill="#efe3cf"/>
   <rect x="20" y="15" width="12" height="34" rx="6" fill="#efe3cf"/>
   <path d="M38 15 L54 32 L38 49" fill="none" stroke="#e8692c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
-<text x="240" y="178" class="sans" font-size="92" font-weight="800" letter-spacing="-2" fill="#efe3cf"><tspan fill="#f08a4b">Un</tspan>Rattle</text>
-<text x="82" y="282" class="sans" font-size="38" font-weight="700" fill="#e8ebf1">Migrate Rattle's Rust dialect to portable Rust.</text>
-<text x="82" y="330" class="sans" font-size="26" fill="#a9b1bf">Offline. A Cargo project plus MIGRATION.md with every edit and rejection.</text>
-<!-- The real edit UnRattle makes to an upstream program's dialect line. -->
-<rect x="80" y="372" width="1120" height="112" rx="14" fill="#171a21" stroke="#2c323d"/>
-<text x="112" y="416" class="mono" font-size="22" fill="#9ab6ff">#![dialect(Rust)]</text>
-<text x="112" y="458" class="mono" font-size="22" fill="#8f98a8">/* UnRattle: Rust dialect (edition 2024). */</text>
-<path d="M392 404 L410 410 L392 416" fill="none" stroke="#f08a4b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="430" y="416" class="sans" font-size="20" fill="#a9b1bf">.rt  →  .rs, Rust 2024 edition</text>
-<text x="1168" y="416" text-anchor="end" class="mono" font-size="18" fill="#8f98a8">word_frequency/src/main.rt:4</text>
-<text x="82" y="574" class="sans" font-size="52" font-weight="800" fill="#f08a4b">76/97</text>
-<text x="252" y="556" class="sans" font-size="22" fill="#e8ebf1">upstream programs</text>
-<text x="252" y="584" class="sans" font-size="22" fill="#e8ebf1">match byte for byte</text>
-<text x="560" y="574" class="sans" font-size="52" font-weight="800" fill="#f08a4b">6–7 ms</text>
-<text x="780" y="556" class="sans" font-size="22" fill="#e8ebf1">per 1,000 lines</text>
-<text x="780" y="584" class="sans" font-size="22" fill="#e8ebf1">first_programs audit</text>
-<text x="1168" y="458" text-anchor="end" class="sans" font-size="18" fill="#a9b1bf">Proofs are reported, not carried over</text>
+<text x="184" y="122" class="sans" font-size="68" font-weight="800" letter-spacing="-1.5" fill="#efe3cf"><tspan fill="#f08a4b">Un</tspan>Rattle</text>
+<text x="72" y="184" class="sans" font-size="30" font-weight="600" fill="#e8ebf1">Convert Rattle <tspan class="mono" font-size="27" fill="#efe3cf">.rt</tspan> into a runnable Rust 2024 Cargo project.</text>
+
+<!-- Cargo ZIP pill (orange reserved for primary output action) -->
+<rect x="1008" y="72" width="200" height="52" rx="26" fill="#f08a4b"/>
+<text x="1108" y="106" text-anchor="middle" class="sans" font-size="23" font-weight="700" fill="#101216">Cargo ZIP ↓</text>
+
+<!-- Real word_frequency .rt -> .rs side-by-side panels -->
+<!-- Left panel: Rattle .rt -->
+<rect x="72" y="226" width="540" height="252" rx="14" fill="#171a21" stroke="#2c323d" stroke-width="1.5"/>
+<rect x="72" y="226" width="540" height="48" rx="14" fill="#13161c"/>
+<line x1="72" y1="274" x2="612" y2="274" stroke="#2c323d" stroke-width="1.5"/>
+<text x="96" y="257" class="mono" font-size="19" font-weight="600" fill="#e8ebf1">word_frequency/src/main.rt</text>
+<text x="588" y="257" text-anchor="end" class="sans" font-size="17" fill="#8f98a8">Rattle</text>
+
+<text x="96" y="318" class="mono" font-size="20" fill="#f0a35e">#![dialect(Rust)]</text>
+<text x="96" y="362" class="mono" font-size="20" fill="#a9b1bf">#[derive(Debug)]</text>
+<text x="96" y="394" class="mono" font-size="20" fill="#e8ebf1"><tspan fill="#f0a35e">struct</tspan> WordCount {</text>
+<text x="120" y="426" class="mono" font-size="20" fill="#d8dde7">word: String, count: usize,</text>
+<text x="96" y="458" class="mono" font-size="20" fill="#e8ebf1">}</text>
+
+<!-- Center thin chevron -->
+<path d="M629 338 L647 352 L629 366" fill="none" stroke="#f08a4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+<!-- Right panel: Rust 2024 .rs -->
+<rect x="668" y="226" width="540" height="252" rx="14" fill="#171a21" stroke="#2c323d" stroke-width="1.5"/>
+<rect x="668" y="226" width="540" height="48" rx="14" fill="#13161c"/>
+<line x1="668" y1="274" x2="1208" y2="274" stroke="#2c323d" stroke-width="1.5"/>
+<text x="692" y="257" class="mono" font-size="19" font-weight="600" fill="#e8ebf1">src/main.rs</text>
+<text x="1184" y="257" text-anchor="end" class="sans" font-size="17" fill="#9be0b6">Rust 2024 · Cargo.toml</text>
+
+<text x="692" y="318" class="mono" font-size="19" fill="#8f98a8">/* UnRattle: Rust dialect (2024). */</text>
+<text x="692" y="362" class="mono" font-size="20" fill="#a9b1bf">#[derive(Debug)]</text>
+<text x="692" y="394" class="mono" font-size="20" fill="#e8ebf1"><tspan fill="#f0a35e">struct</tspan> WordCount {</text>
+<text x="716" y="426" class="mono" font-size="20" fill="#d8dde7">word: String, count: usize,</text>
+<text x="692" y="458" class="mono" font-size="20" fill="#e8ebf1">}</text>
+
+<!-- Footer divider & measured boundary -->
+<line x1="72" y1="518" x2="1208" y2="518" stroke="#2c323d" stroke-width="1.5"/>
+<text x="72" y="574" class="sans" font-size="38" font-weight="800" fill="#f08a4b">76/97</text>
+<text x="196" y="572" class="sans" font-size="24" fill="#e8ebf1">upstream programs match stdout</text>
+<text x="1208" y="572" text-anchor="end" class="sans" font-size="22" fill="#a9b1bf">CLI + WebAssembly · Proofs do not carry over</text>
 </svg>

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="64" height="64" alt="UnRattle" />
+<img src="docs/assets/logo-mark.svg" width="64" height="64" alt="UnRattle" />
 
 # UnRattle
 
