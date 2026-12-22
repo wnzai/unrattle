@@ -1,61 +1,91 @@
 <div align="center">
 
-<img src="docs/assets/logo-mark.svg" width="64" height="64" alt="UnRattle" />
+<a href="https://unrattle.online/?lang=fr"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
 
-# UnRattle
+<h1>UnRattle</h1>
 
-Convertit le langage Rattle d’Anthropic (`.rt`, [`anthropics/rattle`](https://github.com/anthropics/rattle), `#![dialect(Rust)]`) en projet Cargo Rust standard exécutable et signale les blocages reconnus par fichier et numéro de ligne.
+<h3>Rattle entre. Rust sort.</h3>
 
-### **[▶ Essayer `word_frequency` dans le navigateur (WASM)](https://unrattle.online/playground/?lang=fr&example=word_frequency)** · **[🌐 Site officiel](https://unrattle.online/?lang=fr)**
+**Déposez du Rattle → Exportez du Rust standard → Livrez partout. Zéro verrou Bazel.**
 
-**26/26 (100 %)** programmes officiels de démarrage ([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`) convertis directement en Rust standard exécutable avec sortie identique octet par octet · **0** échec de compilation · **0** divergence de sortie · **3,92 s** pour analyser et convertir 690 crates (76 595 lignes) ([détails](#résultats-des-mesures)) · **Les preuves ne sont pas transférées.**
+<p>Anthropic a sorti Rattle. Nous avons construit en Rust pur la sortie de secours sans verrou : déposez un projet ou collez un lien GitHub, et obtenez en quelques millisecondes un projet Cargo en Rust standard qui s’exécute. Tout tourne dans le navigateur, sans installation ni envoi, et <b>les 26/26 <code>first_programs</code> officiels passent octet par octet</b>.</p>
 
-[![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
-[![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI&style=flat-square)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![WASM](https://img.shields.io/badge/WASM-315_KB_gzip-7356c5?style=flat-square)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=flat-square)](LICENSE)
+<table>
+  <tr>
+    <td align="center"><b><code>26/26</code></b><br /><sub>exemples officiels, octet par octet</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>échec de compilation</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>écart de sortie</sub></td>
+    <td align="center"><b><code>3.92 s</code></b><br /><sub>690 crates, 76 595 lignes</sub></td>
+  </tr>
+</table>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · **Français**
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
+```
+
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
+[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+
+### **[▶ Lancer dans le navigateur](https://unrattle.online/playground/?lang=fr&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=fr)**
+
+<a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <b>Français</b>
+
+<br />
 
 <a href="https://unrattle.online/playground/?lang=fr&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="Playground WebAssembly UnRattle en ligne convertissant word_frequency (.rt) d'anthropics/rattle en Rust standard avec téléchargement Cargo ZIP" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="Playground UnRattle convertissant word_frequency de Rattle en Rust standard" />
   </picture>
 </a>
 <br />
-<sub>Playground v0.6.0 en ligne (WebAssembly local, aucun envoi) : convertit <code>word_frequency/src/main.rt</code> en Rust standard + Cargo ZIP. Cliquez pour ouvrir directement cet exemple.</sub>
+<sub>Le nouveau Playground convertit le <code>word_frequency/src/main.rt</code> d’origine en Rust standard. WebAssembly local, rien n’est envoyé. Cliquez pour ouvrir cet exemple.</sub>
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="Avant : un projet Rattle .rt verrouillé par Bazel. Après : un projet Cargo en Rust standard avec blocages fichier:ligne" />
+</picture>
 
 </div>
 
-## Pourquoi UnRattle
+<table>
+  <thead>
+    <tr>
+      <th width="33%">😩 Coincé dans Rattle / Bazel</th>
+      <th width="33%">⚡ Une étape avec UnRattle</th>
+      <th width="33%">✅ Mesuré, avec garde-fous par ligne</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Il faut Bazel et la chaîne Rattle rien que pour essayer</td>
+      <td>Un onglet suffit : le WASM local convertit <code>.rt</code>, dossiers, ZIP et URL GitHub</td>
+      <td><b>26/26 (100 %)</b> <code>first_programs</code> officiels identiques octet par octet</td>
+    </tr>
+    <tr>
+      <td>Code enfermé dans le dialecte <code>.rt</code></td>
+      <td>Téléchargez un <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> standard</td>
+      <td><b>0</b> échec de compilation · <b>0</b> écart de sortie</td>
+    </tr>
+    <tr>
+      <td>Réécrire à la main prend des heures, voire des jours</td>
+      <td><b>3,92 s</b> pour 690 crates avec un seul binaire hors ligne</td>
+      <td>Blocages signalés par <code>fichier:ligne</code> ; le mode strict n’écrit rien</td>
+    </tr>
+  </tbody>
+</table>
 
-Rattle d’Anthropic suscite un engouement massif, mais ses dépôts restent étroitement couplés à Bazel et au dialecte `.rt`, ce qui freine l’expérimentation, le partage et l’intégration dans des flux Rust / Cargo classiques. UnRattle offre une sortie propre et sans enfermement vers Rust standard :
+### 🤖 Installation en une phrase pour votre agent IA
 
-- **Playground navigateur sans installation (WASM, 0 envoi) :** Ouvrez un onglet, collez du code `.rt`, déposez un dossier / ZIP ou importez une URL GitHub publique et exportez un projet Cargo `.zip` prêt à exécuter — 100 % en local dans le navigateur.
-- **CLI hors ligne en binaire unique :** Aucun compilateur Rattle ni Bazel requis. Convertissez des fichiers, des répertoires ou des URL GitHub hors ligne, avec `--check` / `--run` en option.
-- **Zéro enfermement, zéro conversion silencieusement cassée :** Exportez un projet Cargo Rust standard (`Cargo.toml`, `src/*.rs`, `MIGRATION.md`). Tout ce que Rust ne peut pas préserver est bloqué avec le fichier et la ligne exacts plutôt que traduit à tort en silence.
+Collez ceci dans Claude Code, Codex ou tout autre agent de code :
 
-### Comparaison synthétique
-
-| Critère | Rester sur Rattle / Bazel | Réécriture manuelle ligne par ligne | UnRattle (WASM navigateur + CLI + Android) |
-| --- | --- | --- | --- |
-| Essai navigateur sans installation | Exige Bazel + environnement Rattle | Aucun | Playground WASM local instantané (0 envoi) |
-| Vitesse de conversion | Sans objet | Heures ou jours à la main | **3,92 s** pour 690 crates (76 595 lignes) |
-| Vérification octet par octet | Chaîne Rattle uniquement | Tests manuels requis | **26/26 (100 %)** `first_programs` · **0** erreur de build/sortie |
-| Rapport de blocages par ligne | Aucun | Revue manuelle faillible | Diagnostic exact `fichier:ligne` ; rien n’est écrit en mode strict en cas de blocage |
-| Confidentialité et hors ligne | Chaîne locale | Local | 100 % WASM local, CLI hors ligne et APK Android hors ligne |
-| Export Cargo sans enfermement | Lié à `.rt` + Bazel | Projet Cargo standard | Export en un clic vers un projet Cargo / `.zip` Rust standard |
-
-### Fonctionnement
-
-```mermaid
-flowchart LR
-    A[".rt / Dépôt GitHub / ZIP"] --> B["UnRattle (WASM ou CLI)"]
-    B --> C{"Validation stricte"}
-    C -->|"Éligible"| D["Projet Cargo Rust standard"]
-    C -->|"Bloqué"| E["Rapport MIGRATION.md par ligne (aucun fichier écrit)"]
+```text
+Installe UnRattle depuis la release GitHub officielle sur https://github.com/wnzai/unrattle (exécute scripts/install.sh, qui vérifie le SHA-256), puis convertis le dossier Rattle courant en un nouveau projet Cargo voisin en mode strict sans l’exécuter, et résume MIGRATION.md.
 ```
 
 ## Exemple reproductible : `word_frequency` (`.rt` → Cargo ZIP) et blocages par ligne
@@ -95,10 +125,6 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 > **Les preuves ne sont pas transférées.** Le Rust généré ne porte aucune garantie formelle de Rattle. Les fichiers AnTT, la syntaxe ghost, les attributs de vérification et les preuves complexes exigent une migration manuelle ; UnRattle signale les blocages reconnus avec le fichier, la ligne et le motif sans les traduire ni les ignorer silencieusement.
 
 **[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [Site officiel](https://unrattle.online/?lang=fr) ([Miroir GitHub Pages](https://wnzai.github.io/unrattle/?lang=fr)) · [Import dépôt / ZIP](docs/repository-import.md) · [APK Android (signature officielle)](android/README.md) · [Démarrage rapide](#démarrage-rapide) · [Installation](docs/installation.md) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#résultats-des-mesures) · [Démo hors ligne](demo/index.html) · [Journal des modifications](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
-
-### Installation en une phrase avec votre agent IA (Claude Code · Codex)
-
-> Vérifie la somme de contrôle de la version officielle sur [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.6.0), installe UnRattle et convertis le dossier Rattle courant en mode strict dans un nouveau projet Cargo voisin, sans exécuter le code, puis résume MIGRATION.md.
 
 ## `unrattle <target>` · v0.6.0
 

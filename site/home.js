@@ -3,6 +3,24 @@ import { languageMenu } from './language.js';
 
 const translations = {
   "zh-CN": {
+    "eyebrow": "v0.6.0 · 开源 · MIT",
+    "tagline": "拖入 Rattle → 导出标准 Rust → 随处发布。零 Bazel 锁定。",
+    "copyCmd": "复制",
+    "winTitle": "真实上游程序",
+    "winOpen": "在 Playground 打开 →",
+    "bFirst": "官方 <code>first_programs</code> 直转可运行标准 Rust，输出逐字节一致",
+    "bBuild": "编译失败",
+    "bOutput": "输出偏差",
+    "bSpeed": "690 个 crate · 76,595 行",
+    "bLocal": "上传：纯本地 WebAssembly，gzip 315 KB",
+    "getTitle": "选择你的入口",
+    "getWeb": "浏览器 · 零安装",
+    "getWebText": "拖入 <code>.rt</code> 文件、文件夹、ZIP 或公开 GitHub 链接，全部在本地运行。",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "离线单二进制。转换文件、目录或 GitHub 链接，再用 <code>--check</code> 或 <code>--run</code> 验证。",
+    "getApk": "Android · 离线 APK",
+    "getApkText": "Android 8+ 正式签名 APK，同一转换内核，无需联网。",
+    "getApkLink": "Android APK ↗",
     "skip": "跳到正文",
     "title": "在线试用",
     "whyNav": "优势",
@@ -46,9 +64,6 @@ const translations = {
     "cmpLockinR": "强绑 <code>.rt</code> + Bazel",
     "cmpLockinM": "标准 Cargo 工程",
     "cmpLockinU": "一键导出标准 Rust Cargo 工程 / ZIP",
-    "try": "拖入 .rt 或粘贴 GitHub 链接 → 下载 Cargo 压缩包",
-    "online": "<a href=\"playground/\">在线试用</a>与 CLI 共用转换器，编译为 WebAssembly。粘贴 Rattle 源码即可实时查看 Rust、<code>MIGRATION.md</code> 和被拒绝的行，并下载 Cargo 项目压缩包（<code>.zip</code>）。代码不会上传。",
-    "size": "v0.6.0 · WebAssembly 经 gzip 压缩后为 315 KB。与 CLI 共用同一内核，结果逐字节一致。",
     "before": "真实示例转换前后",
     "fixture": "输入来自 <code>tests/fixtures/contracts.rt</code>。下方只列出检查模式下首个函数的实际输出，完整文件见<a href=\"demo/\">离线演示</a>。",
     "input": "Rattle 输入",
@@ -94,6 +109,24 @@ const translations = {
     "repo": "GitHub 源码"
   },
   "zh-TW": {
+    "eyebrow": "v0.6.0 · 開源 · MIT",
+    "tagline": "拖入 Rattle → 匯出標準 Rust → 隨處發佈。零 Bazel 綁定。",
+    "copyCmd": "複製",
+    "winTitle": "真實上游程式",
+    "winOpen": "在 Playground 開啟 →",
+    "bFirst": "官方 <code>first_programs</code> 直轉可執行標準 Rust，輸出逐位元組一致",
+    "bBuild": "編譯失敗",
+    "bOutput": "輸出偏差",
+    "bSpeed": "690 個 crate · 76,595 行",
+    "bLocal": "上傳：純本機 WebAssembly，gzip 315 KB",
+    "getTitle": "選擇你的入口",
+    "getWeb": "瀏覽器 · 免安裝",
+    "getWebText": "拖入 <code>.rt</code> 檔案、資料夾、ZIP 或公開 GitHub 連結，全部在本機執行。",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "離線單一執行檔。轉換檔案、目錄或 GitHub 連結，再用 <code>--check</code> 或 <code>--run</code> 驗證。",
+    "getApk": "Android · 離線 APK",
+    "getApkText": "Android 8+ 正式簽署 APK，同一轉換核心，無需連網。",
+    "getApkLink": "Android APK ↗",
     "skip": "跳到正文",
     "title": "線上試用",
     "whyNav": "優勢",
@@ -137,9 +170,6 @@ const translations = {
     "cmpLockinR": "強綁 <code>.rt</code> + Bazel",
     "cmpLockinM": "標準 Cargo 專案",
     "cmpLockinU": "一鍵匯出標準 Rust Cargo 專案 / ZIP",
-    "try": "拖入 .rt 或貼上 GitHub 連結 → 下載 Cargo 壓縮檔",
-    "online": "<a href=\"playground/\">線上試用</a>與 CLI 共用轉換器，編譯為 WebAssembly。貼上 Rattle 原始碼即可即時檢視 Rust、<code>MIGRATION.md</code> 和被拒絕的行，並下載 Cargo 專案壓縮包（<code>.zip</code>）。程式碼不會上傳。",
-    "size": "v0.6.0 · WebAssembly 經 gzip 壓縮後為 315 KB。與 CLI 共用同一核心，結果逐位元組一致。",
     "before": "真實範例轉換前後",
     "fixture": "輸入來自 <code>tests/fixtures/contracts.rt</code>。下方只列出檢查模式下首個函式的實際輸出，完整檔案見<a href=\"demo/\">離線示範</a>。",
     "input": "Rattle 輸入",
@@ -185,6 +215,24 @@ const translations = {
     "repo": "GitHub 原始碼"
   },
   "ja": {
+    "eyebrow": "v0.6.0 · オープンソース · MIT",
+    "tagline": "Rattle を入れる → 標準 Rust を出力 → どこでも出荷。Bazel ロックインなし。",
+    "copyCmd": "コピー",
+    "winTitle": "実際の上流プログラム",
+    "winOpen": "Playground で開く →",
+    "bFirst": "公式 <code>first_programs</code> が実行可能な標準 Rust に変換され、出力はバイト単位で一致",
+    "bBuild": "ビルド失敗",
+    "bOutput": "出力の不一致",
+    "bSpeed": "690 crate · 76,595 行",
+    "bLocal": "アップロード：ローカル WebAssembly、gzip 315 KB",
+    "getTitle": "使い方を選ぶ",
+    "getWeb": "ブラウザ · インストール不要",
+    "getWebText": "<code>.rt</code> ファイル、フォルダー、ZIP、公開 GitHub URL をドロップ。すべてローカルで実行されます。",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "オフラインの単一バイナリ。ファイル、フォルダー、GitHub URL を変換し、<code>--check</code> や <code>--run</code> で確認。",
+    "getApk": "Android · オフライン APK",
+    "getApkText": "Android 8+ 向けのリリース署名済み APK。同じ変換器でネット接続不要。",
+    "getApkLink": "Android APK ↗",
     "skip": "本文へ",
     "title": "ブラウザーで試す",
     "whyNav": "特長",
@@ -228,9 +276,6 @@ const translations = {
     "cmpLockinR": "<code>.rt</code> + Bazel に固定",
     "cmpLockinM": "標準 Cargo プロジェクト",
     "cmpLockinU": "ワンクリックで標準 Rust Cargo プロジェクト / ZIP を出力",
-    "try": ".rt をドロップ、または GitHub リンクから Cargo ZIP を作成",
-    "online": "<a href=\"playground/\">オンラインエディター</a>は CLI と同じ変換処理を WebAssembly で実行します。Rattle を貼り付けると Rust、<code>MIGRATION.md</code>、拒否された行をすぐに確認でき、Cargo プロジェクトを <code>.zip</code> で保存できます。コードは送信されません。",
-    "size": "v0.6.0 · WebAssembly は gzip 圧縮で 315 KB。CLI と同じ変換コアを実行し、バイト単位で一致します。",
     "before": "実際のテスト例で見る変換前後",
     "fixture": "入力は <code>tests/fixtures/contracts.rt</code> です。検査モードの実際の出力から最初の関数を抜粋しました。全文は<a href=\"demo/\">オフラインデモ</a>で確認できます。",
     "input": "Rattle の入力",
@@ -276,6 +321,24 @@ const translations = {
     "repo": "GitHub のソース"
   },
   "ko": {
+    "eyebrow": "v0.6.0 · 오픈 소스 · MIT",
+    "tagline": "Rattle 넣기 → 표준 Rust 내보내기 → 어디서나 배포. Bazel 종속 없음.",
+    "copyCmd": "복사",
+    "winTitle": "실제 업스트림 프로그램",
+    "winOpen": "Playground에서 열기 →",
+    "bFirst": "공식 <code>first_programs</code>가 실행 가능한 표준 Rust로 변환되고 출력이 바이트 단위로 일치",
+    "bBuild": "빌드 실패",
+    "bOutput": "출력 불일치",
+    "bSpeed": "crate 690개 · 76,595줄",
+    "bLocal": "업로드: 로컬 WebAssembly, gzip 315 KB",
+    "getTitle": "시작 방법 선택",
+    "getWeb": "브라우저 · 설치 불필요",
+    "getWebText": "<code>.rt</code> 파일, 폴더, ZIP 또는 공개 GitHub URL을 끌어다 놓으세요. 모두 로컬에서 실행됩니다.",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "오프라인 단일 바이너리. 파일, 폴더, GitHub URL을 변환한 뒤 <code>--check</code> 또는 <code>--run</code>으로 확인합니다.",
+    "getApk": "Android · 오프라인 APK",
+    "getApkText": "Android 8+용 릴리스 서명 APK. 같은 변환기를 네트워크 없이 사용합니다.",
+    "getApkLink": "Android APK ↗",
     "skip": "본문으로",
     "title": "온라인 실습",
     "whyNav": "장점",
@@ -319,9 +382,6 @@ const translations = {
     "cmpLockinR": "<code>.rt</code> + Bazel 종속",
     "cmpLockinM": "표준 Cargo 프로젝트",
     "cmpLockinU": "원클릭 표준 Rust Cargo 프로젝트 / ZIP 내보내기",
-    "try": ".rt 또는 GitHub 링크로 Cargo ZIP 만들기",
-    "online": "<a href=\"playground/\">온라인 편집기</a>에서는 CLI와 같은 변환기를 WebAssembly로 실행합니다. Rattle을 붙여 넣으면 Rust, <code>MIGRATION.md</code>, 거부된 줄을 즉시 확인하고 Cargo 프로젝트를 <code>.zip</code>으로 받을 수 있습니다. 코드는 업로드되지 않습니다.",
-    "size": "v0.6.0 · WebAssembly는 gzip 압축 후 315 KB입니다. CLI와 같은 변환 코어를 실행하며 바이트 단위로 일치합니다.",
     "before": "실제 테스트 예제의 변환 전후",
     "fixture": "<code>tests/fixtures/contracts.rt</code>를 검사 모드로 변환한 결과 중 첫 함수만 발췌했습니다. 전체 파일은 <a href=\"demo/\">오프라인 데모</a>에서 확인하세요.",
     "input": "Rattle 입력",
@@ -367,6 +427,24 @@ const translations = {
     "repo": "GitHub 소스"
   },
   "es": {
+    "eyebrow": "v0.6.0 · código abierto · MIT",
+    "tagline": "Suelta Rattle → Exporta Rust estándar → Publica en cualquier parte. Sin dependencia de Bazel.",
+    "copyCmd": "Copiar",
+    "winTitle": "programa real del proyecto original",
+    "winOpen": "Abrir en el Playground →",
+    "bFirst": "<code>first_programs</code> oficiales convertidos a Rust estándar ejecutable con salida idéntica byte a byte",
+    "bBuild": "fallos de compilación",
+    "bOutput": "diferencias de salida",
+    "bSpeed": "690 crates · 76.595 líneas",
+    "bLocal": "subidos: WebAssembly local, 315 KB gzip",
+    "getTitle": "Elige cómo empezar",
+    "getWeb": "Navegador · sin instalar",
+    "getWebText": "Suelta un archivo <code>.rt</code>, una carpeta, un ZIP o una URL pública de GitHub. Todo se ejecuta en local.",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "Un solo binario sin conexión. Convierte archivos, carpetas o URL de GitHub y luego usa <code>--check</code> o <code>--run</code>.",
+    "getApk": "Android · APK sin conexión",
+    "getApkText": "APK firmado para Android 8+. El mismo convertidor, sin red.",
+    "getApkLink": "APK de Android ↗",
     "skip": "Ir al contenido",
     "title": "Editor en línea",
     "whyNav": "Ventajas",
@@ -410,9 +488,6 @@ const translations = {
     "cmpLockinR": "Atado a <code>.rt</code> + Bazel",
     "cmpLockinM": "Cargo estándar",
     "cmpLockinU": "Proyecto Cargo / ZIP de Rust estándar en un clic",
-    "try": "Arrastra un .rt o pega un enlace de GitHub → ZIP de Cargo",
-    "online": "El <a href=\"playground/\">editor en línea</a> ejecuta el mismo conversor que la CLI, compilado a WebAssembly. Pega código Rattle para ver al instante el Rust, el informe <code>MIGRATION.md</code> y las líneas rechazadas. Descarga el proyecto Cargo en un <code>.zip</code>. No se sube nada.",
-    "size": "v0.6.0 · WebAssembly ocupa 315 KB con gzip. Ejecuta el mismo núcleo que la CLI y la salida coincide byte a byte.",
     "before": "Un caso real antes y después",
     "fixture": "La entrada es <code>tests/fixtures/contracts.rt</code>. Mostramos solo la primera función de la salida real del modo con comprobaciones. Consulta los archivos completos en la <a href=\"demo/\">demo sin conexión</a>.",
     "input": "Entrada Rattle",
@@ -458,6 +533,24 @@ const translations = {
     "repo": "Código en GitHub"
   },
   "de": {
+    "eyebrow": "v0.6.0 · Open Source · MIT",
+    "tagline": "Rattle rein → Standard-Rust raus → Überall ausliefern. Kein Bazel-Lock-in.",
+    "copyCmd": "Kopieren",
+    "winTitle": "echtes Upstream-Programm",
+    "winOpen": "Im Playground öffnen →",
+    "bFirst": "offizielle <code>first_programs</code> werden zu lauffähigem Standard-Rust mit bytegleicher Ausgabe",
+    "bBuild": "Build-Fehler",
+    "bOutput": "Ausgabeabweichungen",
+    "bSpeed": "690 Crates · 76.595 Zeilen",
+    "bLocal": "hochgeladen: lokales WebAssembly, 315 KB gzip",
+    "getTitle": "Einstieg wählen",
+    "getWeb": "Browser · ohne Installation",
+    "getWebText": "<code>.rt</code>-Datei, Ordner, ZIP oder öffentliche GitHub-URL ablegen. Alles läuft lokal.",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "Eine Offline-Binärdatei. Dateien, Ordner oder GitHub-URLs konvertieren, danach <code>--check</code> oder <code>--run</code>.",
+    "getApk": "Android · Offline-APK",
+    "getApkText": "Release-signierte APK für Android 8+. Derselbe Konverter, ohne Netzwerk.",
+    "getApkLink": "Android-APK ↗",
     "skip": "Zum Inhalt",
     "title": "Online-Editor",
     "whyNav": "Vorteile",
@@ -501,9 +594,6 @@ const translations = {
     "cmpLockinR": "An <code>.rt</code> + Bazel gebunden",
     "cmpLockinM": "Standard-Cargo-Projekt",
     "cmpLockinU": "Ein-Klick-Export als Standard-Rust-Cargo-Projekt / ZIP",
-    "try": ".rt ablegen oder GitHub-Link einfügen → Cargo-ZIP",
-    "online": "Der <a href=\"playground/\">Online-Editor</a> nutzt denselben Konverter wie die CLI, kompiliert zu WebAssembly. Füge Rattle-Code ein, um sofort Rust, <code>MIGRATION.md</code> und abgelehnte Zeilen zu sehen. Lade das Cargo-Projekt als <code>.zip</code> herunter. Es wird nichts hochgeladen.",
-    "size": "v0.6.0 · WebAssembly belegt mit gzip 315 KB. Nutzt denselben Kern wie die CLI und stimmt Byte für Byte überein.",
     "before": "Ein echter Testfall im Vergleich",
     "fixture": "Die Eingabe stammt aus <code>tests/fixtures/contracts.rt</code>. Gezeigt wird die erste Funktion der tatsächlichen Ausgabe im Modus mit Prüfungen. Die vollständigen Dateien enthält die <a href=\"demo/\">Offline-Demo</a>.",
     "input": "Rattle-Eingabe",
@@ -549,6 +639,24 @@ const translations = {
     "repo": "Quellcode auf GitHub"
   },
   "fr": {
+    "eyebrow": "v0.6.0 · open source · MIT",
+    "tagline": "Déposez du Rattle → Exportez du Rust standard → Déployez partout. Sans dépendance à Bazel.",
+    "copyCmd": "Copier",
+    "winTitle": "programme réel du dépôt d’origine",
+    "winOpen": "Ouvrir dans le Playground →",
+    "bFirst": "<code>first_programs</code> officiels convertis en Rust standard exécutable, sortie identique octet par octet",
+    "bBuild": "échec de compilation",
+    "bOutput": "écart de sortie",
+    "bSpeed": "690 crates · 76 595 lignes",
+    "bLocal": "envoyé : WebAssembly local, 315 Ko gzip",
+    "getTitle": "Choisissez votre point d’entrée",
+    "getWeb": "Navigateur · sans installation",
+    "getWebText": "Déposez un fichier <code>.rt</code>, un dossier, un ZIP ou une URL GitHub publique. Tout s’exécute en local.",
+    "getCli": "CLI · macOS · Linux · Windows",
+    "getCliText": "Un binaire unique hors ligne. Convertissez fichiers, dossiers ou URL GitHub, puis <code>--check</code> ou <code>--run</code>.",
+    "getApk": "Android · APK hors ligne",
+    "getApkText": "APK signé pour Android 8+. Le même convertisseur, sans réseau.",
+    "getApkLink": "APK Android ↗",
     "skip": "Aller au contenu",
     "title": "Éditeur en ligne",
     "whyNav": "Atouts",
@@ -592,9 +700,6 @@ const translations = {
     "cmpLockinR": "Lié à <code>.rt</code> + Bazel",
     "cmpLockinM": "Projet Cargo standard",
     "cmpLockinU": "Export en un clic vers projet Cargo / ZIP Rust standard",
-    "try": "Déposez un .rt ou collez un lien GitHub → ZIP Cargo",
-    "online": "L’<a href=\"playground/\">éditeur en ligne</a> exécute le même convertisseur que la CLI, compilé en WebAssembly. Collez du code Rattle pour voir immédiatement le Rust, <code>MIGRATION.md</code> et les lignes refusées. Téléchargez le projet Cargo au format <code>.zip</code>. Aucun code n’est envoyé.",
-    "size": "v0.6.0 · Le module WebAssembly pèse 315 KB avec gzip. Il partage le même cœur que la CLI et produit une sortie identique octet par octet.",
     "before": "Un cas réel avant et après conversion",
     "fixture": "L’entrée provient de <code>tests/fixtures/contracts.rt</code>. Seule la première fonction de la sortie réelle du mode avec contrôles est présentée. La <a href=\"demo/\">démo hors ligne</a> contient les fichiers complets.",
     "input": "Entrée Rattle",
@@ -641,6 +746,14 @@ const translations = {
   }
 };
 
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.addEventListener('click', async () => {
+    const label = button.innerHTML;
+    try { await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent); button.textContent = '✓'; } catch { button.textContent = '×'; }
+    setTimeout(() => { button.innerHTML = label; }, 1400);
+  });
+}
+
 // The English markup also serves visitors without JavaScript.
 const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
@@ -651,7 +764,7 @@ languageMenu(lang => {
   });
   elements.forEach((el, i) => {
     // Only static, bundled translations contain markup.
-    el.innerHTML = text ? text[el.dataset.text] : english[i];
+    el.innerHTML = text?.[el.dataset.text] ?? english[i];
   });
   for (const link of document.querySelectorAll('a[href^="playground/"]')) {
     if (link.hasAttribute('download')) continue;

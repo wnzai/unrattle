@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="t d">
+<title id="t">UnRattle: Rattle in, standard Rust out</title>
+<desc id="d">Left: a Rattle .rt project locked to Bazel. Right: UnRattle exports a runnable standard Rust Cargo project, with file:line blockers in MIGRATION.md.</desc>
+<rect width="1200" height="560" fill="#f4efe7"/>
+<!-- Left column: the locked-in Rattle project -->
+<text x="48" y="58" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" font-weight="700" letter-spacing="2.2" fill="#6a6158">BEFORE · RATTLE + BAZEL</text>
+<text x="48" y="96" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="#14110e">Locked to .rt</text>
+<rect x="48" y="120" width="456" height="300" rx="3" fill="#1b1714"/>
+<rect x="48" y="120" width="456" height="30" rx="3" fill="#1b1714"/>
+<line x1="48" y1="150" x2="504" y2="150" stroke="#2a2622"/>
+<circle cx="66" cy="135" r="4.5" fill="#c43a3a"/><circle cx="82" cy="135" r="4.5" fill="#d9a441"/><circle cx="98" cy="135" r="4.5" fill="#2f8a55"/>
+<text x="118" y="139" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#a3988c">word_frequency/src/main.rt</text>
+<text x="68" y="180" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#c43a3a" xml:space="preserve">#![dialect(Rust)]</text>
+<text x="68" y="199" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve"></text>
+<text x="68" y="218" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f0a35e" xml:space="preserve">struct WordCount {</text>
+<text x="68" y="237" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve">    word: String,</text>
+<text x="68" y="256" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve">    count: usize,</text>
+<text x="68" y="275" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve">}</text>
+<text x="68" y="294" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve"></text>
+<text x="68" y="313" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f0a35e" xml:space="preserve">fn normalize(word: &amp;str) -&gt; String {</text>
+<text x="68" y="332" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve">    word.chars().filter(|c| c.is_alphabetic())</text>
+<text x="68" y="351" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f3ece4" xml:space="preserve">}</text>
+<g transform="translate(48 440)">
+  <rect width="140" height="34" rx="3" fill="#e9e2d7" stroke="#ddd4c7"/><text x="70" y="22" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#6a6158">BUILD.bazel</text>
+  <rect x="152" width="140" height="34" rx="3" fill="#e9e2d7" stroke="#ddd4c7"/><text x="222" y="22" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#6a6158">rattle toolchain</text>
+  <rect x="304" width="152" height="34" rx="3" fill="#e9e2d7" stroke="#ddd4c7"/><text x="380" y="22" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#6a6158">.rt-only dialect</text>
+</g>
+<text x="48" y="510" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#6a6158">Hard to try, reuse or ship in an ordinary Rust workflow.</text>
+<!-- Center: the conversion -->
+<line x1="600" y1="120" x2="600" y2="420" stroke="#ddd4c7" stroke-dasharray="3 5"/>
+<circle cx="600" cy="270" r="30" fill="#e85d26"/>
+<path d="M589 258 L604 270 L589 282" fill="none" stroke="#f4efe7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="600" y="330" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" font-weight="700" letter-spacing="1.6" fill="#e85d26">UNRATTLE</text>
+<text x="600" y="348" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#6a6158">WASM · CLI</text>
+<!-- Right column: the standard Rust output -->
+<text x="696" y="58" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" font-weight="700" letter-spacing="2.2" fill="#e85d26">AFTER · STANDARD RUST</text>
+<text x="696" y="96" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="#14110e">cargo run, anywhere</text>
+<rect x="696" y="120" width="456" height="196" rx="3" fill="#1b1714"/>
+<line x1="696" y1="150" x2="1152" y2="150" stroke="#2a2622"/>
+<text x="714" y="139" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#a3988c">word_frequency-rs/</text>
+<text x="1134" y="139" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#7dce9e">✓ cargo build</text>
+<text x="716" y="178" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f0a35e" xml:space="preserve">Cargo.toml</text>
+<text x="716" y="197" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#7dce9e" xml:space="preserve">  edition = "2024"</text>
+<text x="716" y="216" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f0a35e" xml:space="preserve">src/main.rs</text>
+<text x="716" y="235" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#7dce9e" xml:space="preserve">  /* UnRattle: Rust dialect (edition 2024). */</text>
+<text x="716" y="254" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#f0a35e" xml:space="preserve">MIGRATION.md</text>
+<text x="716" y="273" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#7dce9e" xml:space="preserve">  1 convertible · 0 blocked</text>
+<rect x="696" y="330" width="456" height="90" rx="3" fill="#1b1714"/>
+<rect x="696" y="330" width="4" height="90" fill="#c43a3a"/>
+<text x="716" y="356" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="700" fill="#c43a3a">contract.rt:5</text>
+<text x="820" y="356" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#f3ece4">ensures needs manual migration</text>
+<text x="716" y="380" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" font-weight="700" fill="#c43a3a">contract.rt:3</text>
+<text x="820" y="380" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#f3ece4">#[total] cannot be enforced</text>
+<text x="716" y="404" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#a3988c">strict mode: nothing written, nothing silently dropped</text>
+<g transform="translate(696 440)" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+  <text y="22" font-size="24" font-weight="800" letter-spacing="-.6" fill="#e85d26">26/26</text>
+  <text x="80" y="22" font-size="13" fill="#6a6158">official</text>
+  <text x="140" y="22" font-size="24" font-weight="800" letter-spacing="-.6" fill="#14110e">0</text>
+  <text x="160" y="22" font-size="13" fill="#6a6158">failures</text>
+  <text x="232" y="22" font-size="24" font-weight="800" letter-spacing="-.6" fill="#14110e">3.92 s</text>
+  <text x="314" y="22" font-size="13" fill="#6a6158">690 crates</text>
+</g>
+<text x="696" y="510" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#6a6158">Byte-identical output. Local WebAssembly, nothing uploaded.</text>
+</svg>
