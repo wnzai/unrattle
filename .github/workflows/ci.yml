@@ -51,3 +51,59 @@ jobs:
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &
           sleep 1
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
+      - name: Validate archive handling and headless folder conversion
+        run: |
+          node site/playground/tests/archive.mjs
+          node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
+          ! node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
+          unzip -q "$RUNNER_TEMP/modules.zip" -d "$RUNNER_TEMP/modules"
+          cargo run --offline --quiet --manifest-path "$RUNNER_TEMP/modules/Cargo.toml" > "$RUNNER_TEMP/output"
+          diff tests/fixtures/samples/modules/expected.txt "$RUNNER_TEMP/output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unrattle-offline-pwa-and-node
+          path: |
+            site/playground/
+            site/language.js
+            site/apple-touch-icon.png
+            site/favicon.ico
+
+  android:
+    needs: wasm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unrattle-offline-pwa-and-node
+          path: site
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK 35 with pinned Android command-line tools 12.0
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o command-tools.zip
+          echo 'd313adb7aedccf6cf0cfca51ec180f0059f5f8f8  command-tools.zip' | sha1sum --check
+          unzip -q command-tools.zip -d android-tools
+          export PATH="$RUNNER_TEMP/android-tools/cmdline-tools/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+      - run: sh scripts/build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unrattle-android-test-apk
+          path: target/unrattle-test.apk
+          if-no-files-found: error
+
+  native:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --offline --release
+      - run: cargo test --lib --locked --offline

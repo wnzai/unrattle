@@ -4,17 +4,19 @@
 
 # UnRattle
 
+**[v0.5.0 RC · 匯入公開 GitHub 儲存庫、資料夾或 ZIP。安裝 Playground 後可離線使用。](docs/repository-import.md) · [Android APK](android/README.md)**
+
 ### 拖入 · 轉換 · 執行。
 
 一行指令將 Anthropic Rattle 轉成可執行的 Rust 2024 Cargo 專案。
 
-**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上游一致 · 270 KB WASM**
+**1.12 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (first_programs audit) · 76/97 上游一致 · ~244 KB WASM**
 
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
 <h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW">▶ 瀏覽器試用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW">🌐 官方網站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 討論區</a></h4>
@@ -61,7 +63,7 @@ unrattle new hello && unrattle hello --run
 > **證明不會自動繼承。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案和
 > 複雜證明 必須人工遷移；UnRattle 只報告它們，不做翻譯。
 
-## `unrattle <target>` · v0.4.0
+## `unrattle <target>` · v0.5.0 RC
 
 省略 `--out` 會建立同層資料夾（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），網址輸入則寫入目前目錄下。若目標已存在，請用 `--out` 另選目錄。轉換後可用 `--check` 檢查編譯，或用 `--run` 直接執行。Cargo 失敗時回傳 1 並保留專案。兩者皆不能與 `--audit` 併用。
 
@@ -72,7 +74,7 @@ unrattle hello --check --out hello-checked
 unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
 ```
 
-> **只檢查或執行可信的程式碼。Cargo 離線執行，沒有沙箱隔離。** 本機檔案只在瀏覽器處理，不會上傳。只有 GitHub 匯入會連線至 raw.githubusercontent.com。
+> **只檢查或執行可信的程式碼。Cargo 離線執行，沒有沙箱隔離。** 本機檔案只在瀏覽器處理，不會上傳。只有 GitHub 匯入會連線至 api.github.com + raw.githubusercontent.com。
 
 - CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
