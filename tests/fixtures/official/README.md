@@ -15,5 +15,5 @@ All 26 match. Six of them end in a deliberate panic, as upstream's README notes.
 | Fixture | Upstream path | Strict-mode result |
 | --- | --- | --- |
 | `first_programs/*` (26) | `rattle/tests/first_programs/*` | Converted, ran, stdout matches |
-| `early_return.rt` | `rattle/tests/dialect/early_return/src/main.rt` | Numeric entry point |
+| `early_return.rt` | `rattle/tests/dialect/early_return/src/main.rt` | Converted (`fn main() -> u8` lowered to `ExitCode`), ran, stdout matches |
 | `unwrapping-sure.rt` | `rattle/tests/dialect/unwrapping/src/sure.rt` | Verification attributes, postconditions, and no standalone Rust dialect declaration |

@@ -6,7 +6,7 @@ Start with a separate output directory. The CLI requires a new or empty output l
 unrattle convert my-rattle-project --out audit --audit
 ```
 
-Read `audit/MIGRATION.md` for each file, line and reason. An audit can exit successfully while reporting blockers. Triage AnTT files, complex proofs, ghost code, verification attributes and platform-specific libraries as manual migration work. Keep the original sources as a reference for proof obligations and expected behavior. Use Rust exit codes to replace numeric Rattle entry points as appropriate.
+Read `audit/MIGRATION.md` for each file, line and reason. An audit can exit successfully while reporting blockers. Triage AnTT files, complex proofs, ghost code, verification attributes and platform-specific libraries as manual migration work. Keep the original sources as a reference for proof obligations and expected behavior. Eligible `fn main() -> u8` entry points are lowered to `std::process::ExitCode`, while non-`u8` or `#![no_std]` numeric entry points require manual migration.
 
 After addressing blockers, run strict conversion:
 

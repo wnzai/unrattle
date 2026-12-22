@@ -2,10 +2,10 @@
 //! and a MIGRATION.md report. Paths are relative to the input; the caller does
 //! all reading and writing, so the CLI and the WebAssembly build share this code.
 
-use crate::convert::{self, Conversion, Disposition, Mode};
-use std::collections::BTreeMap;
+use crate::convert::{self, Conversion, DirStep, Disposition, Mode, ModuleRef};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// One input file, relative to the input directory (or the file name for a
 /// single-file input). `text` is `Err` with a reason when it could not be read
@@ -144,13 +144,165 @@ fn nested_crates(input: &Path, base: &Path, files: &[PathBuf]) -> BTreeMap<Strin
 }
 
 /// Where Cargo looks for `mod` files declared in `file`, relative to the source root.
-fn module_dir(file: &Path, crate_root: bool) -> PathBuf {
+fn module_dir(file: &Path, crate_root: bool, path_loaded: bool) -> PathBuf {
     let parent = file.parent().unwrap_or(Path::new("")).to_path_buf();
-    if crate_root || file.file_stem() == Some(OsStr::new("mod")) {
+    if crate_root || path_loaded || file.file_stem() == Some(OsStr::new("mod")) {
         parent
     } else {
         parent.join(file.file_stem().unwrap_or_default())
     }
+}
+
+/// Normalizes a relative `#[path = "..."]` against `base_dir` (both relative
+/// to the crate's source root). Rejects absolute paths, Windows separators,
+/// control characters, escapes above the source root, hidden/target segments,
+/// empty paths, and `.rt` targets.
+fn normalize_local_path(
+    base_dir: &Path,
+    raw: &str,
+    allow_dir: bool,
+) -> Result<PathBuf, &'static str> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err("path must be a non-empty relative path without control characters");
+    }
+    if raw.starts_with('/') || raw.contains('\\') || raw.contains(':') {
+        return Err("path must be a relative path inside the crate source root");
+    }
+    let mut parts: Vec<String> = base_dir
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    for seg in raw.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err("path escapes the crate source root");
+                }
+            }
+            other => {
+                if other.starts_with('.') || other == "target" {
+                    return Err("path cannot reference hidden or target paths");
+                }
+                parts.push(other.to_owned());
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err("path resolves to the source root directory instead of a module path");
+    }
+    let mut out = PathBuf::new();
+    for part in parts {
+        out.push(part);
+    }
+    if !allow_dir && extension(&out) == Some("rt") {
+        return Err("Rattle reads #[path] targets as .rs and forbids .rt targets");
+    }
+    Ok(out)
+}
+
+fn resolve_dir_steps(
+    file_dir: &Path,
+    submod_dir: &Path,
+    steps: &[DirStep],
+    for_explicit_path: bool,
+) -> Result<PathBuf, &'static str> {
+    if steps.is_empty() {
+        return Ok(if for_explicit_path {
+            file_dir.to_path_buf()
+        } else {
+            submod_dir.to_path_buf()
+        });
+    }
+    let mut cur = match &steps[0] {
+        DirStep::InlineMod(name) => submod_dir.join(name),
+        DirStep::InlinePath(raw) => normalize_local_path(file_dir, raw, true)?,
+    };
+    for step in &steps[1..] {
+        match step {
+            DirStep::InlineMod(name) => cur = cur.join(name),
+            DirStep::InlinePath(raw) => {
+                cur = normalize_local_path(&cur, raw, true)?;
+            }
+        }
+    }
+    Ok(cur)
+}
+
+/// Discovers candidate non-`.rt`/`.rs` relative file paths (relative to the input
+/// directory) referenced by `#[path = "..."]` or `#[cfg_attr(..., path = "...")]`
+/// in `.rs` sources, so the CLI can load local module files like `parts/table.in`.
+pub fn extra_path_targets(files: &[(PathBuf, String)]) -> Vec<PathBuf> {
+    let root = Path::new("");
+    let nested_src = PathBuf::from("src");
+    let paths: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).collect();
+    let all: BTreeMap<PathBuf, usize> = paths.iter().map(|p| (p.clone(), 0)).collect();
+    let (base, custom_root) = source_layout(root, &nested_src, &all, &paths);
+    let existing: BTreeSet<PathBuf> = paths.iter().cloned().collect();
+    let mut discovered = BTreeSet::new();
+    for (path, text) in files {
+        if extension(path) == Some("rt") || extension(path) == Some("antt") {
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(base) else {
+            continue;
+        };
+        let custom = custom_root.as_ref() == Some(path);
+        let crate_root =
+            relative == Path::new("main.rs") || relative == Path::new("lib.rs") || custom;
+        let file_dir = relative.parent().unwrap_or(Path::new(""));
+        let refs = convert::extract_rs_module_refs(text);
+        // Check both path_loaded=false and path_loaded=true submod dirs so discovery
+        // does not miss nested modules inside a #[path]-loaded file.
+        for path_loaded in [false, true] {
+            let submod_dir = module_dir(relative, crate_root, path_loaded);
+            for mref in &refs {
+                match mref {
+                    ModuleRef::ExplicitPath {
+                        steps, raw_path, ..
+                    } => {
+                        if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true)
+                            && let Ok(norm) = normalize_local_path(&dir, raw_path, false)
+                        {
+                            let full = base.join(norm);
+                            if !existing.contains(&full) {
+                                discovered.insert(full);
+                            }
+                        }
+                    }
+                    ModuleRef::ConditionalPaths {
+                        steps, raw_paths, ..
+                    } => {
+                        if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true) {
+                            for (_, raw_path) in raw_paths {
+                                if let Ok(norm) = normalize_local_path(&dir, raw_path, false) {
+                                    let full = base.join(norm);
+                                    if !existing.contains(&full) {
+                                        discovered.insert(full);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ModuleRef::Standard { .. } | ModuleRef::InlinePathDir { .. } => {}
+                }
+            }
+        }
+    }
+    discovered.into_iter().collect()
+}
+
+struct PendingFile {
+    display: PathBuf,
+    relative: PathBuf,
+    target: PathBuf,
+    crate_root: bool,
+    custom: bool,
+    is_rt: bool,
+    converted: Conversion,
 }
 
 pub fn migrate(input: Input, mode: Mode) -> Migration {
@@ -171,12 +323,19 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     };
     files.sort();
 
-    let mut destinations = BTreeMap::new();
+    let mut destinations: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut rs_relatives: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut has_rt_source = false;
     if kind_is_dir {
         for file in &files {
             if matches!(extension(file), Some("rt" | "rs"))
                 && let Ok(relative) = file.strip_prefix(base)
             {
+                if extension(file) == Some("rt") {
+                    has_rt_source = true;
+                } else {
+                    rs_relatives.insert(relative.to_path_buf());
+                }
                 *destinations
                     .entry(relative.with_extension("rs"))
                     .or_insert(0) += 1;
@@ -198,8 +357,23 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     let mut blocked = 0;
     let mut proof_files = 0;
     let mut saw_source = false;
-    let mut pending = Vec::new();
-    let mut definitions = std::collections::BTreeSet::new();
+    let mut pending: Vec<PendingFile> = Vec::new();
+    let mut extra_files: BTreeMap<PathBuf, (PathBuf, Result<String, String>)> = BTreeMap::new();
+    let mut definitions = BTreeSet::new();
+    let mut has_send_bound = false;
+    // In a Rattle crate directory, `#![dialect(Rust)]` on the crate root `.rt`
+    // applies to submodule `.rt` files in the same crate.
+    let root_has_rust_dialect = kind_is_dir
+        && [base.join("main.rt"), base.join("lib.rt")]
+            .into_iter()
+            .chain(custom_root.clone())
+            .any(|root_file| {
+                extension(&root_file) == Some("rt")
+                    && texts
+                        .get(&root_file)
+                        .and_then(|res| res.as_ref().ok())
+                        .is_some_and(|src| convert::has_rust_dialect(src))
+            });
     for file in files {
         let display = if kind_is_dir {
             file.as_path()
@@ -227,6 +401,13 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
             ));
             continue;
         };
+        let is_rt = extension(&file) == Some("rt");
+        let is_rs = extension(&file) == Some("rs");
+        if kind_is_dir && !is_rt && !is_rs {
+            let source = texts.remove(&file).expect("every listed file has a text");
+            extra_files.insert(relative.to_path_buf(), (display.to_owned(), source));
+            continue;
+        }
         saw_source = true;
         let stem = relative.file_stem();
         let single_library = !kind_is_dir && stem == Some(OsStr::new("lib"));
@@ -234,9 +415,14 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         let entry = (!kind_is_dir && !single_library)
             || relative.with_extension("rs") == Path::new("main.rs")
             || custom;
+        let crate_root =
+            entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
+        let inherited_dialect = kind_is_dir && !crate_root && is_rt && root_has_rust_dialect;
         let source = texts.remove(&file).expect("every listed file has a text");
         let mut converted = match &source {
-            Ok(source) => convert::convert(source, extension(&file) == Some("rt"), entry, mode),
+            Ok(source) => {
+                convert::convert_with_dialect(source, is_rt, entry, mode, inherited_dialect)
+            }
             Err(error) => Conversion {
                 traits: Default::default(),
                 rust: String::new(),
@@ -247,40 +433,19 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                     message: format!("Cannot read source as UTF-8: {error}."),
                 }],
                 modules: Vec::new(),
+                module_refs: Vec::new(),
             },
         };
-        let crate_root =
-            entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
-        let dir = module_dir(relative, crate_root);
-        for (line, path) in &converted.modules {
-            let module = path.iter().fold(dir.clone(), |dir, name| dir.join(name));
-            let found = kind_is_dir
-                && [module.with_extension("rs"), module.join("mod.rs")]
-                    .iter()
-                    .any(|candidate| destinations.contains_key(candidate));
-            if !found {
-                let name = path.join("::");
-                let message = if kind_is_dir {
-                    format!(
-                        "mod {name}; has no source file; expected {} or {} (.rt or .rs) under the source root.",
-                        slash(&module.with_extension("rt")),
-                        slash(&module.join("mod.rt"))
-                    )
-                } else {
-                    format!(
-                        "mod {name}; refers to another file; convert the crate directory instead of this single file."
-                    )
-                };
-                converted.findings.push(convert::Finding {
-                    line: *line,
-                    disposition: Disposition::Rejected,
-                    message,
-                });
-            }
-        }
         if let Ok(source) = &source {
             for (name, root) in &crates {
-                let local = converted.modules.iter().any(|(_, path)| path[0] == *name);
+                let local = converted.module_refs.iter().any(|mref| match mref {
+                    ModuleRef::Standard { display_path, .. }
+                    | ModuleRef::ExplicitPath { display_path, .. }
+                    | ModuleRef::ConditionalPaths { display_path, .. } => {
+                        display_path.first().map(String::as_str) == Some(name.as_str())
+                    }
+                    ModuleRef::InlinePathDir { .. } => false,
+                });
                 if !local && let Some(line) = convert::path_root_line(source, name) {
                     converted.findings.push(convert::Finding {
                         line,
@@ -306,17 +471,327 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
             relative.with_extension("rs")
         };
         definitions.extend(converted.traits.definitions.drain(..));
-        pending.push((display.to_owned(), target, converted, custom));
+        has_send_bound |= converted.traits.send_bound;
+        pending.push(PendingFile {
+            display: display.to_owned(),
+            relative: relative.to_path_buf(),
+            target,
+            crate_root,
+            custom,
+            is_rt,
+            converted,
+        });
     }
-    // Resolve after all modules have been visited, independent of filename order.
-    for (display, target, mut converted, custom) in pending {
+
+    // Discover files loaded via `#[path = "..."]` / `#[cfg_attr(..., path = "...")]`
+    // (including non-.rs module files like `parts/table.in`) independent of file order.
+    let mut path_loaded: BTreeSet<PathBuf> = BTreeSet::new();
+    if kind_is_dir {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            let mut newly_referenced = Vec::new();
+            for item in &pending {
+                if item.is_rt {
+                    continue;
+                }
+                let file_dir = item.relative.parent().unwrap_or(Path::new(""));
+                let submod_dir = module_dir(
+                    &item.relative,
+                    item.crate_root,
+                    path_loaded.contains(&item.relative),
+                );
+                for mref in &item.converted.module_refs {
+                    match mref {
+                        ModuleRef::ExplicitPath {
+                            steps, raw_path, ..
+                        } => {
+                            if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true)
+                                && let Ok(norm) = normalize_local_path(&dir, raw_path, false)
+                            {
+                                newly_referenced.push(norm);
+                            }
+                        }
+                        ModuleRef::ConditionalPaths {
+                            steps, raw_paths, ..
+                        } => {
+                            if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true) {
+                                for (_, raw_path) in raw_paths {
+                                    if let Ok(norm) = normalize_local_path(&dir, raw_path, false) {
+                                        newly_referenced.push(norm);
+                                    }
+                                }
+                            }
+                        }
+                        ModuleRef::Standard { .. } | ModuleRef::InlinePathDir { .. } => {}
+                    }
+                }
+            }
+            for norm in newly_referenced {
+                if let Some((display, source)) = extra_files.remove(&norm) {
+                    rs_relatives.insert(norm.clone());
+                    *destinations.entry(norm.clone()).or_insert(0) += 1;
+                    path_loaded.insert(norm.clone());
+                    let mut converted = match &source {
+                        Ok(source) => {
+                            convert::convert_with_dialect(source, false, false, mode, false)
+                        }
+                        Err(error) => Conversion {
+                            traits: Default::default(),
+                            rust: String::new(),
+                            main: false,
+                            findings: vec![convert::Finding {
+                                line: 1,
+                                disposition: Disposition::Rejected,
+                                message: format!("Cannot read source as UTF-8: {error}."),
+                            }],
+                            modules: Vec::new(),
+                            module_refs: Vec::new(),
+                        },
+                    };
+                    if let Ok(source) = &source {
+                        for (name, root) in &crates {
+                            let local = converted.module_refs.iter().any(|mref| match mref {
+                                ModuleRef::Standard { display_path, .. }
+                                | ModuleRef::ExplicitPath { display_path, .. }
+                                | ModuleRef::ConditionalPaths { display_path, .. } => {
+                                    display_path.first().map(String::as_str) == Some(name.as_str())
+                                }
+                                ModuleRef::InlinePathDir { .. } => false,
+                            });
+                            if !local && let Some(line) = convert::path_root_line(source, name) {
+                                converted.findings.push(convert::Finding {
+                                    line,
+                                    disposition: Disposition::Rejected,
+                                    message: format!(
+                                        "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
+                                        slash(root)
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                    definitions.extend(converted.traits.definitions.drain(..));
+                    has_send_bound |= converted.traits.send_bound;
+                    pending.push(PendingFile {
+                        display,
+                        relative: norm.clone(),
+                        target: norm,
+                        crate_root: false,
+                        custom: false,
+                        is_rt: false,
+                        converted,
+                    });
+                    changed = true;
+                } else if rs_relatives.contains(&norm) && path_loaded.insert(norm) {
+                    changed = true;
+                }
+            }
+        }
+        for (_, (display, _)) in extra_files {
+            entries.push_str(&format!(
+                "    {}: not referenced as a Rust module. [excluded]\n",
+                slash(&display)
+            ));
+        }
+        pending.sort_by(|a, b| a.display.cmp(&b.display));
+    }
+
+    // Resolve modules, dyn Trait async methods, and async Send checks after all
+    // files have been visited, independent of filename order.
+    for item in pending {
+        let PendingFile {
+            display,
+            relative,
+            target,
+            crate_root,
+            custom,
+            mut converted,
+            ..
+        } = item;
         let display = display.as_path();
+        let file_dir = relative.parent().unwrap_or(Path::new(""));
+        let submod_dir = module_dir(&relative, crate_root, path_loaded.contains(&relative));
+        let module_refs = std::mem::take(&mut converted.module_refs);
+        for mref in module_refs {
+            match mref {
+                ModuleRef::Standard {
+                    line,
+                    steps,
+                    name,
+                    display_path,
+                } => {
+                    let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, false) else {
+                        continue;
+                    };
+                    let module = dir.join(&name);
+                    let found = kind_is_dir
+                        && [module.with_extension("rs"), module.join("mod.rs")]
+                            .iter()
+                            .any(|candidate| destinations.contains_key(candidate));
+                    if !found {
+                        let shown = display_path.join("::");
+                        let message = if kind_is_dir {
+                            format!(
+                                "mod {shown}; has no source file; expected {} or {} (.rt or .rs) under the source root.",
+                                slash(&module.with_extension("rt")),
+                                slash(&module.join("mod.rt"))
+                            )
+                        } else {
+                            format!(
+                                "mod {shown}; refers to another file; convert the crate directory instead of this single file."
+                            )
+                        };
+                        converted.findings.push(convert::Finding {
+                            line,
+                            disposition: Disposition::Rejected,
+                            message,
+                        });
+                    }
+                }
+                ModuleRef::ExplicitPath {
+                    line,
+                    attr_line,
+                    steps,
+                    raw_path,
+                    display_path,
+                    ..
+                } => {
+                    if !kind_is_dir {
+                        let shown = display_path.join("::");
+                        converted.findings.push(convert::Finding {
+                            line,
+                            disposition: Disposition::Rejected,
+                            message: format!(
+                                "mod {shown}; with #[path = {raw_path:?}] refers to another file; convert the crate directory instead of this single file."
+                            ),
+                        });
+                        continue;
+                    }
+                    let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
+                        continue;
+                    };
+                    match normalize_local_path(&dir, &raw_path, false) {
+                        Err(reason) => {
+                            converted.findings.push(convert::Finding {
+                                line: attr_line,
+                                disposition: Disposition::Rejected,
+                                message: format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                            });
+                        }
+                        Ok(norm) => {
+                            if !rs_relatives.contains(&norm) {
+                                converted.findings.push(convert::Finding {
+                                    line: attr_line,
+                                    disposition: Disposition::Rejected,
+                                    message: format!(
+                                        "#[path = {raw_path:?}] target {} was not found as a .rs or local module file under the source root.",
+                                        slash(&norm)
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                ModuleRef::ConditionalPaths {
+                    line,
+                    steps,
+                    raw_paths,
+                    name,
+                    display_path,
+                    cfg_gated,
+                } => {
+                    if !kind_is_dir {
+                        let shown = display_path.join("::");
+                        converted.findings.push(convert::Finding {
+                            line,
+                            disposition: Disposition::Rejected,
+                            message: format!(
+                                "mod {shown}; refers to another file; convert the crate directory instead of this single file."
+                            ),
+                        });
+                        continue;
+                    }
+                    let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
+                        continue;
+                    };
+                    let mut any_found = false;
+                    let mut any_invalid = false;
+                    for (attr_line, raw_path) in &raw_paths {
+                        match normalize_local_path(&dir, raw_path, false) {
+                            Err(reason) => {
+                                any_invalid = true;
+                                converted.findings.push(convert::Finding {
+                                    line: *attr_line,
+                                    disposition: Disposition::Rejected,
+                                    message: format!(
+                                        "Unsupported #[path = {raw_path:?}]: {reason}."
+                                    ),
+                                });
+                            }
+                            Ok(norm) => {
+                                if rs_relatives.contains(&norm) {
+                                    any_found = true;
+                                }
+                            }
+                        }
+                    }
+                    if !any_invalid && !any_found && !cfg_gated {
+                        let fallback_dir = resolve_dir_steps(file_dir, &submod_dir, &steps, false);
+                        let fallback_found = fallback_dir.is_ok_and(|d| {
+                            let module = d.join(&name);
+                            [module.with_extension("rs"), module.join("mod.rs")]
+                                .iter()
+                                .any(|candidate| destinations.contains_key(candidate))
+                        });
+                        if !fallback_found {
+                            let shown = display_path.join("::");
+                            converted.findings.push(convert::Finding {
+                                line,
+                                disposition: Disposition::Rejected,
+                                message: format!(
+                                    "mod {shown}; has no matching local module file for any conditional #[path] target under the source root."
+                                ),
+                            });
+                        }
+                    }
+                }
+                ModuleRef::InlinePathDir {
+                    line,
+                    steps,
+                    raw_path,
+                } => {
+                    let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
+                        continue;
+                    };
+                    if let Err(reason) = normalize_local_path(&dir, &raw_path, true) {
+                        converted.findings.push(convert::Finding {
+                            line,
+                            disposition: Disposition::Rejected,
+                            message: format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                        });
+                    }
+                }
+            }
+        }
         for (line, name) in converted.traits.objects {
             if definitions.contains(&name) {
                 converted.findings.push(convert::Finding {
                     line,
                     disposition: Disposition::Rejected,
                     message: format!("dyn {name} is not dyn-compatible because trait {name} declares an async fn. Return Pin<Box<dyn Future<Output = T> + '_>> or use async-trait."),
+                });
+            }
+        }
+        if has_send_bound {
+            for issue in converted.traits.async_send_issues {
+                converted.findings.push(convert::Finding {
+                    line: issue.await_line,
+                    disposition: Disposition::Rejected,
+                    message: format!(
+                        "Rust's async Send check treats `mut {}` (holding non-Send `{}`) as live across `.await` because it is reassigned on line {}, unlike Rattle's precise liveness; shadow it with a fresh `let` binding or move it into an inner block before `.await`.",
+                        issue.name, issue.non_send_type, issue.assign_line
+                    ),
                 });
             }
         }
@@ -384,15 +859,28 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         entries.push_str("    .:1: directory needs a conventional main/lib entry or exactly one top-level source in the selected source root. [rejected]\n");
     }
     if kind_is_dir {
-        for (line, message) in build_settings(input.build_bazel.as_deref()) {
-            project_issues += 1;
+        let build = analyze_build_bazel(input.build_bazel.as_deref(), has_rt_source);
+        if build.edition != "2024" {
+            manifest = manifest.replacen(
+                "edition = \"2024\"",
+                &format!("edition = \"{}\"", build.edition),
+                1,
+            );
+        }
+        for (line, disposition, message) in build.findings {
+            if disposition == Disposition::Rejected {
+                project_issues += 1;
+            }
             located.push(Entry {
                 file: "BUILD.bazel".into(),
                 line: Some(line),
-                label: "rejected",
-                message: message.into(),
+                label: disposition.label(),
+                message: message.clone(),
             });
-            entries.push_str(&format!("    BUILD.bazel:{line}: {message} [rejected]\n"));
+            entries.push_str(&format!(
+                "    BUILD.bazel:{line}: {message} [{}]\n",
+                disposition.label()
+            ));
         }
     }
 
@@ -431,17 +919,24 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     }
 }
 
-/// Bazel rule settings that change what the program means. The generated
-/// project always uses edition 2024 with no features or build environment.
-fn build_settings(text: Option<&str>) -> Vec<(usize, &'static str)> {
-    let Some(text) = text else {
-        return Vec::new();
+struct BuildAnalysis {
+    edition: &'static str,
+    findings: Vec<(usize, Disposition, String)>,
+}
+
+/// Bazel rule settings that affect crate semantics. Supported `crate_edition`
+/// values are carried over to `Cargo.toml` when compatible; auxiliary
+/// `errors_test(...)` rules (which test separate negative files outside `src/`)
+/// do not constrain the crate itself.
+fn analyze_build_bazel(text: Option<&str>, has_rt_source: bool) -> BuildAnalysis {
+    let mut analysis = BuildAnalysis {
+        edition: "2024",
+        findings: Vec::new(),
     };
-    let settings: [(&str, &str); 4] = [
-        (
-            "crate_edition",
-            "crate_edition selects an older edition, which changes drop order; the generated project uses edition 2024.",
-        ),
+    let Some(text) = text else {
+        return analysis;
+    };
+    let settings: [(&str, &str); 3] = [
         (
             "crate_features",
             "crate_features turns on cfg features that the generated Cargo.toml does not declare.",
@@ -455,36 +950,232 @@ fn build_settings(text: Option<&str>) -> Vec<(usize, &'static str)> {
             "debug_assertions changes cfg(debug_assertions); Cargo's profiles decide it instead.",
         ),
     ];
-    let mut found = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or("").trim_start();
-        if let Some(value) = code
-            .strip_prefix("deps")
-            .and_then(|s| s.trim_start().strip_prefix('='))
-        {
-            let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
-            if !matches!(
-                compact.trim_end_matches(','),
-                "[]" | "[\"//library/std\"]"
-                    | "[\"@rattle//library/std\"]"
-                    | "['@rattle//library/std']"
-            ) {
-                found.push((
-                    index + 1,
-                    "Bazel deps require manual Cargo dependency resolution.",
-                ));
+    let lines: Vec<&str> = text.lines().collect();
+    let mut paren_depth: usize = 0;
+    let mut current_rule: Option<(String, usize)> = None;
+    let mut saw_edition: Option<&'static str> = None;
+    let mut index = 0;
+    while index < lines.len() {
+        let raw_line = lines[index];
+        let code = raw_line.split('#').next().unwrap_or("");
+        let trimmed = code.trim_start();
+
+        // Update rule context before inspecting attributes on this line if the
+        // rule call opens on this line.
+        let mut next_rule = current_rule.clone();
+        let mut next_depth = paren_depth;
+        update_bazel_rule_state(code, &mut next_rule, &mut next_depth);
+
+        let in_errors_test = current_rule
+            .as_ref()
+            .or(next_rule.as_ref())
+            .is_some_and(|(name, _)| name == "errors_test");
+
+        if !in_errors_test {
+            if let Some(value) = trimmed
+                .strip_prefix("deps")
+                .and_then(|s| s.trim_start().strip_prefix('='))
+            {
+                let start_line = index + 1;
+                let mut list = value.trim().to_owned();
+                if list.starts_with('[') && !list.contains(']') {
+                    while index + 1 < lines.len() {
+                        index += 1;
+                        let next_code = lines[index].split('#').next().unwrap_or("");
+                        update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
+                        let next = next_code.trim();
+                        list.push(' ');
+                        list.push_str(next);
+                        if next.contains(']') {
+                            break;
+                        }
+                    }
+                }
+                if !is_builtin_bazel_deps(&list) {
+                    analysis.findings.push((
+                        start_line,
+                        Disposition::Rejected,
+                        "Bazel deps require manual Cargo dependency resolution.".into(),
+                    ));
+                }
+            }
+            if let Some(value) = trimmed
+                .strip_prefix("crate_edition")
+                .and_then(|s| s.trim_start().strip_prefix('='))
+            {
+                let line_no = index + 1;
+                match parse_cargo_edition(value) {
+                    Some(ed) => {
+                        if let Some(prev) = saw_edition
+                            && prev != ed
+                        {
+                            analysis.findings.push((
+                                line_no,
+                                Disposition::Rejected,
+                                format!(
+                                    "conflicting crate_edition values ({prev:?} vs {ed:?}) in BUILD.bazel."
+                                ),
+                            ));
+                        } else if ed != "2024" && has_rt_source {
+                            analysis.findings.push((
+                                line_no,
+                                Disposition::Rejected,
+                                format!(
+                                    "crate_edition = {ed:?} applies only to .rs files in Rattle while .rt files keep edition 2024; Cargo uses one edition per crate."
+                                ),
+                            ));
+                        } else {
+                            saw_edition = Some(ed);
+                            analysis.edition = ed;
+                            analysis.findings.push((
+                                line_no,
+                                Disposition::Lowered,
+                                format!(
+                                    "crate_edition = {ed:?} carried over to Cargo.toml edition = {ed:?}."
+                                ),
+                            ));
+                        }
+                    }
+                    None => {
+                        analysis.findings.push((
+                            line_no,
+                            Disposition::Rejected,
+                            "crate_edition selects an unsupported Rust edition; expected \"2015\", \"2018\", \"2021\", or \"2024\".".into(),
+                        ));
+                    }
+                }
+            }
+            for (name, message) in settings {
+                if trimmed
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+                {
+                    analysis
+                        .findings
+                        .push((index + 1, Disposition::Rejected, message.into()));
+                }
             }
         }
-        for (name, message) in settings {
-            if code
-                .strip_prefix(name)
-                .is_some_and(|rest| rest.trim_start().starts_with('='))
-            {
-                found.push((index + 1, message));
+        current_rule = next_rule;
+        paren_depth = next_depth;
+        index += 1;
+    }
+    analysis
+}
+
+fn update_bazel_rule_state(
+    code: &str,
+    current_rule: &mut Option<(String, usize)>,
+    paren_depth: &mut usize,
+) {
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
             }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => {
+                quote = Some(b);
+                i += 1;
+            }
+            b'(' => {
+                *paren_depth += 1;
+                i += 1;
+            }
+            b')' => {
+                *paren_depth = paren_depth.saturating_sub(1);
+                if let Some((_, depth)) = current_rule
+                    && *paren_depth <= *depth
+                {
+                    *current_rule = None;
+                }
+                i += 1;
+            }
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let ident = &code[start..i];
+                let mut k = i;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < bytes.len()
+                    && bytes[k] == b'('
+                    && current_rule.is_none()
+                    && !matches!(ident, "load" | "glob")
+                {
+                    *current_rule = Some((ident.to_owned(), *paren_depth));
+                }
+            }
+            _ => i += 1,
         }
     }
-    found
+}
+
+fn parse_cargo_edition(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim().trim_end_matches(',').trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        })?;
+    match unquoted {
+        "2015" => Some("2015"),
+        "2018" => Some("2018"),
+        "2021" => Some("2021"),
+        "2024" => Some("2024"),
+        _ => None,
+    }
+}
+
+fn is_builtin_bazel_deps(raw: &str) -> bool {
+    let trimmed = raw.trim().trim_end_matches(',').trim();
+    let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+        return false;
+    };
+    for item in inner.split(',') {
+        let item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let unquoted = item
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
+        let Some(dep) = unquoted else {
+            return false;
+        };
+        if !matches!(
+            dep,
+            "//library/std"
+                | "//library/core"
+                | "//library/alloc"
+                | "@rattle//library/std"
+                | "@rattle//library/core"
+                | "@rattle//library/alloc"
+        ) {
+            return false;
+        }
+    }
+    true
 }
 
 const MANIFEST: &str = r#"[package]
@@ -504,12 +1195,70 @@ panic = "abort"
 
 #[cfg(test)]
 mod bazel_tests {
+    use crate::convert::Disposition;
+
     #[test]
     fn unknown_bazel_dependencies_are_located() {
         assert_eq!(
-            super::build_settings(Some("# deps = []\n deps = [\":other\"],"))[0].0,
+            super::analyze_build_bazel(Some("# deps = []\n deps = [\":other\"],"), false).findings
+                [0]
+            .0,
             2
         );
-        assert!(super::build_settings(Some("deps = [\"@rattle//library/std\"],")).is_empty());
+        assert!(
+            super::analyze_build_bazel(Some("deps = [\"@rattle//library/std\"],"), false)
+                .findings
+                .is_empty()
+        );
+        assert!(
+            super::analyze_build_bazel(
+                Some("deps = [\n    \"//library/core\",\n    \"//library/std\",\n],"),
+                false
+            )
+            .findings
+            .is_empty()
+        );
+        assert!(
+            super::analyze_build_bazel(Some("deps = [\"//library/core\"],"), false)
+                .findings
+                .is_empty()
+        );
+        assert_eq!(
+            super::analyze_build_bazel(
+                Some("deps = [\n    \"//library/std\",\n    \"//tests/other/shapes\",\n],"),
+                false
+            )
+            .findings[0]
+                .0,
+            1
+        );
+        // Auxiliary errors_test rules testing the crate itself do not reject the crate.
+        let lib_with_err_test = r#"
+rattle_library(
+    name = "gauges",
+    deps = ["//library/std"],
+)
+errors_test(
+    name = "misuses_test",
+    src = "misuses.rs",
+    deps = [
+        ":gauges",
+        "//library/std",
+    ],
+)
+"#;
+        assert!(
+            super::analyze_build_bazel(Some(lib_with_err_test), false)
+                .findings
+                .is_empty()
+        );
+        // Edition 2021 lowers for .rs crates, rejects for .rt crates, and rejects unknown editions.
+        let rs_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), false);
+        assert_eq!(rs_ed.edition, "2021");
+        assert_eq!(rs_ed.findings[0].1, Disposition::Lowered);
+        let rt_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), true);
+        assert_eq!(rt_ed.findings[0].1, Disposition::Rejected);
+        let bad_ed = super::analyze_build_bazel(Some("crate_edition = \"2026\","), false);
+        assert_eq!(bad_ed.findings[0].1, Disposition::Rejected);
     }
 }

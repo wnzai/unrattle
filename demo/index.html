@@ -219,7 +219,7 @@ pub fn c_literal() -&gt; &amp;&#x27;static core::ffi::CStr {
     <tr><td><code>sequences.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
     <tr><td><code>settings_parser.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
     <tr><td><code>shape_report.rt</code></td><td class="okc">converted and ran</td><td></td></tr>
-    <tr><td><code>early_return.rt</code></td><td class="badc">rejected (expected)</td><td>Numeric <code>main</code> exit status needs manual migration to <code>ExitCode</code>.</td></tr>
+    <tr><td><code>early_return.rt</code></td><td class="okc">converted and ran</td><td><code>fn main() -&gt; u8</code> lowered to <code>std::process::ExitCode</code>.</td></tr>
     <tr><td><code>unwrapping-sure.rt</code></td><td class="badc">rejected (expected)</td><td><code>#[total]</code>, <code>#[never_panics]</code>, <code>ensures</code> postconditions, and no <code>#![dialect(Rust)]</code> declaration.</td></tr>
   </tbody>
 </table>

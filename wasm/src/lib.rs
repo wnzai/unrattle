@@ -108,3 +108,160 @@ pub fn migrate(
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::migrate_json;
+
+    #[test]
+    fn wasm_shares_submodule_dialect_and_async_send_diagnostics() {
+        let ok = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nmod helper;\nfn main() {}\n".into(),
+                "src/helper.rt".into(),
+                "pub fn x() -> u8 { 1 }\n".into(),
+            ],
+            true,
+            "submod",
+            Some("deps = [\n \"//library/core\",\n \"//library/std\",\n]".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(ok.contains("\"write\":true"), "{ok}");
+
+        let blocked = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn r(){}\nasync fn f(){\nlet mut x = Rc::new(1);\ndrop(x);\nr().await;\nx = Rc::new(2);\nlet _ = x;\n}\nfn g(_: impl Future<Output=()> + Send){}\nfn main(){g(f());}\n".into(),
+            ],
+            true,
+            "async_send",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            blocked.contains("\"write\":false")
+                && blocked.contains("\"line\":7")
+                && blocked.contains("mut x"),
+            "{blocked}"
+        );
+
+        let audit = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn r(){}\nasync fn f(){\nlet mut x = Rc::new(1);\ndrop(x);\nr().await;\nx = Rc::new(2);\nlet _ = x;\n}\nfn g(_: impl Future<Output=()> + Send){}\nfn main(){g(f());}\n".into(),
+            ],
+            true,
+            "async_send",
+            None,
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            audit.contains("\"write\":true")
+                && audit.contains("\"label\":\"rejected\"")
+                && audit.contains("mut x"),
+            "{audit}"
+        );
+    }
+
+    #[test]
+    fn wasm_supports_exit_code_local_path_and_edition_with_rejections() {
+        // Numeric `fn main() -> u8` lowered to ExitCode, while `-> i32` is rejected.
+        let exit_ok = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn main() -> u8 { return 3; }\n".into(),
+            ],
+            false,
+            "exit_ok",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            exit_ok.contains("\"write\":true")
+                && exit_ok.contains("ExitCode::from")
+                && exit_ok.contains("\"label\":\"lowered\""),
+            "{exit_ok}"
+        );
+        let exit_bad = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn main() -> i32 { 3 }\n".into(),
+            ],
+            false,
+            "exit_bad",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(exit_bad.contains("\"write\":false"), "{exit_bad}");
+
+        // Local #[path] including non-.rs target passes; escaping path rejects.
+        let path_ok = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "#[path = \"./parts/table.in\"]\nmod table;\nfn main() { let _ = table::N; }\n"
+                    .into(),
+                "src/parts/table.in".into(),
+                "pub const N: u8 = 1;\n".into(),
+            ],
+            true,
+            "path_ok",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            path_ok.contains("\"write\":true") && path_ok.contains("\"parts/table.in\""),
+            "{path_ok}"
+        );
+        let path_bad = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "#[path = \"../outside.rs\"]\nmod x;\nfn main() {}\n".into(),
+            ],
+            true,
+            "path_bad",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            path_bad.contains("\"write\":false") && path_bad.contains("escapes"),
+            "{path_bad}"
+        );
+
+        // crate_edition = "2021" carries over for .rs crates and rejects .rt crates.
+        let ed_ok = migrate_json(
+            &["src/main.rs".into(), "fn main() {}\n".into()],
+            true,
+            "ed_ok",
+            Some("program_test(\n    name = \"ed\",\n    crate_edition = \"2021\",\n    deps = [\"//library/std\"],\n)\n".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            ed_ok.contains("\"write\":true") && ed_ok.contains("edition = \\\"2021\\\""),
+            "{ed_ok}"
+        );
+        let ed_bad = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nfn main() {}\n".into(),
+            ],
+            true,
+            "ed_bad",
+            Some("program_test(\n    name = \"ed\",\n    crate_edition = \"2021\",\n    deps = [\"//library/std\"],\n)\n".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            ed_bad.contains("\"write\":false") && ed_bad.contains("applies only to .rs"),
+            "{ed_bad}"
+        );
+    }
+}
