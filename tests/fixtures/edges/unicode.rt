@@ -1,0 +1,3 @@
+#![dialect(Rust)]
+/* /* requires */ ensures */
+fn main() { let 世界 = r#"requires ensures #![dialect(Rust)]"#; println!("{世界} 🦀"); }

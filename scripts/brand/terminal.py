@@ -9,7 +9,7 @@ captured output, typed out command by command. Render it to a GIF with agg
     agg --font-size 15 --theme 101216,c9d1dc terminal.cast docs/assets/terminal.gif
 
 Needs cargo on PATH. Every line in the image is captured from these commands;
-the reject step is filtered to the report lines with grep-like matching.
+the expected output and successful Cargo run are checked before rendering.
 """
 import html
 import os
@@ -25,8 +25,6 @@ OUT = pathlib.Path(sys.argv[2])
 CAST = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
 
 work = pathlib.Path(tempfile.mkdtemp())
-shutil.copytree(ROOT / "tests/fixtures/official/first_programs/word_frequency", work / "word_frequency")
-shutil.copy(ROOT / "tests/fixtures/rejected/linear_drop.rt", work)
 env = dict(os.environ, PATH=os.path.dirname(BIN) + os.pathsep + os.environ["PATH"])
 
 
@@ -39,22 +37,10 @@ def run(shown, actual=None, keep=None, cwd=work):
     return shown, lines, result.returncode
 
 
-steps = [
-    ("Create an example crate", [run("unrattle new hello")]),
-    ("Convert it and run the Rust", [
-        run("unrattle convert hello --out hello-rs"),
-        run("cd hello-rs && cargo run -q"),
-    ]),
-    ("Upstream program: output matches expected.txt", [
-        run("unrattle convert word_frequency --out wf-rs"),
-        run("cd wf-rs && cargo run -q | diff - ../word_frequency/expected.txt && echo identical",
-            "cd wf-rs && cargo run -q 2>/dev/null | diff - ../word_frequency/expected.txt && echo identical"),
-    ]),
-    ("Strict mode rejects what it cannot translate, with the line", [
-        run("unrattle convert linear_drop.rt --out drop-rs",
-            keep=lambda line: "[rejected]" in line or "No project written" in line),
-    ]),
-]
+command = run("unrattle new hello && unrattle hello --run")
+if command[2] or not all(any(key in line for line in command[1]) for key in ("total area 19", "cargo run: OK")):
+    raise RuntimeError(command)
+steps = [("UnRattle  /  Rattle → Rust 2024", [command])]
 shutil.rmtree(work)
 
 WIDTH, PAD, LINE, CHARS = 1000, 24, 19, 112
@@ -78,7 +64,7 @@ rows.pop()
 height = 44 + PAD + LINE * len(rows) + PAD
 parts = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" viewBox="0 0 {WIDTH} {height}" role="img" aria-labelledby="t d">
 <title id="t">UnRattle terminal session</title>
-<desc id="d">Recorded output of unrattle new, unrattle convert, cargo run matching upstream expected output, and a strict-mode rejection that names line 3.</desc>
+<desc id="d">unrattle new hello and unrattle hello --run print total area 19 and cargo run: OK.</desc>
 <style>
 text{{font:13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}}
 .title{{fill:#8f98a8}}.cmd{{fill:#f4efe6}}.p{{fill:#f08a4b}}.out{{fill:#c9d1dc}}.bad{{fill:#ff9a9a}}

@@ -1,63 +1,67 @@
 <div align="center">
 
+<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+
+# UnRattle
+
+### 拖入 · 转换 · 直跑。
+
+一条命令将 Anthropic Rattle 转成可运行的 Rust 2024 Cargo 项目。
+
+**&lt;2 MB CLI · 10.7 ms / 1,000 行 (v0.3.0) · 76/97 上游一致 · 270 KB WASM**
+
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
+
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">▶ 浏览器试用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN">🌐 官方网站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 讨论区</a></h4>
+
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
-  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
+  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
 </picture>
 
-### 一条命令将 Rattle 转成可运行的 Rust 2024 Cargo 项目。
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN"><img src="docs/assets/playground-demo.gif" width="1000" alt="浏览器试用 · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
 
-也可在浏览器中拖入文件、文件夹或导入公开的 GitHub .rt 链接，预览并下载 ZIP。
+<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
 
-本地转换无需联网 · `MIGRATION.md` · `#![dialect(Rust)]`
+</div>
 
-**`unrattle new hello && unrattle hello --run`**
+## 受限于 Rattle / Bazel
 
-[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
-[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
-[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+- Cargo 无法直接读取 .rt 文件。
+- Bazel 构建目标需要改写为 Cargo 清单。
+- 形式化证明需要人工复核。
+
+| 🔴 受限于 Rattle / Bazel | ⚡ UnRattle |
+| --- | --- |
+| `.rt` | 在浏览器预览 Rust。 |
+| `BUILD.bazel` | 下载完整的 Cargo ZIP。 |
+| `requires` / `ensures` | 从 MIGRATION.md 定位每个阻塞项。 |
+
+## 🤖 一句话让 AI 助手完成安装
+
+**Claude Code · Codex**
+
+> 从官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
+
+```sh
+unrattle new hello && unrattle hello --run
+```
 
 **[▶ 在线试用](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN) · [快速开始](#快速开始) · [安装](docs/installation.md) · [官网](https://wunianze666-netizen.github.io/unrattle/?lang=zh-CN) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html)**
 
 [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
 
-</div>
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-  <img src="docs/assets/hero.svg" alt="上游 Rattle word_frequency 源码与 UnRattle 生成的 Rust 对照，只有 dialect 一行发生变化。97 个上游程序中 76 个转换后输出完全一致，速度为每千行 10.7 ms。" width="1200" />
-</picture>
-</div>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN"><b>▶ 在浏览器里直接试用</b></a>
-  <br />
-  <sub>无需安装。转换器以 WebAssembly 在本地运行，代码不会上传。</sub>
-</p>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-CN">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
-      <img src="docs/assets/playground.png" alt="UnRattle 在线试用：左侧为 Rattle 源码，第 3、5 行被标为拒绝；右侧为 strict 模式报告，可切换 strict、checked、audit 三种模式。" width="900" />
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <img src="docs/assets/terminal.gif" alt="终端动图：unrattle new、unrattle convert、cargo run 输出与上游 expected.txt 一致，以及 strict 模式拒绝 linear_drop.rt 第 3 行。" width="860" />
-  <br />
-  <sub>终端动图，用 <a href="https://github.com/asciinema/agg">agg</a> 根据真实命令输出生成（<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>）：<code>new</code>、转换、<code>cargo run</code> 与上游一致、strict 模式报出行号的拒绝。</sub>
-</p>
-
 > **证明不会自动继承。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件和
 > 复杂 proof 必须人工迁移；UnRattle 只报告它们，不做翻译。
 
-## `unrattle <target>` · v0.3.0
+## `unrattle <target>` · v0.4.0
 
 省略 `--out` 会新建同级目录（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），链接输入写到当前目录下。若目标已存在，请用 `--out` 另选目录。转换后可用 `--check` 检查编译，或用 `--run` 直接运行。Cargo 失败时返回 1，保留项目。两者均不能与 `--audit` 合用。
 
@@ -89,9 +93,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 体积 | 线上 v0.2.0 的 `unrattle_wasm_bg.wasm`（Pages workflow 在 Linux 上构建）：830,131 字节，**gzip -9 后 266 KB**（265,802 字节），GitHub Pages 以 gzip 传输 273 KB（272,852 字节）；另有 2.8 KB（gzip）JS 胶水代码。本机 macOS v0.3.0 构建为 830,131 字节，gzip -9 后 266 KB（265,859 字节）。 |
-| 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 10.7 ms） |
-| wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 177/177 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
+| WebAssembly 体积 | macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS |
+| 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 30.2 ms） |
+| wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 192/192 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
 
 复现命令如下。
 
@@ -118,17 +122,17 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
   模块解析、目标平台相关行为，以及 Rattle 标准库差异都需要人工复核。
 - **实测数字。** 在上游 Rattle 提交 `3237c14` 上，`rattle/tests` 与 `rattle/examples`
   中带 `expected.txt` 和 `src/` 的 97 个程序里，76 个（78%）转换、构建后输出与上游
-  完全一致，19 个被拒绝并给出报告，2 个转换后无法构建。`tests/cli.rs` 有 15 个集成
+  完全一致，20 个被拒绝并给出报告，1 个转换后无法构建。`tests/cli.rs` 有 18 个集成
   测试，覆盖全部 26 个上游 `first_programs`、12 个示例 crate 和 10 个必须被拒绝的
   输入。测量方法与转换速度见 [README](README.md#upstream-measurements)。
 
 ## 上游实测
 
-2026-12-22 在 Apple M5 上以 release 构建测量 [Rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`。在 `rattle/tests` 与 `rattle/examples` 中，76/97 个程序输出一致，0 个输出不同，`tests/first_programs` 为 26/26。含 `src/main.*` 或 `src/lib.*` 的目录中有 166/690（24%）通过 strict，其余多数是含契约和证明的普通 Rattle 程序。
+2026-12-22 在 Apple M5 上以 release 构建测量 [Rattle](https://github.com/anthropics/rattle) 提交 `3237c1496bb7566637d2bacf51c67d8c984d4e56`。在 `rattle/tests` 与 `rattle/examples` 中，76/97 个程序输出一致，0 个输出不同，`tests/first_programs` 为 26/26。含 `src/main.*` 或 `src/lib.*` 的目录中有 165/690（24%）通过 strict，其余多数是含契约和证明的普通 Rattle 程序。
 
-两项构建失败分别是 `language/futures/many_awaits`（Future 仅在 Rattle 中满足 `Send`）和 `language/hidden/stores`（用作 `dyn` 的 trait 含 `async fn`）。语法检查无法发现这两类问题。
+❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
 
-CLI 转换 690 个 crate 共 76,595 行耗时 2.97 秒，每千行 38.8 ms，含每个 crate 启动一次进程的时间。以审计模式处理 `rattle/library/std` 的 76,975 行耗时 0.82 秒，每千行 10.7 ms。
+CLI 转换 690 个 crate 共 76,595 行耗时 3.92 秒，每千行 51.2 ms，含每个 crate 启动一次进程的时间。以审计模式处理 `rattle/library/std` 的 76,975 行耗时 2.33 秒，每千行 30.2 ms。
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle
@@ -151,7 +155,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-v0.3.0 包含 `unrattle new` 和迁移修复。
+v0.4.0 包含 `unrattle new` 和迁移修复。
 
 遇到无法翻译的写法时，`convert` 不写任何文件，按 `文件:行号: 原因 [rejected]`
 逐条报告并以状态 1 退出；用法或 I/O 错误退出码为 2。`--out` 必须是输入目录之外的

@@ -141,6 +141,8 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
+          Strict mode detects async trait objects across files. The macOS arm64 CLI measures 771,040 bytes locally. The smaller release build trades throughput for size on large crates.
+
           Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
           Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.
           Try the [WebAssembly Playground](https://wunianze666-netizen.github.io/unrattle/playground/) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.

@@ -106,3 +106,22 @@ caption{text-align:left;caption-side:bottom;padding-top:.6rem}
 #lang{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.3rem .65rem}
 body{overflow-wrap:anywhere}
 nav{min-width:0}
+
+/* The artwork follows the system appearance even without JavaScript. */
+body{background:radial-gradient(ellipse at 78% 240px,color-mix(in srgb,var(--acc) 9%,transparent),transparent 620px),var(--bg)}
+header.bar{position:sticky;top:0;z-index:3;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(22px)}
+section{scroll-margin-top:6rem}
+.hero{gap:2rem;padding-block:4rem}
+.hero>div{min-width:0}
+.eyebrow{display:inline-block;font:650 .86rem var(--mono);color:var(--acc);margin-bottom:1.2rem}
+.hero h1{font-size:clamp(2.25rem,4.6vw,4.3rem);letter-spacing:-.052em;text-wrap:balance;overflow-wrap:anywhere}
+.lede{font-size:1.04rem}
+.hero-media img,.pg-shot img,.term,.stats li{border-radius:1.25rem;box-shadow:0 16px 48px #10121614}
+.hero .cmd{display:flex;align-items:center;justify-content:space-between;gap:.4rem;border-radius:2rem;padding:.55rem .75rem .55rem 1rem}
+.hero pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#copy-command{background:var(--panel);color:var(--acc);border:1px solid var(--line);border-radius:50%;font:1.35rem/1.5 system-ui;cursor:pointer;min-width:2.2rem}
+.cta .btn{border-radius:2rem;font-size:.88rem;padding:.6rem 1rem}
+.cta .ghost{border:1px solid var(--line);background:var(--panel)}
+.facts li{line-height:1.4;background:var(--panel);border-radius:.7rem}
+@media(min-width:960px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr)}}
+@media(max-width:650px){header.bar nav{display:none}.hero{padding-block:2rem}.hero-media{grid-row:1}.cta{gap:.5rem}.term img{min-width:0}}

@@ -311,6 +311,9 @@ fn migrate(
             .success();
         status = format!(" cargo {cmd}: {}.", if ok { "OK" } else { "failed" });
     }
+    if !ok {
+        eprintln!("Review the Cargo diagnostics above and MIGRATION.md before retrying.");
+    }
     let path = slash(out);
     let shown = if path
         .bytes()

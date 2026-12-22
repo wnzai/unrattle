@@ -1,0 +1,4 @@
+#![dialect(Rust)]
+mod z;
+type Object = Box<dyn crate::z::Store>;
+fn main() {}

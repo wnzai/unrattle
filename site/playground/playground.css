@@ -66,3 +66,12 @@ button:hover,select:hover{border-color:var(--acc)}
 #imports [type=submit]{background:var(--acc);color:var(--acc-ink);font-weight:650}
 #generated,#file{max-width:100%}
 .privacy{overflow-wrap:anywhere}
+
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 87%,transparent);backdrop-filter:blur(20px)}
+body{background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--acc) 8%,transparent),transparent 65%),var(--bg)}
+.pane{border-radius:16px;box-shadow:0 8px 30px #0e152310}
+.pane-head{padding:.8rem;background:color-mix(in srgb,var(--panel) 86%,var(--bg))}
+button,select,#url{border-radius:10px}
+#download{font-weight:650}
+#imports{border-radius:16px}
+@media(max-width:760px){.bar{position:static}.controls,.controls label,select,.tabs{max-width:100%;min-width:0}.tabs{flex-wrap:wrap}}

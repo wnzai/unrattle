@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Migrate Rattle to portable Rust</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="apple-touch-icon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
 <meta property="og:description" content="Rattle's Rust dialect in, a plain Rust 2024 Cargo project out. 76 of 97 upstream programs match byte for byte.">
@@ -21,7 +21,7 @@
 <a class="skip" href="#main" data-text="skip">Skip to content</a>
 <header class="bar wrap">
   <a class="brand" href="./" aria-label="UnRattle">
-    <img src="favicon.svg" width="32" height="32" alt="">
+    <img src="apple-touch-icon.png" width="32" height="32" alt="">
     <span><span class="un">Un</span>Rattle</span>
   </a>
   <nav aria-label="Main">
@@ -40,9 +40,9 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div>
-      <h1 id="hero-title" data-text="hero">Migrate Rattle to <em>portable Rust</em>.</h1>
+      <span class="eyebrow">UnRattle &nbsp; / &nbsp; v0.4.0</span><h1 id="hero-title">Drop → Convert → Run.</h1>
       <p class="lede" data-text="lead">Convert Rattle to a runnable Rust 2024 Cargo project in one command. Drop a file or folder into the browser, or import a public GitHub .rt link, preview the files and download the ZIP.</p>
-      <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle hello --run</code></pre></div>
+      <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle new hello &amp;&amp; unrattle hello --run</code></pre><button id="copy-command" type="button" aria-label="Copy">⧉</button></div>
       <div class="cta">
         <a class="btn primary" href="playground/" data-text="try">Drop .rt or paste a GitHub link → Cargo ZIP</a>
         <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
@@ -51,15 +51,13 @@
       </div>
       <ul class="facts" aria-label="Key properties">
         <li data-text="match">76/97 upstream programs match</li>
-        <li data-text="speed">10.7 ms per 1,000 lines</li>
-        <li data-text="offline">Local files work offline</li>
-        <li data-text="compiler">No Rattle compiler</li>
-        <li data-text="proof">No proof carryover</li>
+        <li data-text="speed">10.7 ms (v0.3.0) per 1,000 lines</li>
+        <li>CLI &lt;2 MB · macOS arm64</li><li>WASM 270 KB · gzip</li>
       </ul>
     </div>
     <picture class="hero-media">
-      <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-      <img src="assets/hero.svg" width="1200" height="620" alt="Upstream Rattle word_frequency source next to the Rust that UnRattle generates; only the dialect line changes. 76 of 97 upstream programs print identical output after conversion, at 10.7 ms per 1,000 lines.">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
+      <img src="assets/hero-light.webp" width="1440" height="810" alt="Rattle → Rust 2024">
     </picture>
   </section>
 
@@ -67,12 +65,9 @@
     <h2 id="playground-title" data-text="try">Try it in your browser</h2>
     <p data-text="online">The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
     <a class="pg-shot" href="playground/">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/playground-dark.png">
-        <img src="assets/playground.png" width="1280" height="820" loading="lazy" alt="UnRattle Playground: Rattle source on the left with rejected lines 3 and 5 highlighted, the strict-mode report on the right.">
-      </picture>
+      <img src="assets/playground-demo.gif" width="1120" height="730" loading="lazy" alt="UnRattle Playground">
     </a>
-    <p class="note" data-text="size">266 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
+    <p class="note" data-text="size">270 KB of WebAssembly (gzip). Converts about 21 ms per 1,000 lines in Chrome. Output is byte-identical to the CLI.</p>
   </section>
 
   <section id="example" class="wrap" aria-labelledby="example-title">
@@ -139,7 +134,7 @@
 <span class="p">$ </span>unrattle hello --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
     <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">
-      <img src="assets/terminal.gif" width="1011" height="709" loading="lazy" alt="Animated terminal recording: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3.">
+      <img src="assets/terminal.gif" loading="lazy" alt="unrattle new hello &amp;&amp; unrattle hello --run">
     </figure>
     <div class="two">
       <div>
@@ -164,15 +159,15 @@ unrattle --help</code></pre></div>
     <ul class="stats">
       <li><strong>76/97</strong><span data-text="programs">upstream programs with <code>expected.txt</code> convert, build and print byte-identical output (Rattle <code>3237c14</code>)</span></li>
       <li><strong>26/26</strong><span data-text="first">upstream <code>tests/first_programs</code> match, checked by the integration suite on every push</span></li>
-      <li><strong>10.7 ms</strong><span data-text="per">per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
+      <li><strong>30.2 ms</strong><span data-text="per">per 1,000 lines on <code>rattle/library/std</code> (76,975 lines, Apple M5)</span></li>
     </ul>
     <table>
       <caption class="note" data-text="measure">Measured 2026-12-22. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wunianze666-netizen/unrattle#upstream-measurements">upstream measurements</a>.</caption>
       <thead><tr><th scope="col" data-text="corpus">Upstream programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
       <tbody>
         <tr><td>76</td><td data-text="equal">Output matches upstream <code>expected.txt</code></td></tr>
-        <tr><td>19</td><td data-text="denied">Rejected with file, line and reason, nothing written</td></tr>
-        <tr><td>2</td><td data-text="fail">Convert but fail to build (Rust-only <code>Send</code> and dyn rules)</td></tr>
+        <tr><td>20</td><td data-text="denied">Rejected with file, line and reason, nothing written</td></tr>
+        <tr><td>1</td><td data-text="fail">Convert but fail to build (Rust-only <code>Send</code> rules)</td></tr>
         <tr><td>0</td><td data-text="different">Print different output</td></tr>
       </tbody>
     </table>

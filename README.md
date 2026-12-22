@@ -1,64 +1,68 @@
 <div align="center">
 
+<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+
+# UnRattle
+
+### Drop → Convert → Run.
+
+Convert Anthropic Rattle to a runnable Rust 2024 Cargo project in one command.
+
+**&lt;2 MB CLI · 10.7 ms / 1,000 lines (v0.3.0) · 76/97 upstream matches · 270 KB WASM**
+
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
+
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=en">▶ Try in Browser (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=en">🌐 Official Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Discussions</a></h4>
+
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
-  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
+  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
 </picture>
 
-### Convert Rattle to a runnable Rust 2024 Cargo project in one command.
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=en"><img src="docs/assets/playground-demo.gif" width="1000" alt="Try in Browser · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
 
-Drop a file or folder into the browser, or import a public GitHub .rt link, preview the files and download the ZIP.
+<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
 
-Local files work offline · `MIGRATION.md` · `#![dialect(Rust)]`
+</div>
 
-**`unrattle new hello && unrattle hello --run`**
+## Locked in Rattle / Bazel
 
-[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
-[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
-[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+- Cargo cannot read .rt files.
+- Bazel targets need a Cargo manifest.
+- Proofs need manual review.
+
+| 🔴 Locked in Rattle / Bazel | ⚡ UnRattle |
+| --- | --- |
+| `.rt` | Preview Rust in the browser. |
+| `BUILD.bazel` | Download a complete Cargo ZIP. |
+| `requires` / `ensures` | Find each blocker in MIGRATION.md. |
+
+## 🤖 One-Sentence Setup with Your AI Agent
+
+**Claude Code · Codex**
+
+> Install UnRattle from the official [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest) release, verify its checksum, and convert the current Rattle directory to a new sibling Cargo project in strict mode without running the code. Summarize MIGRATION.md.
+
+```sh
+unrattle new hello && unrattle hello --run
+```
 
 **[▶ Try in browser](https://wunianze666-netizen.github.io/unrattle/playground/) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html)**
 
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-</div>
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-  <img src="docs/assets/hero.svg" alt="Upstream Rattle word_frequency source next to the Rust that UnRattle generates; only the dialect line changes. 76 of 97 upstream programs print identical output after conversion, at 10.7 ms per 1,000 lines." width="1200" />
-</picture>
-</div>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/"><b>▶ Try it in your browser</b></a>
-  <br />
-  <sub>No install. The converter runs locally as WebAssembly; your code is never uploaded.</sub>
-</p>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
-      <img src="docs/assets/playground.png" alt="UnRattle Playground: Rattle source on the left with rejected lines 3 and 5 highlighted, the strict-mode report on the right, and strict, checked and audit mode switches." width="900" />
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <img src="docs/assets/terminal.gif" alt="Animated terminal recording: unrattle new, unrattle convert, cargo run, output identical to upstream expected.txt, and a strict-mode rejection naming linear_drop.rt line 3." width="860" />
-  <br />
-  <sub>Recording rendered with <a href="https://github.com/asciinema/agg">agg</a> from real command output (<a href="scripts/brand/gif.sh"><code>scripts/brand/gif.sh</code></a>): <code>new</code>, convert, <code>cargo run</code> matching upstream, and a strict rejection with its line number.</sub>
-</p>
-
 > **Proofs are not inherited.** The generated Rust carries none of Rattle's
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
 
-## `unrattle <target>` · v0.3.0
+## `unrattle <target>` · v0.4.0
 
 Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
 
@@ -93,9 +97,9 @@ Baseline measured on 2026-12-22, Apple M5, headless Chrome, against the deployed
 
 | | |
 | --- | --- |
-| WebAssembly size | Deployed v0.2.0 `unrattle_wasm_bg.wasm` (built by the Pages workflow on Linux): 830,131 bytes, **266 KB with gzip -9** (265,802 bytes), 273 KB (272,852 bytes) as served by GitHub Pages with gzip; plus 2.8 KB gzipped JS glue. The local macOS v0.3.0 build is 830,131 bytes, 266 KB (265,859 bytes) with gzip -9. |
-| Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 10.7 ms) |
-| wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 177/177 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
+| WebAssembly size | macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS |
+| Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
+| wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 192/192 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
 Reproduce:
 
@@ -134,7 +138,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-v0.3.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
+v0.4.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 
@@ -168,8 +172,8 @@ UnRattle never overwrites existing files.
   rejected construct is listed with its file, line and reason.
 - **Measured on upstream.** On Rattle commit `3237c14`, 76 of the 97 upstream
   programs that have an `expected.txt` and a `src/` convert, build and print
-  exactly the expected output. 19 are blocked with a report and 2 convert but
-  fail to build. See [Upstream measurements](#upstream-measurements).
+  exactly the expected output. 20 are blocked with a report and 1 converts but
+  fails to build. See [Upstream measurements](#upstream-measurements).
 - **No proof carryover.** Rattle's formal guarantees do not transfer to the
   generated Rust. Checked mode adds runtime assertions for one narrow contract
   pattern, and they only fire on executed calls.
@@ -252,7 +256,7 @@ cargo fmt --check
 cargo test --offline --locked -- --nocapture
 ```
 
-`tests/cli.rs` holds 15 integration tests. They build and run generated projects
+`tests/cli.rs` holds 18 integration tests. They build and run generated projects
 offline:
 
 - all 26 upstream `tests/first_programs`, unmodified, whose stdout must match
@@ -275,17 +279,15 @@ at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release bui
 
 | Corpus | Result |
 | --- | --- |
-| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76/97 match upstream output (78%), 19 blocked with a report, 2 convert but fail to build, 0 print different output |
+| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76/97 match upstream output (78%), 20 blocked with a report, 1 converts but fails to build, 0 print different output |
 | `tests/first_programs` (26) | 26 match upstream output |
-| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 166/690 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 165/690 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
 
-The two build failures are `language/futures/many_awaits` (a future that is
-`Send` in Rattle but not in Rust) and `language/hidden/stores` (an `async fn` in
-a trait used as `dyn`). UnRattle checks syntax only, so it cannot detect these.
+Only `language/futures/many_awaits` still fails to build. Its future is `Send` in Rattle only. Strict mode now rejects `language/hidden/stores` at `src/main.rs:56`.
 
-Speed: converting all 690 crate directories, 76,595 source lines, takes 2.97 s,
-38.8 ms per 1,000 lines including one process start per crate. On a single large
-input, `rattle/library/std` (76,975 lines, audit mode), it takes 0.82 s, 10.7 ms
+Speed: converting all 690 crate directories, 76,595 source lines, takes 3.92 s,
+51.2 ms per 1,000 lines including one process start per crate. On a single large
+input, `rattle/library/std` (76,975 lines, audit mode), it takes 2.33 s, 30.2 ms
 per 1,000 lines.
 
 To reproduce:

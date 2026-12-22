@@ -198,6 +198,8 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     let mut blocked = 0;
     let mut proof_files = 0;
     let mut saw_source = false;
+    let mut pending = Vec::new();
+    let mut definitions = std::collections::BTreeSet::new();
     for file in files {
         let display = if kind_is_dir {
             file.as_path()
@@ -236,6 +238,7 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         let mut converted = match &source {
             Ok(source) => convert::convert(source, extension(&file) == Some("rt"), entry, mode),
             Err(error) => Conversion {
+                traits: Default::default(),
                 rust: String::new(),
                 main: false,
                 findings: vec![convert::Finding {
@@ -290,7 +293,7 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                 }
             }
         }
-        converted.findings.sort_by_key(|item| item.line);
+
         let target = if !kind_is_dir {
             PathBuf::from(
                 if !single_library && (converted.main || stem == Some(OsStr::new("main"))) {
@@ -302,6 +305,22 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         } else {
             relative.with_extension("rs")
         };
+        definitions.extend(converted.traits.definitions.drain(..));
+        pending.push((display.to_owned(), target, converted, custom));
+    }
+    // Resolve after all modules have been visited, independent of filename order.
+    for (display, target, mut converted, custom) in pending {
+        let display = display.as_path();
+        for (line, name) in converted.traits.objects {
+            if definitions.contains(&name) {
+                converted.findings.push(convert::Finding {
+                    line,
+                    disposition: Disposition::Rejected,
+                    message: format!("dyn {name} is not dyn-compatible because trait {name} declares an async fn. Return Pin<Box<dyn Future<Output = T> + '_>> or use async-trait."),
+                });
+            }
+        }
+        converted.findings.sort_by_key(|item| item.line);
         let mut failed = false;
         for finding in converted.findings {
             located.push(Entry {

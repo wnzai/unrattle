@@ -1,62 +1,66 @@
 <div align="center">
 
+<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+
+# UnRattle
+
+### 놓기 → 변환 → 실행.
+
+명령 하나로 Anthropic Rattle을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하세요.
+
+**&lt;2 MB CLI · 10.7 ms / 1,000 줄 (v0.3.0) · 76/97 출력 일치 · 270 KB WASM**
+
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
+
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko">▶ 브라우저에서 체험 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=ko">🌐 공식 사이트</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 토론</a></h4>
+
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
-  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
+  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
 </picture>
 
-### 명령 하나로 Rattle을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하세요.
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko"><img src="docs/assets/playground-demo.gif" width="1000" alt="브라우저에서 체험 · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
 
-브라우저에 파일이나 폴더를 놓거나 공개 GitHub .rt 링크를 가져와 미리 보고 ZIP으로 저장할 수 있습니다.
+<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
 
-로컬 변환은 오프라인 지원 · `MIGRATION.md` · `#![dialect(Rust)]`
+</div>
 
-**`unrattle new hello && unrattle hello --run`**
+## Rattle / Bazel의 제약
 
-[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
-[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
-[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+- Cargo는 .rt 파일을 읽지 못합니다.
+- Bazel 대상에는 Cargo 매니페스트가 필요합니다.
+- 증명은 직접 검토해야 합니다.
+
+| 🔴 Rattle / Bazel의 제약 | ⚡ UnRattle |
+| --- | --- |
+| `.rt` | 브라우저에서 Rust를 확인합니다. |
+| `BUILD.bazel` | Cargo 프로젝트를 ZIP으로 받습니다. |
+| `requires` / `ensures` | MIGRATION.md에서 문제 위치를 찾습니다. |
+
+## 🤖 한 문장으로 AI 에이전트에 설치 요청하기
+
+**Claude Code · Codex**
+
+> 공식 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest) 릴리스의 체크섬을 확인하고 UnRattle을 설치한 뒤 현재 Rattle 폴더를 엄격 모드로 같은 상위 폴더의 새 Cargo 프로젝트로 변환하고 실행 없이 MIGRATION.md를 요약해 주세요.
+
+```sh
+unrattle new hello && unrattle hello --run
+```
 
 **[▶ 온라인 실습](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko) · [빠른 시작](#quick-start) · [설치](docs/installation.md) · [웹사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [지원 목록](docs/support-matrix.md) · [측정 결과](#upstream-measurements) · [오프라인 데모](demo/index.html)**
 
 [변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
 
-</div>
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-  <img src="docs/assets/hero.svg" alt="word_frequency · 원본 프로그램 76/97개 출력 일치 · 1,000줄당 10.7 ms" width="1200" />
-</picture>
-</div>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko"><b>▶ 브라우저에서 사용해 보기</b></a>
-  <br />
-  <sub>WebAssembly가 브라우저 안에서 실행됩니다. 코드는 외부로 전송되지 않습니다.</sub>
-</p>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
-      <img src="docs/assets/playground.png" alt="온라인 실습 · Rattle 소스 → Rust · MIGRATION.md" width="900" />
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <img src="docs/assets/terminal.gif" alt="터미널 실행 예 · unrattle new → convert → cargo run · linear_drop.rt:3" width="860" />
-  <br />
-  <sub>터미널 실행 예 · <a href="https://github.com/asciinema/agg">agg</a> · <a href="scripts/brand/gif.sh">scripts/brand/gif.sh</a> · new → convert → cargo run = expected.txt · strict → linear_drop.rt:3</sub>
-</p>
-
 > 증명은 이전되지 않습니다. 생성된 Rust에는 Rattle의 형식적 보장이 없습니다. 검사 모드는 특정 형태의 계약만 런타임 단언문으로 바꾸며 실제 호출에만 적용합니다. AnTT 파일과 복잡한 증명은 직접 이전해야 합니다. 파일, 줄, 사유만 보고합니다.
 
-## `unrattle <target>` · v0.3.0
+## `unrattle <target>` · v0.4.0
 
 `--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
 
@@ -82,10 +86,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages v0.2.0 · `unrattle_wasm_bg.wasm` · 830,131 B · **266 KB (265,802 B, gzip -9)** · 273 KB (272,852 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS v0.3.0 · 830,131 B → 266 KB (265,859 B, gzip -9)
-- `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
-- 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 177/177회, 원본 크레이트 690개에서 2,070/2,070회입니다.
+- macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
+- `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
+- 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 192/192회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
 ### 재현 방법
 
@@ -120,7 +123,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.3.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.4.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
@@ -189,7 +192,7 @@ contracts.rt:4: requires requires migration because strict conversion cannot pre
 
 ## 오프라인 테스트
 
-Rust 1.88 이상이 필요합니다. 의존성이 포함되어 오프라인으로 빌드할 수 있습니다. 의존성은 `vendor/`에 포함되며 `.cargo/config.toml`이 crates.io 대신 이 경로를 사용합니다. `tests/cli.rs`의 통합 테스트 15개는 오프라인으로 생성물을 빌드하고 실행합니다. 수정하지 않은 원본 26개와 영역별 예제 12개의 표준 출력을 `expected.txt`와 바이트 단위로 비교하고 거부 입력 10개에서 줄과 사유, 출력 파일이 없음을 확인합니다. 도움말, 버전, 사용 오류, 종료 코드, `new`, 덮어쓰기 방지도 검사합니다.
+Rust 1.88 이상이 필요합니다. 의존성이 포함되어 오프라인으로 빌드할 수 있습니다. 의존성은 `vendor/`에 포함되며 `.cargo/config.toml`이 crates.io 대신 이 경로를 사용합니다. `tests/cli.rs`의 통합 테스트 18개는 오프라인으로 생성물을 빌드하고 실행합니다. 수정하지 않은 원본 26개와 영역별 예제 12개의 표준 출력을 `expected.txt`와 바이트 단위로 비교하고 거부 입력 10개에서 줄과 사유, 출력 파일이 없음을 확인합니다. 도움말, 버전, 사용 오류, 종료 코드, `new`, 덮어쓰기 방지도 검사합니다.
 
 ```sh
 cargo fmt --check
@@ -206,19 +209,19 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-`expected.txt`와 `src/`가 있는 프로그램 97개 중 76개(78%)의 출력이 일치했고 19개는 보고서와 함께 거부됐으며 2개는 빌드에 실패했습니다. 출력 불일치는 0개입니다. 진입점이 있는 크레이트 690개 중 166개(24%)가 엄격 모드를 통과했습니다. 나머지 대부분은 계약과 증명이 있는 일반 Rattle입니다.
+`expected.txt`와 `src/`가 있는 프로그램 97개 중 76개(78%)의 출력이 일치했고 20개는 보고서와 함께 거부됐으며 1개는 빌드에 실패했습니다. 출력 불일치는 0개입니다. 진입점이 있는 크레이트 690개 중 165개(24%)가 엄격 모드를 통과했습니다. 나머지 대부분은 계약과 증명이 있는 일반 Rattle입니다.
 
 | Rattle | 결과 |
 | --- | --- |
 | `expected.txt` | 원본 프로그램 76/97개 출력 일치 |
 | `tests/first_programs` | 26/26 |
-| strict | 166/690 |
-| 변환 후 빌드 실패(Rust의 `Send` 및 dyn 규칙) | `language/futures/many_awaits`, `language/hidden/stores` |
+| strict | 165/690 |
+| 변환 후 빌드 실패(Rust의 `Send` 규칙) | `language/futures/many_awaits` |
 
-첫 사례의 Future는 Rattle에서만 `Send`입니다. 두 번째는 `dyn`으로 쓰는 트레이트에 `async fn`이 있습니다. 구문 검사로는 감지할 수 없습니다. 전체 시간에는 크레이트별 프로세스 시작 시간이 포함됩니다.
+❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
 
-- CLI · 690 crates · 76,595 LOC · 2.97 s · 38.8 ms / 1,000 LOC
-- CLI · `rattle/library/std` · audit · 76,975 LOC · 0.82 s · 10.7 ms / 1,000 LOC
+- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
+- CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

@@ -45,7 +45,7 @@ jobs:
           node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle \
             tests/fixtures/samples/* tests/fixtures/rejected/* tests/fixtures/*.rt \
             tests/fixtures/official/*.rt tests/fixtures/official/first_programs/* \
-            tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
+            tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
       - name: Playground end-to-end test (headless Chrome)
         run: |
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &

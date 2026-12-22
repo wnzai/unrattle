@@ -1,0 +1,2 @@
+#![dialect(Rust)]
+pub trait Store { async fn get(&self); }

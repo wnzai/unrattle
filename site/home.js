@@ -13,12 +13,12 @@ const translations = {
     "demo": "离线演示",
     "github": "在 GitHub 查看",
     "match": "76/97 个上游程序输出一致",
-    "speed": "每千行 10.7 ms",
+    "speed": "每千行 10.7 ms (v0.3.0)",
     "offline": "本地转换无需联网",
     "compiler": "无需 Rattle 编译器",
     "proof": "不继承证明",
     "online": "<a href=\"playground/\">在线试用</a>与 CLI 共用转换器，编译为 WebAssembly。粘贴 Rattle 源码即可实时查看 Rust、<code>MIGRATION.md</code> 和被拒绝的行，并下载 Cargo 项目压缩包（<code>.zip</code>）。代码不会上传。",
-    "size": "WebAssembly 经 gzip 压缩后为 266 KB。Chrome 中每千行约 21 ms，结果与 CLI 逐字节一致。",
+    "size": "WebAssembly 经 gzip 压缩后为 270 KB。Chrome 中每千行约 21 ms，结果与 CLI 逐字节一致。",
     "before": "真实示例转换前后",
     "fixture": "输入来自 <code>tests/fixtures/contracts.rt</code>。下方只列出检查模式下首个函数的实际输出，完整文件见<a href=\"demo/\">离线演示</a>。",
     "input": "Rattle 输入",
@@ -47,7 +47,7 @@ const translations = {
     "result": "结果",
     "equal": "输出与上游 <code>expected.txt</code> 一致",
     "denied": "已拒绝，列出文件、行号与原因，未写入文件",
-    "fail": "转换成功但构建失败（Rust 的 <code>Send</code> 和 dyn 规则）",
+    "fail": "转换成功但构建失败（Rust 的 <code>Send</code> 规则）",
     "different": "输出不一致",
     "manual": "需要手动迁移的部分",
     "proofText": "<strong>证明不会继承。</strong> 生成的 Rust 不具备 Rattle 的形式化保证。检查模式只将一种特定契约转为运行时断言，仅覆盖实际执行的调用。",
@@ -77,12 +77,12 @@ const translations = {
     "demo": "離線演示",
     "github": "在 GitHub 檢視",
     "match": "76/97 個上游程式輸出一致",
-    "speed": "每千行 10.7 ms",
+    "speed": "每千行 10.7 ms (v0.3.0)",
     "offline": "本機轉換可離線執行",
     "compiler": "無需 Rattle 編譯器",
     "proof": "不繼承證明",
     "online": "<a href=\"playground/\">線上試用</a>與 CLI 共用轉換器，編譯為 WebAssembly。貼上 Rattle 原始碼即可實時檢視 Rust、<code>MIGRATION.md</code> 和被拒絕的行，並下載 Cargo 專案壓縮包（<code>.zip</code>）。程式碼不會上傳。",
-    "size": "WebAssembly 經 gzip 壓縮後為 266 KB。Chrome 中每千行約 21 ms，結果與 CLI 逐位元組一致。",
+    "size": "WebAssembly 經 gzip 壓縮後為 270 KB。Chrome 中每千行約 21 ms，結果與 CLI 逐位元組一致。",
     "before": "真實示例轉換前後",
     "fixture": "輸入來自 <code>tests/fixtures/contracts.rt</code>。下方只列出檢查模式下首個函式的實際輸出，完整檔案見<a href=\"demo/\">離線演示</a>。",
     "input": "Rattle 輸入",
@@ -111,7 +111,7 @@ const translations = {
     "result": "結果",
     "equal": "輸出與上游 <code>expected.txt</code> 一致",
     "denied": "已拒絕，列出檔案、行號與原因，未寫入檔案",
-    "fail": "轉換成功但構建失敗（Rust 的 <code>Send</code> 和 dyn 規則）",
+    "fail": "轉換成功但構建失敗（Rust 的 <code>Send</code> 規則）",
     "different": "輸出不一致",
     "manual": "需要手動遷移的部分",
     "proofText": "<strong>證明不會繼承。</strong> 生成的 Rust 不具備 Rattle 的形式化保證。檢查模式只將一種特定契約轉為執行時斷言，僅覆蓋實際執行的呼叫。",
@@ -141,12 +141,12 @@ const translations = {
     "demo": "オフラインデモ",
     "github": "GitHub で見る",
     "match": "上流の 76/97 本で出力が一致",
-    "speed": "1,000 行あたり 10.7 ms",
+    "speed": "1,000 行あたり 10.7 ms (v0.3.0)",
     "offline": "ローカル変換は通信不要",
     "compiler": "Rattle コンパイラ不要",
     "proof": "証明の継承なし",
     "online": "<a href=\"playground/\">オンラインエディター</a>は CLI と同じ変換処理を WebAssembly で実行します。Rattle を貼り付けると Rust、<code>MIGRATION.md</code>、拒否された行をすぐに確認でき、Cargo プロジェクトを <code>.zip</code> で保存できます。コードは送信されません。",
-    "size": "WebAssembly は gzip 圧縮で 266 KB。Chrome で 1,000 行あたり約 21 ms。CLI とバイト単位で一致します。",
+    "size": "WebAssembly は gzip 圧縮で 270 KB。Chrome で 1,000 行あたり約 21 ms。CLI とバイト単位で一致します。",
     "before": "実際のテスト例で見る変換前後",
     "fixture": "入力は <code>tests/fixtures/contracts.rt</code> です。検査モードの実際の出力から最初の関数を抜粋しました。全文は<a href=\"demo/\">オフラインデモ</a>で確認できます。",
     "input": "Rattle の入力",
@@ -175,7 +175,7 @@ const translations = {
     "result": "結果",
     "equal": "上流の <code>expected.txt</code> と一致",
     "denied": "ファイル、行、理由を報告して拒否。書き込みなし",
-    "fail": "変換後にビルド失敗（Rust の <code>Send</code> と dyn の規則）",
+    "fail": "変換後にビルド失敗（Rust の <code>Send</code> の規則）",
     "different": "出力が不一致",
     "manual": "手作業が必要な箇所",
     "proofText": "<strong>証明は引き継がれません。</strong> 生成した Rust に Rattle の形式的保証はありません。検査モードが実行時に検査するのは特定の契約形式だけで、実際に呼び出された場合に限ります。",
@@ -205,12 +205,12 @@ const translations = {
     "demo": "오프라인 데모",
     "github": "GitHub에서 보기",
     "match": "원본 프로그램 76/97개 출력 일치",
-    "speed": "1,000줄당 10.7 ms",
+    "speed": "1,000줄당 10.7 ms (v0.3.0)",
     "offline": "로컬 변환은 오프라인 지원",
     "compiler": "Rattle 컴파일러 불필요",
     "proof": "증명은 이전되지 않음",
     "online": "<a href=\"playground/\">온라인 편집기</a>에서는 CLI와 같은 변환기를 WebAssembly로 실행합니다. Rattle을 붙여 넣으면 Rust, <code>MIGRATION.md</code>, 거부된 줄을 즉시 확인하고 Cargo 프로젝트를 <code>.zip</code>으로 받을 수 있습니다. 코드는 업로드되지 않습니다.",
-    "size": "WebAssembly는 gzip 압축 후 266 KB입니다. Chrome에서 1,000줄당 약 21 ms가 걸리며 CLI와 바이트 단위로 일치합니다.",
+    "size": "WebAssembly는 gzip 압축 후 270 KB입니다. Chrome에서 1,000줄당 약 21 ms가 걸리며 CLI와 바이트 단위로 일치합니다.",
     "before": "실제 테스트 예제의 변환 전후",
     "fixture": "<code>tests/fixtures/contracts.rt</code>를 검사 모드로 변환한 결과 중 첫 함수만 발췌했습니다. 전체 파일은 <a href=\"demo/\">오프라인 데모</a>에서 확인하세요.",
     "input": "Rattle 입력",
@@ -239,7 +239,7 @@ const translations = {
     "result": "결과",
     "equal": "원본 <code>expected.txt</code>와 출력 일치",
     "denied": "파일, 줄, 사유를 보고하고 쓰기 없이 거부",
-    "fail": "변환 후 빌드 실패(Rust의 <code>Send</code> 및 dyn 규칙)",
+    "fail": "변환 후 빌드 실패(Rust의 <code>Send</code> 규칙)",
     "different": "출력 불일치",
     "manual": "수동 마이그레이션이 필요한 부분",
     "proofText": "<strong>증명은 이전되지 않습니다.</strong> 생성된 Rust에는 Rattle의 형식적 보장이 없습니다. 검사 모드는 특정 형태의 계약만 런타임 단언문으로 바꾸며 실제 호출에만 적용합니다.",
@@ -269,12 +269,12 @@ const translations = {
     "demo": "Demo sin conexión",
     "github": "Ver en GitHub",
     "match": "76/97 programas con salida idéntica",
-    "speed": "10.7 ms por 1.000 líneas",
+    "speed": "10.7 ms (v0.3.0) por 1.000 líneas",
     "offline": "Conversión local sin conexión",
     "compiler": "Sin compilador de Rattle",
     "proof": "No se conservan las demostraciones",
     "online": "El <a href=\"playground/\">editor en línea</a> ejecuta el mismo conversor que la CLI, compilado a WebAssembly. Pega código Rattle para ver al instante el Rust, el informe <code>MIGRATION.md</code> y las líneas rechazadas. Descarga el proyecto Cargo en un <code>.zip</code>. No se sube nada.",
-    "size": "WebAssembly ocupa 266 KB con gzip. En Chrome tarda unos 21 ms por 1.000 líneas. La salida coincide byte a byte con la de la CLI.",
+    "size": "WebAssembly ocupa 270 KB con gzip. En Chrome tarda unos 21 ms por 1.000 líneas. La salida coincide byte a byte con la de la CLI.",
     "before": "Un caso real antes y después",
     "fixture": "La entrada es <code>tests/fixtures/contracts.rt</code>. Mostramos solo la primera función de la salida real del modo con comprobaciones. Consulta los archivos completos en la <a href=\"demo/\">demo sin conexión</a>.",
     "input": "Entrada Rattle",
@@ -303,7 +303,7 @@ const translations = {
     "result": "Resultado",
     "equal": "La salida coincide con <code>expected.txt</code>",
     "denied": "Rechazados con archivo, línea y motivo, sin escribir archivos",
-    "fail": "Se convierten pero no compilan por las reglas de <code>Send</code> y dyn de Rust",
+    "fail": "Se convierten pero no compilan por las reglas de <code>Send</code> de Rust",
     "different": "Salida diferente",
     "manual": "Límites y migración manual",
     "proofText": "<strong>Las demostraciones no se transfieren.</strong> El Rust generado pierde las garantías formales de Rattle. El modo con comprobaciones solo verifica un patrón concreto de contrato en las llamadas que se ejecutan.",
@@ -333,12 +333,12 @@ const translations = {
     "demo": "Offline-Demo",
     "github": "Auf GitHub ansehen",
     "match": "76/97 Programme mit gleicher Ausgabe",
-    "speed": "10.7 ms pro 1.000 Zeilen",
+    "speed": "10.7 ms (v0.3.0) pro 1.000 Zeilen",
     "offline": "Lokale Konvertierung ohne Netz",
     "compiler": "Kein Rattle-Compiler nötig",
     "proof": "Keine Übernahme von Beweisen",
     "online": "Der <a href=\"playground/\">Online-Editor</a> nutzt denselben Konverter wie die CLI, kompiliert zu WebAssembly. Füge Rattle-Code ein, um sofort Rust, <code>MIGRATION.md</code> und abgelehnte Zeilen zu sehen. Lade das Cargo-Projekt als <code>.zip</code> herunter. Es wird nichts hochgeladen.",
-    "size": "WebAssembly belegt mit gzip 266 KB. Chrome benötigt rund 21 ms pro 1.000 Zeilen. Die Ausgabe stimmt Byte für Byte mit der CLI überein.",
+    "size": "WebAssembly belegt mit gzip 270 KB. Chrome benötigt rund 21 ms pro 1.000 Zeilen. Die Ausgabe stimmt Byte für Byte mit der CLI überein.",
     "before": "Ein echter Testfall im Vergleich",
     "fixture": "Die Eingabe stammt aus <code>tests/fixtures/contracts.rt</code>. Gezeigt wird die erste Funktion der tatsächlichen Ausgabe im Modus mit Prüfungen. Die vollständigen Dateien enthält die <a href=\"demo/\">Offline-Demo</a>.",
     "input": "Rattle-Eingabe",
@@ -367,7 +367,7 @@ const translations = {
     "result": "Ergebnis",
     "equal": "Ausgabe stimmt mit <code>expected.txt</code> überein",
     "denied": "Mit Datei, Zeile und Grund abgelehnt, keine Dateien geschrieben",
-    "fail": "Konvertiert, aber Build wegen der Rust-Regeln für <code>Send</code> und dyn fehlgeschlagen",
+    "fail": "Konvertiert, aber Build wegen der Rust-Regeln für <code>Send</code> fehlgeschlagen",
     "different": "Abweichende Ausgabe",
     "manual": "Grenzen und manuelle Migration",
     "proofText": "<strong>Beweise werden nicht übernommen.</strong> Für den erzeugten Rust-Code gelten Rattles formale Garantien nicht. Der Modus mit Prüfungen kontrolliert nur eine bestimmte Vertragsform und nur tatsächlich ausgeführte Aufrufe.",
@@ -397,12 +397,12 @@ const translations = {
     "demo": "Démo hors ligne",
     "github": "Voir sur GitHub",
     "match": "76/97 programmes aux sorties identiques",
-    "speed": "10.7 ms pour 1 000 lignes",
+    "speed": "10.7 ms (v0.3.0) pour 1 000 lignes",
     "offline": "Conversion locale hors ligne",
     "compiler": "Sans compilateur Rattle",
     "proof": "Aucun transfert des preuves",
     "online": "L’<a href=\"playground/\">éditeur en ligne</a> exécute le même convertisseur que la CLI, compilé en WebAssembly. Collez du code Rattle pour voir immédiatement le Rust, <code>MIGRATION.md</code> et les lignes refusées. Téléchargez le projet Cargo au format <code>.zip</code>. Aucun code n’est envoyé.",
-    "size": "Le module WebAssembly pèse 266 KB avec gzip. Chrome traite 1 000 lignes en 21 ms environ. La sortie est identique à celle de la CLI, octet par octet.",
+    "size": "Le module WebAssembly pèse 270 KB avec gzip. Chrome traite 1 000 lignes en 21 ms environ. La sortie est identique à celle de la CLI, octet par octet.",
     "before": "Un cas réel avant et après conversion",
     "fixture": "L’entrée provient de <code>tests/fixtures/contracts.rt</code>. Seule la première fonction de la sortie réelle du mode avec contrôles est présentée. La <a href=\"demo/\">démo hors ligne</a> contient les fichiers complets.",
     "input": "Entrée Rattle",
@@ -431,7 +431,7 @@ const translations = {
     "result": "Résultat",
     "equal": "Sortie identique à <code>expected.txt</code>",
     "denied": "Refus avec fichier, ligne et motif, sans écriture",
-    "fail": "Conversion réussie mais compilation impossible à cause des règles de Rust sur <code>Send</code> et dyn",
+    "fail": "Conversion réussie mais compilation impossible à cause des règles de Rust sur <code>Send</code>",
     "different": "Sortie différente",
     "manual": "Limites et migration manuelle",
     "proofText": "<strong>Les preuves ne sont pas transférées.</strong> Le Rust généré ne bénéficie pas des garanties formelles de Rattle. Le mode avec contrôles ne vérifie qu’une forme précise de contrat et uniquement lors des appels effectués.",
@@ -458,6 +458,15 @@ const images = [...document.querySelectorAll('main img')];
 const descriptions = images.map(img => img.alt);
 languageMenu(lang => {
   const text = translations[lang];
+  document.querySelector('h1').textContent = {
+    en: 'Drop → Convert → Run.', 'zh-CN': '拖入 · 转换 · 直跑。', 'zh-TW': '拖入 · 轉換 · 執行。',
+    ja: 'ドロップ → 変換 → 実行。', ko: '놓기 → 변환 → 실행.',
+    de: 'Ablegen → Konvertieren → Starten.', es: 'Suelta → Convierte → Ejecuta.',
+    fr: 'Déposez → Convertissez → Lancez.',
+  }[lang];
+  document.querySelector('#copy-command').ariaLabel = {
+    en: 'Copy', 'zh-CN': '复制', 'zh-TW': '複製', ja: 'コピー', ko: '복사', de: 'Kopieren', es: 'Copiar', fr: 'Copier',
+  }[lang];
   elements.forEach((el, i) => {
     // Only static, bundled translations contain markup.
     el.innerHTML = text ? text[el.dataset.text] : english[i];
@@ -473,4 +482,17 @@ languageMenu(lang => {
   images.forEach((img, i) => {
     img.alt = text ? [text.match, text.try, text.start][i] : descriptions[i];
   });
+});
+
+const copy = document.querySelector('#copy-command');
+copy.addEventListener('click', async () => {
+  const code = copy.previousElementSibling.querySelector('code').lastChild;
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    copy.textContent = '✓';
+  } catch {
+    window.getSelection().selectAllChildren(code.parentNode);
+    copy.textContent = '⌘ / Ctrl+C';
+  }
+  setTimeout(() => { copy.textContent = '⧉'; }, 1800);
 });

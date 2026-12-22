@@ -35,7 +35,62 @@ impl Disposition {
 
 use Disposition::{Lowered, Rejected, Retained};
 
+/// Collect facts from the masked source so diagnostics keep original line numbers.
+#[derive(Default)]
+pub(crate) struct TraitUses {
+    pub definitions: Vec<String>,
+    pub objects: Vec<(usize, String)>,
+}
+
+struct Functions<'a>(Vec<&'a syn::ItemFn>, TraitUses);
+impl<'a> Visit<'a> for Functions<'a> {
+    fn visit_item_fn(&mut self, function: &'a syn::ItemFn) {
+        self.0.push(function);
+        visit::visit_item_fn(self, function);
+    }
+
+    fn visit_item_trait(&mut self, item: &'a syn::ItemTrait) {
+        if item.items.iter().any(|member| {
+            let syn::TraitItem::Fn(method) = member else {
+                return false;
+            };
+            if method.sig.asyncness.is_none() { return false; }
+            // A method excluded from the vtable cannot break dyn compatibility.
+            let self_sized = method.sig.generics.where_clause.iter()
+                .flat_map(|clause| &clause.predicates)
+                .any(|predicate| {
+                    let syn::WherePredicate::Type(ty) = predicate else {
+                        return false;
+                    };
+                    matches!(&ty.bounded_ty, syn::Type::Path(p) if p.path.is_ident("Self"))
+                        && ty.bounds.iter().any(|bound| {
+                            matches!(bound, syn::TypeParamBound::Trait(t) if t.path.is_ident("Sized"))
+                        })
+                });
+            !self_sized
+        }) {
+            self.1.definitions.push(item.ident.to_string());
+        }
+        visit::visit_item_trait(self, item);
+    }
+
+    fn visit_type_trait_object(&mut self, object: &'a syn::TypeTraitObject) {
+        if let Some(token) = object.dyn_token {
+            for bound in &object.bounds {
+                if let syn::TypeParamBound::Trait(t) = bound {
+                    self.1.objects.push((
+                        token.span.start().line,
+                        t.path.segments.last().unwrap().ident.to_string(),
+                    ));
+                }
+            }
+        }
+        visit::visit_type_trait_object(self, object);
+    }
+}
+
 pub struct Conversion {
+    pub(crate) traits: TraitUses,
     pub rust: String,
     pub main: bool,
     pub findings: Vec<Finding>,
@@ -385,6 +440,7 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
     let parsed = syn::parse_file(&masked);
     let mut main = false;
     let mut modules = Vec::new();
+    let mut traits = TraitUses::default();
     if let Ok(file) = &parsed {
         out_of_line_modules(source, &file.items, &mut Vec::new(), &mut modules);
         if let Some(main_fn) = file.items.iter().find_map(|item| match item {
@@ -405,8 +461,9 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
                 ));
             }
         }
-        let mut functions = Functions(Vec::new());
+        let mut functions = Functions(Vec::new(), Default::default());
         functions.visit_file(file);
+        traits = functions.1;
         // Entry assertions must precede tail rewrites even if the tail starts
         // immediately after the opening brace and the clauses appear reversed.
         clauses.sort_by_key(|clause| clause.kind != "requires");
@@ -490,6 +547,7 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
     findings.sort_by_key(|item| item.line);
     if findings.iter().any(|item| item.disposition == Rejected) {
         return Conversion {
+            traits,
             rust: String::new(),
             main,
             findings,
@@ -506,6 +564,7 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
         ));
     }
     Conversion {
+        traits,
         rust,
         main,
         findings,
@@ -553,16 +612,6 @@ pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
             && !matches!(previous, Some(":" | "." | "$")))
         .then(|| line_at(source, token.range.start))
     })
-}
-
-struct Functions<'a>(Vec<&'a syn::ItemFn>);
-
-impl<'a> Visit<'a> for Functions<'a> {
-    fn visit_item_fn(&mut self, function: &'a syn::ItemFn) {
-        self.0.push(function);
-        visit::visit_item_fn(self, function);
-    }
-    // An associated function is parsed as ImplItemFn or TraitItemFn.
 }
 
 fn primitive(ty: &syn::Type) -> Option<String> {

@@ -1,62 +1,66 @@
 <div align="center">
 
+<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+
+# UnRattle
+
+### Ablegen → Konvertieren → Starten.
+
+Ein Befehl verwandelt Anthropic Rattle in ein ausführbares Cargo-Projekt für Rust 2024.
+
+**&lt;2 MB CLI · 10.7 ms / 1,000 Zeilen (v0.3.0) · 76/97 identische Ausgaben · 270 KB WASM**
+
+[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.3.0-10.7_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![WASM](https://img.shields.io/badge/WASM-270_KB-7356c5?style=for-the-badge)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
+
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de">▶ Im Browser testen (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=de">🌐 Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Diskussionen</a></h4>
+
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Deutsch** · [Français](README.fr.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
-  <img src="docs/assets/logo.svg" alt="UnRattle" width="320" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
+  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
 </picture>
 
-### Ein Befehl verwandelt Rattle in ein ausführbares Cargo-Projekt für Rust 2024.
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de"><img src="docs/assets/playground-demo.gif" width="1000" alt="Im Browser testen · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
 
-Ziehe eine Datei oder einen Ordner in den Browser oder importiere einen öffentlichen GitHub-Link zu einer .rt-Datei. Prüfe die Vorschau und lade das ZIP herunter.
+<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
 
-Lokale Konvertierung ohne Netz · `MIGRATION.md` · `#![dialect(Rust)]`
+</div>
 
-**`unrattle new hello && unrattle hello --run`**
+## An Rattle / Bazel gebunden
 
-[![CI](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml/badge.svg)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?label=Release&color=b4470f)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
-[![License](https://img.shields.io/github/license/wunianze666-netizen/unrattle?label=License&color=4a505b)](LICENSE)
-[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwunianze666-netizen%2Funrattle%2Fmain%2FCargo.toml&query=%24.package%5B%27rust-version%27%5D&label=Rust&suffix=%2B&color=b4470f)](Cargo.toml)
+- Cargo liest keine .rt-Dateien.
+- Bazel-Ziele brauchen ein Cargo-Manifest.
+- Beweise erfordern eine manuelle Prüfung.
+
+| 🔴 An Rattle / Bazel gebunden | ⚡ UnRattle |
+| --- | --- |
+| `.rt` | Rust im Browser ansehen. |
+| `BUILD.bazel` | Das Cargo-Projekt als ZIP laden. |
+| `requires` / `ensures` | Probleme in MIGRATION.md finden. |
+
+## 🤖 Ein Satz für deinen KI-Agenten
+
+**Claude Code · Codex**
+
+> Installiere UnRattle aus dem offiziellen [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/latest)-Release nach Prüfung der Prüfsumme, konvertiere das aktuelle Rattle-Verzeichnis im strikten Modus in ein neues benachbartes Cargo-Projekt und fasse MIGRATION.md zusammen, ohne Code auszuführen.
+
+```sh
+unrattle new hello && unrattle hello --run
+```
 
 **[▶ Online-Editor](https://wunianze666-netizen.github.io/unrattle/playground/?lang=de) · [Schnellstart](#quick-start) · [Installation](docs/installation.md) · [Website](https://wunianze666-netizen.github.io/unrattle/?lang=de) · [Unterstützte Funktionen](docs/support-matrix.md) · [Messergebnisse](#upstream-measurements) · [Offline-Demo](demo/index.html)**
 
 [Änderungsprotokoll](CHANGELOG.md) · [Mitwirken](CONTRIBUTING.md) · [Sicherheit](SECURITY.md)
 
-</div>
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-  <img src="docs/assets/hero.svg" alt="word_frequency · 76/97 Programme mit gleicher Ausgabe · 10.7 ms pro 1.000 Zeilen" width="1200" />
-</picture>
-</div>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de"><b>▶ Im Browser testen</b></a>
-  <br />
-  <sub>WebAssembly läuft lokal im Browser. Dein Code bleibt auf dieser Seite.</sub>
-</p>
-
-<p align="center">
-  <a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-dark.png" />
-      <img src="docs/assets/playground.png" alt="Online-Editor · Rattle-Quelltext → Rust · MIGRATION.md" width="900" />
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  <img src="docs/assets/terminal.gif" alt="Terminalsitzung · unrattle new → convert → cargo run · linear_drop.rt:3" width="860" />
-  <br />
-  <sub>Terminalsitzung · <a href="https://github.com/asciinema/agg">agg</a> · <a href="scripts/brand/gif.sh">scripts/brand/gif.sh</a> · new → convert → cargo run = expected.txt · strict → linear_drop.rt:3</sub>
-</p>
-
 > Beweise werden nicht übernommen. Für den erzeugten Rust-Code gelten Rattles formale Garantien nicht. Der Modus mit Prüfungen kontrolliert nur eine bestimmte Vertragsform und nur tatsächlich ausgeführte Aufrufe. AnTT-Dateien und komplexe Beweise müssen manuell migriert werden. Der Konverter nennt Datei, Zeile und Grund, ohne sie zu übersetzen.
 
-## `unrattle <target>` · v0.3.0
+## `unrattle <target>` · v0.4.0
 
 Ohne `--out` entsteht neben der Eingabe ein neues Verzeichnis (`hello` → `hello-rs`, `foo.rt` → `foo-rs`), bei einer URL im Arbeitsverzeichnis. Existiert das Ziel bereits, wähle mit `--out` ein anderes. Nach der Konvertierung prüft `--check` die Kompilierbarkeit und `--run` startet das Programm. Bei einem Cargo-Fehler bleibt das Projekt erhalten und der Rückgabewert ist 1. Beide Optionen schließen `--audit` aus.
 
@@ -82,10 +86,9 @@ Bearbeite links Rattle-Code. Rechts aktualisieren sich Rust, `MIGRATION.md` und 
 
 **2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux / Pages v0.2.0 · `unrattle_wasm_bg.wasm` · 830,131 B · **266 KB (265,802 B, gzip -9)** · 273 KB (272,852 B, GitHub Pages, gzip) + 2.8 KB (JS, gzip)
-- macOS v0.3.0 · 830,131 B → 266 KB (265,859 B, gzip -9)
-- `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 10.7 ms)
-- Bericht, `Cargo.toml` und Quelltexte stimmen in allen drei Modi Byte für Byte mit der CLI überein. Geprüft wurden 177/177 Durchläufe mit allen Testdaten in der CI und 2,070/2,070 mit den 690 ursprünglichen Crates.
+- macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
+- `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
+- Bericht, `Cargo.toml` und Quelltexte stimmen in allen drei Modi Byte für Byte mit der CLI überein. Geprüft wurden 192/192 Durchläufe mit allen Testdaten in der CI und 2,070/2,070 mit den 690 ursprünglichen Crates.
 
 ### Messungen reproduzieren
 
@@ -120,7 +123,7 @@ Die [Installationsanleitung](docs/installation.md) beschreibt die Windows-Instal
 
 **2. `unrattle new`**
 
-Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.3.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
+Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.4.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
@@ -189,7 +192,7 @@ contracts.rt:4: requires requires migration because strict conversion cannot pre
 
 ## Offline-Tests
 
-Rust ab 1.88. Alle Abhängigkeiten liegen bei, sodass der Build offline funktioniert. Die Abhängigkeiten liegen in `vendor/`. Über `.cargo/config.toml` wird crates.io dorthin umgeleitet. Die 15 Integrationstests in `tests/cli.rs` bauen und starten die Projekte offline. Sie vergleichen die Standardausgabe von 26 unveränderten Originalen und 12 thematischen Beispielen bytegenau mit `expected.txt`. Bei 10 Ablehnungen müssen Zeile und Grund stimmen und Dateien ausbleiben. Weitere Tests prüfen Hilfe, Version, Aufruffehler, Rückgabewerte, `new` und Überschreibschutz.
+Rust ab 1.88. Alle Abhängigkeiten liegen bei, sodass der Build offline funktioniert. Die Abhängigkeiten liegen in `vendor/`. Über `.cargo/config.toml` wird crates.io dorthin umgeleitet. Die 18 Integrationstests in `tests/cli.rs` bauen und starten die Projekte offline. Sie vergleichen die Standardausgabe von 26 unveränderten Originalen und 12 thematischen Beispielen bytegenau mit `expected.txt`. Bei 10 Ablehnungen müssen Zeile und Grund stimmen und Dateien ausbleiben. Weitere Tests prüfen Hilfe, Version, Aufruffehler, Rückgabewerte, `new` und Überschreibschutz.
 
 ```sh
 cargo fmt --check
@@ -206,19 +209,19 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-Von 97 Programmen mit `expected.txt` und `src/` lieferten 76 (78%) die erwartete Ausgabe. 19 wurden mit Bericht abgelehnt, bei 2 scheiterte der Build. Es gab keine abweichende Ausgabe. Von 690 Crates mit Einstiegspunkt bestanden 166 (24%) die strikte Konvertierung. Die meisten anderen verwenden gewöhnliches Rattle mit Verträgen und Beweisen.
+Von 97 Programmen mit `expected.txt` und `src/` lieferten 76 (78%) die erwartete Ausgabe. 20 wurden mit Bericht abgelehnt, bei 1 scheiterte der Build. Es gab keine abweichende Ausgabe. Von 690 Crates mit Einstiegspunkt bestanden 165 (24%) die strikte Konvertierung. Die meisten anderen verwenden gewöhnliches Rattle mit Verträgen und Beweisen.
 
 | Rattle | Ergebnis |
 | --- | --- |
 | `expected.txt` | 76/97 Programme mit gleicher Ausgabe |
 | `tests/first_programs` | 26/26 |
-| strict | 166/690 |
-| Konvertiert, aber Build wegen der Rust-Regeln für `Send` und dyn fehlgeschlagen | `language/futures/many_awaits`, `language/hidden/stores` |
+| strict | 165/690 |
+| Konvertiert, aber Build wegen der Rust-Regeln für `Send` fehlgeschlagen | `language/futures/many_awaits` |
 
-Im ersten Fall ist ein Future nur in Rattle `Send`. Im zweiten enthält ein als `dyn` verwendetes Trait eine `async fn`. Die Syntaxprüfung erkennt das nicht. Die Gesamtzeit enthält einen Prozessstart pro Crate.
+❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
 
-- CLI · 690 crates · 76,595 LOC · 2.97 s · 38.8 ms / 1,000 LOC
-- CLI · `rattle/library/std` · audit · 76,975 LOC · 0.82 s · 10.7 ms / 1,000 LOC
+- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
+- CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

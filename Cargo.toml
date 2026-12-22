@@ -1,6 +1,6 @@
 [package]
 name = "unrattle"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -15,3 +15,10 @@ publish = false
 proc-macro2 = { version = "1", features = ["span-locations"] }
 rustc_lexer = "0.1"
 syn = { version = "2", features = ["full", "visit"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

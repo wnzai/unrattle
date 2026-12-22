@@ -17,7 +17,7 @@ sh scripts/build-wasm.sh
 cp -R site/playground "$site_output/"
 cp site/home.css site/home.js site/language.js site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
 cp demo/index.html "$site_output/demo/"
-cp docs/assets/playground*.png docs/assets/social-preview.svg docs/assets/social-preview.png \
+cp docs/assets/hero-*.webp docs/assets/playground-demo.gif docs/assets/playground*.png docs/assets/social-preview.svg docs/assets/social-preview.png \
    docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif "$site_output/assets/"
 python3 -m http.server 8000 --directory "$site_output"
 ```
@@ -38,23 +38,6 @@ deployment until that workflow has run successfully.
 
 ## Brand assets
 
-All images are under `docs/assets/`. The SVGs are hand-written; the scripts in
-`scripts/brand/` generate or export the rest.
+The current art in `docs/assets/` uses the supplied Image 2.5 icon and both hero images. The home page loads WebP and the READMEs use PNG. The 1280×640 social preview combines the dark artwork with typeset text. Older SVGs remain available for existing links. The legacy `export.sh` script would overwrite current PNGs.
 
-| File | What it is | Made by |
-| --- | --- | --- |
-| `logo-mark.svg` | Icon only: two rattle segments and a forward chevron, on a dark tile so it reads on any background | hand-written |
-| `logo.svg`, `logo-dark.svg` | Icon and wordmark for light and dark backgrounds | hand-written |
-| `logo-mark-{16,32,48,180,512}.png`, `logo.png`, `logo-dark.png`, `favicon.ico` | Raster exports | `sh scripts/brand/export.sh` |
-| `hero.svg`, `hero-dark.svg` | Upstream `word_frequency` source next to the converter's real output, plus measured numbers | `python3 -I scripts/brand/hero.py target/release/unrattle` |
-| `terminal.gif` | Animated terminal session (README and site), rendered by [agg](https://github.com/asciinema/agg) from `terminal.cast` | `sh scripts/brand/gif.sh target/release/unrattle <agg>` |
-| `terminal.cast`, `terminal.svg` | The same real command output as an asciicast and as a static SVG | `scripts/brand/terminal.py`, run by `gif.sh` |
-| `social-preview.svg`, `social-preview.png` | 1280×640 GitHub social preview | hand-written SVG, PNG from `export.sh` |
-
-Colors: rust orange `#e8692c` in the mark, `#b4470f` on light and `#f08a4b` on
-dark for text; cream `#efe3cf`; ink `#17191d`. The mark deliberately avoids the
-Rust gear logo and any Anthropic mark.
-
-Upload `docs/assets/social-preview.png` under Settings → General → Social preview.
-The PNG is rendered by `export.sh` with headless Chrome. The earlier
-`demo/social-preview.*` images are kept for existing links.
+The Playground GIF records the real local page in headless Chrome, including a ZIP download. Rebuild the terminal GIF from real CLI output with `sh scripts/brand/gif.sh target/release/unrattle <agg>`.

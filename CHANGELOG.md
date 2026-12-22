@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+- Strict conversion now reports local async trait objects at the `dyn` line across modules. The syntax check compares final trait names. It cannot resolve aliases, shadowing or conditional compilation. Methods restricted to `Self: Sized` are excluded.
+- Cargo failures preserve compiler output and point to the migration report. New tests cover nested modules, Unicode, CRLF, comments, raw strings, empty inputs and large files.
+- On Rattle `3237c14`, 76/97 programs match, 20 are blocked and one still fails to build (`many_awaits`, Rust `Send`). Strict mode catches `stores` at `src/main.rs:56`. CLI and WASM matched byte for byte across 192 fixture runs and 2,070 upstream runs.
+- On Apple M5, the stripped macOS arm64 CLI is 771,040 bytes. First launch of a fresh copy took 579 ms in one trial. Median launch with `--version` was 2.22 ms over 30 fresh processes with the filesystem cache intact. Size optimization increased audit time on `rattle/library/std` from 10.7 to 30.2 ms per 1,000 lines. WASM is 848,571 bytes or 270,495 bytes with gzip -9.
+- New light and dark artwork, browser and terminal demos, and localized setup instructions across eight languages.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -57,7 +65,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/wunianze666-netizen/unrattle/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wunianze666-netizen/unrattle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.1.0

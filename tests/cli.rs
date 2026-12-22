@@ -543,3 +543,70 @@ fn shortcuts_and_cargo() {
     .unwrap();
     assert_eq!(go(&["bad.rt", "--check"]).status.code(), Some(1));
 }
+
+#[test]
+fn migration_edges() {
+    let tmp = Scratch::new();
+    for name in ["unicode.rt", "empty.rs", "comment.rs", "nested"] {
+        let out = tmp.0.join(name);
+        let result = migrate(&fixture(&format!("edges/{name}")), &out, None);
+        assert!(result.status.success(), "{result:?}");
+        if name == "unicode.rt" {
+            let text = fs::read_to_string(out.join("src/main.rs")).unwrap();
+            assert!(
+                text.contains("世界")
+                    && text.contains("\r\n")
+                    && text.contains("requires ensures #![dialect(Rust)]")
+            );
+        }
+        if name == "nested" {
+            assert!(out.join("src/a/b.rs").exists());
+        }
+    }
+    let result = migrate(&fixture("edges/async_object"), &tmp.0.join("blocked"), None);
+    assert!(!result.status.success());
+    let report = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        report.contains("src/main.rt:3: dyn Store") && report.contains("async-trait"),
+        "{report}"
+    );
+    let file = tmp.0.join("lib.rs");
+    fs::write(
+        &file,
+        "trait A { async fn f(&self); }\ntype T = Box<dyn A>;",
+    )
+    .unwrap();
+    assert!(!migrate(&file, &tmp.0.join("plain"), None).status.success());
+    fs::write(
+        &file,
+        "trait A { async fn f(&self) where Self: Sized; }\ntype T = Box<dyn A>;",
+    )
+    .unwrap();
+    assert!(migrate(&file, &tmp.0.join("sized"), None).status.success());
+    let large = "const _: u8 = 1;\n".repeat(20000);
+    fs::write(&file, &large).unwrap();
+    let out = tmp.0.join("large");
+    assert!(migrate(&file, &out, None).status.success());
+    assert_eq!(fs::read_to_string(out.join("src/lib.rs")).unwrap(), large);
+}
+
+#[test]
+fn cargo_errors_reach_the_caller() {
+    let tmp = Scratch::new();
+    fs::write(tmp.0.join("main.rs"), "fn main(){missing();}").unwrap();
+    for flag in ["check", "run"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .current_dir(&tmp.0)
+            .args(["main.rs", "--out", flag, &format!("--{flag}")])
+            .output()
+            .unwrap();
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            !output.status.success()
+                && log.contains("missing")
+                && log.contains(&format!("cargo {flag}: failed"))
+                && log.contains("MIGRATION.md"),
+            "{log}"
+        );
+    }
+}
