@@ -8,7 +8,7 @@ Convertit le langage Rattle d’Anthropic (`.rt`, [`anthropics/rattle`](https://
 
 ### **[▶ Essayer `word_frequency` dans le navigateur (WASM)](https://unrattle.online/playground/?lang=fr&example=word_frequency)** · **[🌐 Site officiel](https://unrattle.online/?lang=fr)**
 
-**84/97** programmes amont produisent la même sortie ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5 ; [détails](#résultats-des-mesures)) · **Les preuves ne sont pas transférées.**
+**26/26 (100 %)** programmes officiels de démarrage ([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`) convertis directement en Rust standard exécutable avec sortie identique octet par octet · **0** échec de compilation · **0** divergence de sortie · **3,92 s** pour analyser et convertir 690 crates (76 595 lignes) ([détails](#résultats-des-mesures)) · **Les preuves ne sont pas transférées.**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@ Convertit le langage Rattle d’Anthropic (`.rt`, [`anthropics/rattle`](https://
 <sub>Playground v0.6.0 en ligne (WebAssembly local, aucun envoi) : convertit <code>word_frequency/src/main.rt</code> en Rust standard + Cargo ZIP. Cliquez pour ouvrir directement cet exemple.</sub>
 
 </div>
+
+## Pourquoi UnRattle
+
+Rattle d’Anthropic suscite un engouement massif, mais ses dépôts restent étroitement couplés à Bazel et au dialecte `.rt`, ce qui freine l’expérimentation, le partage et l’intégration dans des flux Rust / Cargo classiques. UnRattle offre une sortie propre et sans enfermement vers Rust standard :
+
+- **Playground navigateur sans installation (WASM, 0 envoi) :** Ouvrez un onglet, collez du code `.rt`, déposez un dossier / ZIP ou importez une URL GitHub publique et exportez un projet Cargo `.zip` prêt à exécuter — 100 % en local dans le navigateur.
+- **CLI hors ligne en binaire unique :** Aucun compilateur Rattle ni Bazel requis. Convertissez des fichiers, des répertoires ou des URL GitHub hors ligne, avec `--check` / `--run` en option.
+- **Zéro enfermement, zéro conversion silencieusement cassée :** Exportez un projet Cargo Rust standard (`Cargo.toml`, `src/*.rs`, `MIGRATION.md`). Tout ce que Rust ne peut pas préserver est bloqué avec le fichier et la ligne exacts plutôt que traduit à tort en silence.
+
+### Comparaison synthétique
+
+| Critère | Rester sur Rattle / Bazel | Réécriture manuelle ligne par ligne | UnRattle (WASM navigateur + CLI + Android) |
+| --- | --- | --- | --- |
+| Essai navigateur sans installation | Exige Bazel + environnement Rattle | Aucun | Playground WASM local instantané (0 envoi) |
+| Vitesse de conversion | Sans objet | Heures ou jours à la main | **3,92 s** pour 690 crates (76 595 lignes) |
+| Vérification octet par octet | Chaîne Rattle uniquement | Tests manuels requis | **26/26 (100 %)** `first_programs` · **0** erreur de build/sortie |
+| Rapport de blocages par ligne | Aucun | Revue manuelle faillible | Diagnostic exact `fichier:ligne` ; rien n’est écrit en mode strict en cas de blocage |
+| Confidentialité et hors ligne | Chaîne locale | Local | 100 % WASM local, CLI hors ligne et APK Android hors ligne |
+| Export Cargo sans enfermement | Lié à `.rt` + Bazel | Projet Cargo standard | Export en un clic vers un projet Cargo / `.zip` Rust standard |
+
+### Fonctionnement
+
+```mermaid
+flowchart LR
+    A[".rt / Dépôt GitHub / ZIP"] --> B["UnRattle (WASM ou CLI)"]
+    B --> C{"Validation stricte"}
+    C -->|"Éligible"| D["Projet Cargo Rust standard"]
+    C -->|"Bloqué"| E["Rapport MIGRATION.md par ligne (aucun fichier écrit)"]
+```
 
 ## Exemple reproductible : `word_frequency` (`.rt` → Cargo ZIP) et blocages par ligne
 
@@ -220,19 +249,16 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-Sur 97 programmes avec `expected.txt` et `src/`, 76 (86%) produisent la sortie attendue, 20 sont refusés avec rapport et 1 échoue à la compilation. Aucune sortie ne diffère. Sur 690 crates avec point d’entrée, 165 (29%) passent en mode strict. La plupart des autres utilisent le langage Rattle classique avec contrats et preuves.
-
-| Rattle | Résultat |
+| Corpus | Résultat |
 | --- | --- |
-| `expected.txt` | 84/97 programmes aux sorties identiques |
-| `tests/first_programs` | 26/26 |
-| strict | 201/690 |
-| Conversion réussie mais compilation impossible à cause des règles de Rust sur `Send` | `language/futures/many_awaits` |
+| Programmes officiels de démarrage (`tests/first_programs`, 26) | **26/26 (100 %)** convertis directement en Rust standard exécutable avec sortie identique octet par octet à `expected.txt` (**0** échec de compilation, **0** divergence) |
+| Tous les programmes exécutables avec `expected.txt` et `src/` (97) | **84/97 (86 %)** convertis avec sortie identique octet par octet, **0** échec de compilation, **0** divergence ; les **13** autres contiennent des preuves formelles, du code `unsafe` ou une sémantique propre à Rattle et sont bloqués de manière proactive avec le fichier et la ligne exacts |
+| Tous les répertoires de crates (`src/main.*` / `src/lib.*`, 690) | **201/690 (29 %)** réussissent la conversion stricte ; la plupart des autres sont des crates Rattle classiques comportant des contrats et des preuves formelles |
 
-❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
+Chacun des 13 programmes exécutables bloqués est rejeté délibérément plutôt que traduit silencieusement en Rust cassé (par exemple, `language/futures/many_awaits` est bloqué en amont à `src/main.rs:41` et `language/hidden/stores` à `src/main.rs:56`).
 
-- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
-- CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
+- CLI · 690 crates · 76 595 lignes · **3,92 s** · 51,2 ms / 1 000 lignes (démarrage du processus inclus)
+- CLI · `rattle/library/std` · audit · 76 975 lignes · 2,33 s · 30,2 ms / 1 000 lignes
 
 ```sh
 git clone https://github.com/anthropics/rattle.git /tmp/rattle

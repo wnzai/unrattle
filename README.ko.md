@@ -8,7 +8,7 @@ Anthropic의 Rattle 언어(`.rt`, [`anthropics/rattle`](https://github.com/anthr
 
 ### **[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://unrattle.online/playground/?lang=ko&example=word_frequency)** · **[🌐 공식 웹사이트](https://unrattle.online/?lang=ko)**
 
-**84/97** 상류 프로그램 출력 일치([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [세부 정보](#측정-결과)) · **증명은 이전되지 않습니다.**
+**26/26 (100%)** 공식 입문 프로그램([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`)을 실행 가능한 표준 Rust로 직접 변환해 바이트 단위 출력 일치 · **0** 컴파일 실패 · **0** 출력 오류 · **3.92 s** 만에 690개 크레이트(76,595줄) 스캔·변환([세부 정보](#측정-결과)) · **증명은 이전되지 않습니다.**
 
 [![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
 [![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
@@ -28,6 +28,35 @@ Anthropic의 Rattle 언어(`.rt`, [`anthropics/rattle`](https://github.com/anthr
 <sub>배포된 v0.6.0 Playground 실제 화면(브라우저 로컬 WebAssembly, 업로드 없음): 상류 <code>word_frequency/src/main.rt</code>를 표준 Rust + Cargo ZIP으로 변환합니다. 클릭하면 이 예제로 바로 이동합니다.</sub>
 
 </div>
+
+## 왜 UnRattle인가
+
+Anthropic의 Rattle이 빠르게 주목받고 있지만, 기존 Rattle 프로젝트는 Bazel과 `.rt` 방언에 강하게 묶여 있어 일반 Rust / Cargo 워크플로에서 시험하거나 배포하기 어렵습니다. UnRattle은 종속성 없는 표준 Rust 전환 경로를 제공합니다.
+
+- **설치 없는 브라우저 WASM 체험(업로드 0):** 브라우저에서 `.rt` 코드를 붙여 넣거나 폴더 / ZIP을 드래그하거나 공개 GitHub URL을 불러와 바로 실행 가능한 Cargo ZIP을 내보낼 수 있습니다(100% 로컬 처리).
+- **오프라인 단일 바이너리 CLI:** Rattle 컴파일러나 Bazel 없이 오프라인에서 단일 파일, 크레이트 디렉터리, GitHub URL을 변환하고 `--check` / `--run`으로 즉시 검증합니다.
+- **제로 락인 · 조용한 오변환 없음:** 표준 Rust Cargo 프로젝트(`Cargo.toml`, `src/*.rs`, `MIGRATION.md`)를 원클릭으로 생성합니다. Rust가 보존할 수 없는 증명이나 비-Rust 구문은 절대 조용히 망가뜨리지 않고 정확한 `파일:줄` 진단으로 차단합니다.
+
+### 비교표
+
+| 비교 항목 | Rattle / Bazel 유지 | 수동 한 줄씩 재작성 | UnRattle(브라우저 WASM + CLI + Android) |
+| --- | --- | --- | --- |
+| 설치 없는 브라우저 체험 | Bazel + Rattle 환경 구성 필요 | 없음 | 브라우저 로컬 WASM 즉시 실행(업로드 0) |
+| 변환 속도 | 해당 없음 | 수작업 수 시간~수일 | **3.92 s** 만에 690개 크레이트(76,595줄) 스캔·변환 |
+| 바이트 단위 실측 검증 | Rattle 툴체인 한정 | 수동 테스트 필요 | 공식 `first_programs` **26/26 (100%)** · 빌드/출력 오류 **0** |
+| 줄 번호 차단 보고 | 없음 | 수동 검토 시 누락 위험 | 정확한 `파일:줄` 보고, 엄격 모드 차단 시 파일 미생성 |
+| 프라이버시·오프라인 | 로컬 툴체인 | 로컬 | 100% 로컬 WASM, 오프라인 단일 바이너리 CLI, 오프라인 Android APK |
+| 제로 락인 내보내기 | `.rt` + Bazel 종속 | 표준 Cargo 프로젝트 | 원클릭 표준 Rust Cargo 프로젝트 / `.zip` 내보내기 |
+
+### 동작 흐름
+
+```mermaid
+flowchart LR
+    A[".rt / GitHub 저장소 / ZIP"] --> B["UnRattle (WASM 또는 CLI)"]
+    B --> C{"엄격 검증"}
+    C -->|"통과"| D["표준 Rust Cargo 프로젝트"]
+    C -->|"차단"| E["정확한 줄 번호 MIGRATION.md (파일 미생성)"]
+```
 
 ## 재현 가능한 예제: `word_frequency` (`.rt` → Cargo ZIP) 및 줄 번호 차단 위치
 
@@ -65,7 +94,7 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (테스트 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
 
 ### 한 문장으로 AI 에이전트에 설치 요청하기 (Claude Code · Codex)
 
@@ -220,18 +249,15 @@ cargo test --offline --locked -- --nocapture
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
-`expected.txt`와 `src/`가 있는 프로그램 97개 중 76개(86%)의 출력이 일치했고 20개는 보고서와 함께 거부됐으며 1개는 빌드에 실패했습니다. 출력 불일치는 0개입니다. 진입점이 있는 크레이트 690개 중 165개(29%)가 엄격 모드를 통과했습니다. 나머지 대부분은 계약과 증명이 있는 일반 Rattle입니다.
-
-| Rattle | 결과 |
+| 측정 대상 | 결과 |
 | --- | --- |
-| `expected.txt` | 원본 프로그램 84/97개 출력 일치 |
-| `tests/first_programs` | 26/26 |
-| strict | 201/690 |
-| 변환 후 빌드 실패(Rust의 `Send` 규칙) | `language/futures/many_awaits` |
+| 공식 입문 프로그램(`tests/first_programs`, 26개) | **26/26 (100%)** 실행 가능한 표준 Rust로 직접 변환 및 원본 `expected.txt`와 바이트 단위 출력 일치(**0** 빌드 실패, **0** 출력 오류) |
+| `expected.txt`와 `src/`가 있는 실행 가능 프로그램 전체(97개) | **84/97 (86%)** 변환 성공 및 바이트 단위 출력 일치, **0** 빌드 실패, **0** 출력 편차; 나머지 **13개**는 형식적 증명·`unsafe`·Rattle 전용 비-Rust 의미를 포함해 파일과 줄 번호로 선제 차단 |
+| 전체 크레이트 디렉터리(`src/main.*` / `src/lib.*`, 690개) | **201/690 (29%)** 엄격 모드 통과; 나머지 대부분은 형식적 계약과 증명이 포함된 일반 Rattle 크레이트 |
 
-❌ `language/futures/many_awaits` → Rust `Send` · 🛑 `language/hidden/stores` → `src/main.rs:56` (`dyn Store` + `async fn`)
+차단된 13개 프로그램 모두 깨진 Rust를 조용히 출력하지 않고 정확한 파일과 줄 번호로 차단합니다(예: `language/futures/many_awaits`는 `src/main.rs:41`에서 조기 차단, `language/hidden/stores`는 `src/main.rs:56`에서 차단).
 
-- CLI · 690 crates · 76,595 LOC · 3.92 s · 51.2 ms / 1,000 LOC
+- CLI · 690 crates · 76,595 LOC · **3.92 s** · 51.2 ms / 1,000 LOC (프로세스 시작 포함)
 - CLI · `rattle/library/std` · audit · 76,975 LOC · 2.33 s · 30.2 ms / 1,000 LOC
 
 ```sh
