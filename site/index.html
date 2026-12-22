@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="UnRattle converts Anthropic's Rattle language (.rt) into a standard Rust Cargo project and records every edit and rejection in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
-<title>UnRattle · Migrate Rattle to portable Rust</title>
+<title>UnRattle · Rattle in. Rust out.</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -43,36 +43,112 @@
 
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
-    <div>
-      <h1 id="hero-title" data-first="heading">Convert Anthropic’s Rattle (.rt) to standard Rust.</h1>
-      <p class="lede" data-first="intro">Turn Anthropic’s Rattle language (.rt) into a standard Rust Cargo project right in your browser with local WebAssembly—try the upstream word counter with zero install.</p>
+    <div class="hero-copy">
+      <p class="kicker" data-text="eyebrow">v0.6.0 · open source · MIT</p>
+      <h1 id="hero-title" data-first="heading">Rattle in. Rust out.</h1>
+  <p class="lede" data-first="intro">Anthropic shipped Rattle; UnRattle is the escape hatch. Drop a .rt project or paste a GitHub link and get a runnable standard Rust Cargo project in your browser. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.</p>
       <div class="cta">
         <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Run word_frequency</a>
+        <a class="btn ghost" href="playground/" data-first="own">Open your own project</a>
+      </div>
+      <div class="install" role="group" aria-label="Install command">
+        <span class="p" aria-hidden="true">$</span>
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh</code>
+        <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
       </div>
       <div class="hero-links">
-        <a href="playground/" data-first="own">Open your own project</a>
-        <a href="#install" data-text="cli">Install the CLI</a>
         <a href="#evidence" data-text="seeBench">See measurements</a>
+        <a href="#why" data-text="whyTitle">Why UnRattle</a>
+        <a href="https://github.com/wnzai/unrattle">GitHub ★</a>
       </div>
-      <ul class="hero-proof" aria-label="Verified measurements">
-        <li data-text="proofFirst"><strong>26/26 (100%)</strong> official <code>first_programs</code> → runnable standard Rust, byte-identical output</li>
-        <li data-text="proofZero"><strong>0</strong> build failures · <strong>0</strong> output mismatches</li>
-        <li data-text="proofSpeed"><strong>3.92 s</strong> to scan &amp; convert 690 crates (76,595 lines)</li>
-      </ul>
     </div>
-    <div class="example-card">
-      <div class="example-head"><h2>word_frequency</h2><a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency">Rattle ↗</a></div>
-      <div class="example-diff" aria-label="word_frequency conversion snippet">
-        <pre tabindex="0"><code><span class="k">#![dialect(Rust)]</span>
-<span class="g">/* UnRattle: Rust dialect (edition 2024). */</span></code></pre>
+    <div class="hero-bench" aria-labelledby="window-title">
+    <div class="window">
+      <div class="window-bar">
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <h2 id="window-title"><code>word_frequency</code> · <span data-text="winTitle">real upstream program</span></h2>
+        <a href="playground/?example=word_frequency" data-text="winOpen">Open in Playground →</a>
       </div>
-      <ol>
-        <li><code>src/main.rt</code><span data-first="source">Read the original Rattle source.</span></li>
-        <li><code>src/main.rs</code><span data-first="rust">See the generated Rust.</span></li>
-        <li><code>MIGRATION.md</code><span data-first="report">Review what the converter changed.</span></li>
-      </ol>
-      <p><a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a></p>
+      <div class="window-body">
+        <div class="side">
+          <div class="side-head"><b>src/main.rt</b><span class="pill">Rattle</span></div>
+<pre tabindex="0"><code><span class="r">#![dialect(Rust)]</span>
+
+<span class="k">struct</span> WordCount {
+    word: String,
+    count: usize,
+}
+
+<span class="k">fn</span> normalize(word: &amp;str) -&gt; String {
+    word.chars()
+        .filter(|c| c.is_alphabetic())
+        .collect::&lt;String&gt;()
+        .to_lowercase()
+}</code></pre>
+        </div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="side">
+          <div class="side-head"><b>src/main.rs</b><span class="pill ok">Rust</span></div>
+<pre tabindex="0"><code><span class="g">/* UnRattle: Rust dialect (edition 2024). */</span>
+
+<span class="k">struct</span> WordCount {
+    word: String,
+    count: usize,
+}
+
+<span class="k">fn</span> normalize(word: &amp;str) -&gt; String {
+    word.chars()
+        .filter(|c| c.is_alphabetic())
+        .collect::&lt;String&gt;()
+        .to_lowercase()
+}</code></pre>
+          <div class="side-head sub"><b>Cargo.toml</b><span class="pill">Cargo</span></div>
+<pre tabindex="0"><code>[package]
+name = <span class="g">"word_frequency"</span>
+edition = <span class="g">"2024"</span></code></pre>
+        </div>
+      </div>
+      <div class="window-foot">
+        <code><span class="p">$</span> cargo run --offline</code>
+        <code class="g">Words: 31 · Sentences: 4 · Longest word: lighthouse</code>
+        <a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
+      </div>
     </div>
+    </div>
+  </section>
+
+  <section id="evidence-top" class="wrap" aria-label="Verified measurements">
+    <ul class="proof">
+      <li><strong>26/26</strong><span data-text="bFirst">official <code>first_programs</code>, byte-identical</span></li>
+      <li><strong>0</strong><span data-text="bBuild">build failures</span></li>
+      <li><strong>0</strong><span data-text="bOutput">output mismatches</span></li>
+      <li><strong>3.92 s</strong><span data-text="bSpeed">690 crates · 76,595 lines</span></li>
+      <li><strong>0 B</strong><span data-text="bLocal">uploaded · local WASM</span></li>
+    </ul>
+  </section>
+
+  <section id="get" class="wrap" aria-labelledby="get-title">
+    <h2 id="get-title" data-text="getTitle">Pick your entry point</h2>
+    <ul class="get">
+      <li>
+        <span class="idx">01</span>
+        <h3 data-text="getWeb">Browser · zero install</h3>
+        <p data-text="getWebText">Drop a <code>.rt</code> file, folder, ZIP or public GitHub URL. Everything runs locally.</p>
+        <a class="btn primary" href="playground/" data-text="title">Playground</a>
+      </li>
+      <li>
+        <span class="idx">02</span>
+        <h3 data-text="getCli">CLI · macOS · Linux · Windows</h3>
+        <p data-text="getCliText">Single offline binary. Convert files, folders or GitHub URLs, then <code>--check</code> or <code>--run</code>.</p>
+        <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
+      </li>
+      <li>
+        <span class="idx">03</span>
+        <h3 data-text="getApk">Android · offline APK</h3>
+        <p data-text="getApkText">Release-signed APK for Android 8+. Same converter, no network needed.</p>
+        <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
+      </li>
+    </ul>
   </section>
 
   <section id="why" class="wrap" aria-labelledby="why-title">
@@ -128,12 +204,6 @@
         </tbody>
       </table>
     </div>
-  </section>
-
-  <section id="playground" class="wrap" aria-labelledby="playground-title">
-    <h2 id="playground-title" data-text="try">Try it in your browser</h2>
-    <p data-text="online">The <a href="playground/">Playground</a> runs the same converter as the CLI, compiled to WebAssembly. Paste Rattle source and see the Rust, <code>MIGRATION.md</code> and rejected lines as you type, then download the Cargo project as a <code>.zip</code>. Nothing is uploaded.</p>
-    <p class="note" data-text="size">v0.6.0 · 315 KB of WebAssembly (gzip). Runs the exact shared converter in your browser; output is byte-identical to the CLI.</p>
   </section>
 
   <section id="example" class="wrap" aria-labelledby="example-title">

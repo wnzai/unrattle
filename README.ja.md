@@ -1,61 +1,91 @@
 <div align="center">
 
-<img src="docs/assets/logo-mark.svg" width="64" height="64" alt="UnRattle" />
+<a href="https://unrattle.online/?lang=ja"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
 
-# UnRattle
+<h1>UnRattle</h1>
 
-Anthropic の Rattle 言語（`.rt`、[`anthropics/rattle`](https://github.com/anthropics/rattle)、`#![dialect(Rust)]`）を実行可能な標準 Rust Cargo プロジェクトに変換し、認識されたブロック箇所をファイルと行番号で示します。
+<h3>Rattle を入れて、Rust を出す。</h3>
 
-### **[▶ ブラウザーで `word_frequency` を試す (WASM)](https://unrattle.online/playground/?lang=ja&example=word_frequency)** · **[🌐 公式サイト](https://unrattle.online/?lang=ja)**
+**Rattle を落とす → 標準 Rust を出力 → どこでも出荷。Bazel ロックインなし。**
 
-**26/26 (100%)** 公式入門プログラム（[`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`）を実行可能な標準 Rust へ直接変換しバイト単位で出力一致 · **0** コンパイル失敗 · **0** 出力エラー · **3.92 s** で 690 クレート（76,595 行）を走査・変換（[詳細](#測定結果)）· **証明は移行されません。**
+<p>Anthropic が Rattle を出した。だから純 Rust でロックインなしの脱出ハッチを作った。プロジェクトを落とすか GitHub リンクを貼るだけで、動く標準 Rust の Cargo プロジェクトがミリ秒で出てくる。ブラウザで開けばすぐ動き、インストールもアップロードも不要。<b>公式 <code>first_programs</code> 26/26 がバイト単位で完全一致</b>。</p>
 
-[![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
-[![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI&style=flat-square)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![WASM](https://img.shields.io/badge/WASM-315_KB_gzip-7356c5?style=flat-square)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=flat-square)](LICENSE)
+<table>
+  <tr>
+    <td align="center"><b><code>26/26</code></b><br /><sub>公式例がバイト単位で一致</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>ビルド失敗</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>出力の不一致</sub></td>
+    <td align="center"><b><code>3.92 s</code></b><br /><sub>690 crate、76,595 行</sub></td>
+  </tr>
+</table>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
+```
+
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
+[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+
+### **[▶ ブラウザで今すぐ実行](https://unrattle.online/playground/?lang=ja&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=ja)**
+
+<a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+
+<br />
 
 <a href="https://unrattle.online/playground/?lang=ja&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="公開中の UnRattle WebAssembly Playground で上流 anthropics/rattle の word_frequency (.rt) を標準 Rust に変換し Cargo ZIP を出力" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="word_frequency を Rattle から標準 Rust に変換する UnRattle Playground" />
   </picture>
 </a>
 <br />
-<sub>公開中の v0.6.0 Playground 実画面（ブラウザー内 WebAssembly、送信なし）：上流 <code>word_frequency/src/main.rt</code> を標準 Rust + Cargo ZIP に変換。クリックしてこの例を直接開けます。</sub>
+<sub>新しい Playground が上流の <code>word_frequency/src/main.rt</code> を標準 Rust に変換している様子。ローカル WebAssembly で、コードは一切送信されません。クリックでこの例を開けます。</sub>
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="左：Bazel に縛られた Rattle .rt プロジェクト。右：file:line のブロック報告付き標準 Rust Cargo プロジェクト" />
+</picture>
 
 </div>
 
-## なぜ UnRattle なのか
+<table>
+  <thead>
+    <tr>
+      <th width="33%">😩 Rattle / Bazel に閉じ込められる</th>
+      <th width="33%">⚡ UnRattle でワンステップ</th>
+      <th width="33%">✅ 実測値と行単位のガードレール</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>試すだけで Bazel と Rattle ツールチェーンが必要</td>
+      <td>タブを開くだけ：ローカル WASM が <code>.rt</code>、フォルダー、ZIP、GitHub URL を変換</td>
+      <td><b>26/26 (100%)</b> 公式 <code>first_programs</code> がバイト単位で一致</td>
+    </tr>
+    <tr>
+      <td>コードが <code>.rt</code> 方言に縛られる</td>
+      <td>素の <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> をダウンロード</td>
+      <td>ビルド失敗 <b>0</b> · 出力の不一致 <b>0</b></td>
+    </tr>
+    <tr>
+      <td>手作業の書き換えに数時間から数日</td>
+      <td>オフライン単一バイナリで 690 crate を <b>3.92 s</b></td>
+      <td>ブロック箇所は <code>file:line</code> で特定、strict モードは何も書き出さない</td>
+    </tr>
+  </tbody>
+</table>
 
-Anthropic の Rattle は急速に注目を集めていますが、Rattle のコードベースは Bazel と `.rt` 方言に強く結びついており、通常の Rust / Cargo ワークフローで試したり配布したりするのが困難です。UnRattle はロックインなしの移行ルートを提供します。
+### 🤖 AI エージェントに一言でインストール
 
-- **インストール不要のブラウザー WASM 試用（送信ゼロ）：** タブを開いて `.rt` の貼り付け、フォルダー / ZIP のドロップ、公開 GitHub URL の読み込みから標準 Cargo ZIP の書き出しまで、すべてブラウザー内ローカルで完結します。
-- **オフライン単一バイナリ CLI：** Rattle コンパイラも Bazel も不要。ファイル、ディレクトリ、GitHub URL をオフラインで変換でき、`--check` / `--run` で即座に検証できます。
-- **ゼロロックイン・サイレント破損ゼロ：** 標準 Rust の Cargo プロジェクト（`Cargo.toml`、`src/*.rs`、`MIGRATION.md`）を一発出力。Rust で保持できない証明や非 Rust 構文は黙って壊さず、正確な `ファイル:行番号` でブロックします。
+Claude Code、Codex などのコーディングエージェントに貼り付けてください：
 
-### 比較表
-
-| 比較項目 | Rattle / Bazel のまま | 手動で逐行書き換え | UnRattle（ブラウザー WASM + CLI + Android） |
-| --- | --- | --- | --- |
-| インストール不要の試用 | Bazel + Rattle 環境構築が必要 | なし | ブラウザー内ローカル WASM で即試用（送信ゼロ） |
-| 変換速度 | 対象外 | 手作業で数時間〜数日 | **3.92 s** で 690 クレート（76,595 行）を走査・変換 |
-| バイト単位の実測検証 | Rattle ツールチェーン専用 | 手動テストが必要 | 公式 `first_programs` **26/26 (100%)** · ビルド/出力エラー **0** |
-| 行番号ブロック報告 | なし | 手作業の確認で見落としやすい | 正確な `ファイル:行番号` 診断、厳密モードは不完全出力を書かない |
-| プライバシー・オフライン | ローカルツールチェーン | ローカル | 100% ローカル WASM・オフライン CLI・オフライン Android APK |
-| ゼロロックイン出力 | `.rt` + Bazel に固定 | 標準 Cargo プロジェクト | ワンクリックで標準 Rust Cargo プロジェクト / `.zip` を出力 |
-
-### 変換フロー
-
-```mermaid
-flowchart LR
-    A[".rt / GitHub リポジトリ / ZIP"] --> B["UnRattle (WASM または CLI)"]
-    B --> C{"厳密検証"}
-    C -->|"合格"| D["標準 Rust Cargo プロジェクト"]
-    C -->|"ブロック"| E["行番号付き MIGRATION.md (ファイル出力なし)"]
+```text
+https://github.com/wnzai/unrattle の公式 GitHub リリースから UnRattle をインストールし（SHA-256 を検証する scripts/install.sh を実行）、現在の Rattle ディレクトリを strict モードで同じ階層の新しい Cargo プロジェクトに変換してください。コードは実行せず、MIGRATION.md を要約してください。
 ```
 
 ## 再現可能な実例：`word_frequency`（`.rt` → Cargo ZIP）と行番号によるブロック箇所の特定
@@ -95,10 +125,6 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 > **証明は移行されません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle は認識されたブロック箇所をファイル・行番号・理由で報告します。
 
 **[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [公式サイト](https://unrattle.online/?lang=ja) ([GitHub Pages ミラー](https://wnzai.github.io/unrattle/?lang=ja)) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（リリース署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)**
-
-### AI エージェントに一言でセットアップを依頼（Claude Code · Codex）
-
-> 公式 [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) リリースのチェックサムを検証して UnRattle をインストールし、現在の Rattle ディレクトリを厳密モードで同じ階層の新規 Cargo プロジェクトに変換し、実行せずに MIGRATION.md を要約してください。
 
 ## `unrattle <target>` · v0.6.0
 

@@ -1,61 +1,91 @@
 <div align="center">
 
-<img src="docs/assets/logo-mark.svg" width="64" height="64" alt="UnRattle" />
+<a href="https://unrattle.online/?lang=zh-CN"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
 
-# UnRattle
+<h1>UnRattle</h1>
 
-把 Anthropic 的 Rattle 语言（`.rt`，[`anthropics/rattle`](https://github.com/anthropics/rattle)，`#![dialect(Rust)]`）转换为可运行的标准 Rust Cargo 项目，并按文件与行号标注已识别的阻塞项。
+<h3>Rattle 进，Rust 出。</h3>
 
-### **[▶ 在浏览器直接运行 `word_frequency` 示例 (WASM)](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)** · **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)**
+**拖入 Rattle → 导出标准 Rust → 随处发布。零 Bazel 锁定。**
 
-**26/26 (100%)** 官方入门项目（[`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`）直接转为可运行标准 Rust 且输出逐字节一致 · **0** 编译失败 · **0** 输出错误 · **3.92 s** 扫描转换 690 个 crate（76,595 行）（[详情](#上游实测)）· **证明不随迁移保留。**
+<p>Anthropic 发布了 Rattle，我们用纯 Rust 造好了零锁定逃生舱：拖入项目或粘贴 GitHub 链接，毫秒级导出可运行的标准 Rust Cargo 工程。浏览器里点开即跑，零安装零上传，<b>26/26 官方 <code>first_programs</code> 100% 逐字节通关</b>！</p>
 
-[![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
-[![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI&style=flat-square)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![WASM](https://img.shields.io/badge/WASM-315_KB_gzip-7356c5?style=flat-square)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=flat-square)](LICENSE)
+<table>
+  <tr>
+    <td align="center"><b><code>26/26</code></b><br /><sub>官方示例逐字节一致</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>编译失败</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>输出偏差</sub></td>
+    <td align="center"><b><code>3.92 s</code></b><br /><sub>690 个 crate，76,595 行</sub></td>
+  </tr>
+</table>
 
-[English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
+```
+
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
+[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+
+### **[▶ 浏览器里直接跑](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=zh-CN)**
+
+<a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+
+<br />
 
 <a href="https://unrattle.online/playground/?lang=zh-CN&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="线上 UnRattle WebAssembly Playground 将上游 anthropics/rattle 的 word_frequency (.rt) 转换为标准 Rust 并导出 Cargo ZIP" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="UnRattle Playground 把 word_frequency 从 Rattle 转为标准 Rust" />
   </picture>
 </a>
 <br />
-<sub>线上已部署 v0.6.0 Playground 实拍（浏览器本地 WebAssembly，不上传源码）：将上游 <code>word_frequency/src/main.rt</code> 转为标准 Rust 并可一键下载 Cargo ZIP。点击直接进入该示例。</sub>
+<sub>重构后的 Playground 正在把上游 <code>word_frequency/src/main.rt</code> 转为标准 Rust。本地 WebAssembly，不上传任何代码。点击直接打开这个示例。</sub>
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="左：被 Bazel 锁定的 Rattle .rt 项目；右：带文件:行号阻塞报告的标准 Rust Cargo 项目" />
+</picture>
 
 </div>
 
-## 为什么选择 UnRattle
+<table>
+  <thead>
+    <tr>
+      <th width="33%">😩 困在 Rattle / Bazel</th>
+      <th width="33%">⚡ UnRattle 一步转换</th>
+      <th width="33%">✅ 实测数据 + 行级安全边界</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>想试一行代码都得先装 Bazel 和 Rattle 工具链</td>
+      <td>打开网页即转：本地 WASM 处理 <code>.rt</code>、文件夹、ZIP 和 GitHub 链接</td>
+      <td><b>26/26 (100%)</b> 官方 <code>first_programs</code> 逐字节一致</td>
+    </tr>
+    <tr>
+      <td>代码被锁死在 <code>.rt</code> 方言里</td>
+      <td>直接下载标准 <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code></td>
+      <td><b>0</b> 编译失败 · <b>0</b> 输出偏差</td>
+    </tr>
+    <tr>
+      <td>人工重写要几小时到几天</td>
+      <td>离线单二进制 <b>3.92 s</b> 扫完 690 个 crate</td>
+      <td>阻塞项精确到 <code>文件:行号</code>，严格模式绝不写出半成品</td>
+    </tr>
+  </tbody>
+</table>
 
-Anthropic 的 Rattle 正在社区迅速走红，但现有 Rattle 工程强绑定 Bazel 与 `.rt` 方言，很难直接用于常规 Rust / Cargo 开发、集成与分发。UnRattle 提供一条透明、零锁定的标准 Rust 迁移通道：
+### 🤖 一句话让 AI Agent 装好
 
-- **零安装浏览器 WASM 试玩（0 上传）：** 打开网页即可粘贴 `.rt` 源码、拖入目录 / ZIP 或导入公开 GitHub 链接，100% 浏览器本地运行，一键导出可运行的 Cargo ZIP。
-- **离线单二进制 CLI：** 无需安装 Rattle 编译器或 Bazel，本地离线即可转换单文件、多模块 crate 或 GitHub 链接，并支持 `--check` / `--run` 即时校验。
-- **零锁定、绝不静默转坏：** 直接产出标准 Rust Cargo 工程（`Cargo.toml`、`src/*.rs`、`MIGRATION.md`）；凡 Rust 无法保留的证明、属性或非 Rust 语义，一律按 `文件:行号` 精准拦截并给出迁移说明。
+把下面这句话贴给 Claude Code、Codex 或任意编程 Agent：
 
-### 横向对比
-
-| 能力维度 | 留在 Rattle / Bazel | 人工逐行重写 | UnRattle（浏览器 WASM + CLI + Android） |
-| --- | --- | --- | --- |
-| 零安装浏览器试玩 | 需搭建 Bazel + Rattle 环境 | 无 | 打开网页即转（本地 WASM，0 上传） |
-| 转换速度 | 不适用 | 人工改写数小时至数天 | **3.92 s** 扫描转换 690 个 crate（76,595 行） |
-| 逐字节实测验证 | 仅限 Rattle 工具链 | 需人工编写测试 | **26/26 (100%)** 官方 `first_programs` · **0** 编译/输出错误 |
-| 按行阻塞报告 | 无 | 人工排查易遗漏 | 精确到 `文件:行号`，严格模式遇阻不写入半成品 |
-| 隐私与离线运行 | 本地工具链 | 本地 | 100% 本地 WASM、离线单二进制 CLI、离线 Android APK |
-| 零锁定一键导出 | 强绑 `.rt` + Bazel | 标准 Cargo 工程 | 一键导出标准 Rust Cargo 工程 / `.zip` |
-
-### 工作流程
-
-```mermaid
-flowchart LR
-    A[".rt / GitHub 仓库 / ZIP"] --> B["UnRattle (WASM 或 CLI)"]
-    B --> C{"严格校验"}
-    C -->|"通过"| D["标准 Rust Cargo 项目"]
-    C -->|"拦截"| E["精确行号迁移报告 MIGRATION.md (不写出文件)"]
+```text
+从 https://github.com/wnzai/unrattle 的官方 GitHub Release 安装 UnRattle（运行会校验 SHA-256 的 scripts/install.sh），然后用严格模式把当前 Rattle 目录转换成同级的新 Cargo 项目，不要运行代码，并总结 MIGRATION.md。
 ```
 
 ## 可复现实例：`word_frequency`（`.rt` → Cargo ZIP）与行号阻塞定位
@@ -95,10 +125,6 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 > **证明不随迁移保留。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 按文件、行号与原因标注已识别的阻塞项，不做翻译也不会静默丢弃。
 
 **[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [官方网站](https://unrattle.online/?lang=zh-CN) ([GitHub Pages 备用镜像](https://wnzai.github.io/unrattle/?lang=zh-CN)) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（正式签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wnzai/unrattle/discussions)**
-
-### 一句话让 AI 助手完成安装（Claude Code · Codex）
-
-> 从官方 [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) Release 安装 UnRattle 并校验文件摘要，用严格模式将当前 Rattle 目录转换到同级新建的 Cargo 项目中，不执行代码，最后总结 MIGRATION.md。
 
 ## `unrattle <target>` · v0.6.0
 

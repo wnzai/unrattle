@@ -1,61 +1,91 @@
 <div align="center">
 
-<img src="docs/assets/logo-mark.svg" width="64" height="64" alt="UnRattle" />
+<a href="https://unrattle.online/?lang=ko"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
 
-# UnRattle
+<h1>UnRattle</h1>
 
-Anthropic의 Rattle 언어(`.rt`, [`anthropics/rattle`](https://github.com/anthropics/rattle), `#![dialect(Rust)]`)를 실행 가능한 표준 Rust Cargo 프로젝트로 변환하고, 인식된 차단 항목을 파일과 줄 번호로 표시합니다.
+<h3>Rattle을 넣고, Rust를 꺼낸다.</h3>
 
-### **[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://unrattle.online/playground/?lang=ko&example=word_frequency)** · **[🌐 공식 웹사이트](https://unrattle.online/?lang=ko)**
+**Rattle 넣기 → 표준 Rust 내보내기 → 어디서나 배포. Bazel 종속 없음.**
 
-**26/26 (100%)** 공식 입문 프로그램([`anthropics/rattle`](https://github.com/anthropics/rattle) `tests/first_programs`)을 실행 가능한 표준 Rust로 직접 변환해 바이트 단위 출력 일치 · **0** 컴파일 실패 · **0** 출력 오류 · **3.92 s** 만에 690개 크레이트(76,595줄) 스캔·변환([세부 정보](#측정-결과)) · **증명은 이전되지 않습니다.**
+<p>Anthropic이 Rattle을 냈다. 그래서 순수 Rust로 종속 없는 탈출구를 만들었다. 프로젝트를 끌어다 놓거나 GitHub 링크를 붙이면 실행되는 표준 Rust Cargo 프로젝트가 밀리초 만에 나온다. 브라우저에서 열면 바로 돌아가고, 설치도 업로드도 없다. <b>공식 <code>first_programs</code> 26/26 바이트 단위 완벽 통과</b>.</p>
 
-[![Release](https://img.shields.io/badge/release-v0.6.0-blue?style=flat-square)](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)
-[![GitHub Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=flat-square)](https://github.com/wnzai/unrattle/stargazers)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI&style=flat-square)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![WASM](https://img.shields.io/badge/WASM-315_KB_gzip-7356c5?style=flat-square)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=flat-square)](LICENSE)
+<table>
+  <tr>
+    <td align="center"><b><code>26/26</code></b><br /><sub>공식 예제 바이트 단위 일치</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>빌드 실패</sub></td>
+    <td align="center"><b><code>0</code></b><br /><sub>출력 불일치</sub></td>
+    <td align="center"><b><code>3.92 s</code></b><br /><sub>crate 690개, 76,595줄</sub></td>
+  </tr>
+</table>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
+```
+
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
+[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+
+### **[▶ 브라우저에서 바로 실행](https://unrattle.online/playground/?lang=ko&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=ko)**
+
+<a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+
+<br />
 
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="배포된 UnRattle WebAssembly Playground에서 상류 anthropics/rattle word_frequency (.rt)를 표준 Rust로 변환하고 Cargo ZIP 다운로드" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="word_frequency를 Rattle에서 표준 Rust로 변환하는 UnRattle Playground" />
   </picture>
 </a>
 <br />
-<sub>배포된 v0.6.0 Playground 실제 화면(브라우저 로컬 WebAssembly, 업로드 없음): 상류 <code>word_frequency/src/main.rt</code>를 표준 Rust + Cargo ZIP으로 변환합니다. 클릭하면 이 예제로 바로 이동합니다.</sub>
+<sub>새 Playground가 업스트림 <code>word_frequency/src/main.rt</code>를 표준 Rust로 변환하는 화면. 로컬 WebAssembly라 코드는 전송되지 않습니다. 클릭하면 이 예제가 열립니다.</sub>
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="왼쪽: Bazel에 묶인 Rattle .rt 프로젝트. 오른쪽: file:line 차단 보고가 있는 표준 Rust Cargo 프로젝트" />
+</picture>
 
 </div>
 
-## 왜 UnRattle인가
+<table>
+  <thead>
+    <tr>
+      <th width="33%">😩 Rattle / Bazel에 갇힘</th>
+      <th width="33%">⚡ UnRattle로 한 번에</th>
+      <th width="33%">✅ 실측 수치와 줄 단위 안전장치</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>코드 한 줄 시험하려 해도 Bazel과 Rattle 툴체인 필요</td>
+      <td>탭만 열면 끝: 로컬 WASM이 <code>.rt</code>, 폴더, ZIP, GitHub URL 변환</td>
+      <td><b>26/26 (100%)</b> 공식 <code>first_programs</code> 바이트 단위 일치</td>
+    </tr>
+    <tr>
+      <td>코드가 <code>.rt</code> 방언에 묶임</td>
+      <td>순수 <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> 다운로드</td>
+      <td>빌드 실패 <b>0</b> · 출력 불일치 <b>0</b></td>
+    </tr>
+    <tr>
+      <td>손으로 다시 쓰면 몇 시간에서 며칠</td>
+      <td>오프라인 단일 바이너리로 crate 690개를 <b>3.92 s</b></td>
+      <td>차단 지점을 <code>file:line</code>으로 표시, strict 모드는 아무것도 쓰지 않음</td>
+    </tr>
+  </tbody>
+</table>
 
-Anthropic의 Rattle이 빠르게 주목받고 있지만, 기존 Rattle 프로젝트는 Bazel과 `.rt` 방언에 강하게 묶여 있어 일반 Rust / Cargo 워크플로에서 시험하거나 배포하기 어렵습니다. UnRattle은 종속성 없는 표준 Rust 전환 경로를 제공합니다.
+### 🤖 AI 에이전트에게 한 문장으로 설치
 
-- **설치 없는 브라우저 WASM 체험(업로드 0):** 브라우저에서 `.rt` 코드를 붙여 넣거나 폴더 / ZIP을 드래그하거나 공개 GitHub URL을 불러와 바로 실행 가능한 Cargo ZIP을 내보낼 수 있습니다(100% 로컬 처리).
-- **오프라인 단일 바이너리 CLI:** Rattle 컴파일러나 Bazel 없이 오프라인에서 단일 파일, 크레이트 디렉터리, GitHub URL을 변환하고 `--check` / `--run`으로 즉시 검증합니다.
-- **제로 락인 · 조용한 오변환 없음:** 표준 Rust Cargo 프로젝트(`Cargo.toml`, `src/*.rs`, `MIGRATION.md`)를 원클릭으로 생성합니다. Rust가 보존할 수 없는 증명이나 비-Rust 구문은 절대 조용히 망가뜨리지 않고 정확한 `파일:줄` 진단으로 차단합니다.
+Claude Code, Codex 등 코딩 에이전트에 그대로 붙여 넣으세요:
 
-### 비교표
-
-| 비교 항목 | Rattle / Bazel 유지 | 수동 한 줄씩 재작성 | UnRattle(브라우저 WASM + CLI + Android) |
-| --- | --- | --- | --- |
-| 설치 없는 브라우저 체험 | Bazel + Rattle 환경 구성 필요 | 없음 | 브라우저 로컬 WASM 즉시 실행(업로드 0) |
-| 변환 속도 | 해당 없음 | 수작업 수 시간~수일 | **3.92 s** 만에 690개 크레이트(76,595줄) 스캔·변환 |
-| 바이트 단위 실측 검증 | Rattle 툴체인 한정 | 수동 테스트 필요 | 공식 `first_programs` **26/26 (100%)** · 빌드/출력 오류 **0** |
-| 줄 번호 차단 보고 | 없음 | 수동 검토 시 누락 위험 | 정확한 `파일:줄` 보고, 엄격 모드 차단 시 파일 미생성 |
-| 프라이버시·오프라인 | 로컬 툴체인 | 로컬 | 100% 로컬 WASM, 오프라인 단일 바이너리 CLI, 오프라인 Android APK |
-| 제로 락인 내보내기 | `.rt` + Bazel 종속 | 표준 Cargo 프로젝트 | 원클릭 표준 Rust Cargo 프로젝트 / `.zip` 내보내기 |
-
-### 동작 흐름
-
-```mermaid
-flowchart LR
-    A[".rt / GitHub 저장소 / ZIP"] --> B["UnRattle (WASM 또는 CLI)"]
-    B --> C{"엄격 검증"}
-    C -->|"통과"| D["표준 Rust Cargo 프로젝트"]
-    C -->|"차단"| E["정확한 줄 번호 MIGRATION.md (파일 미생성)"]
+```text
+https://github.com/wnzai/unrattle 의 공식 GitHub 릴리스에서 UnRattle을 설치하고(SHA-256을 검증하는 scripts/install.sh 실행), 현재 Rattle 디렉터리를 strict 모드로 같은 위치의 새 Cargo 프로젝트로 변환해 줘. 코드는 실행하지 말고 MIGRATION.md를 요약해 줘.
 ```
 
 ## 재현 가능한 예제: `word_frequency` (`.rt` → Cargo ZIP) 및 줄 번호 차단 위치
@@ -95,10 +125,6 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
 **[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
-
-### 한 문장으로 AI 에이전트에 설치 요청하기 (Claude Code · Codex)
-
-> 공식 [GitHub](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) 릴리스의 체크섬을 확인하고 UnRattle을 설치한 뒤 현재 Rattle 폴더를 엄격 모드로 같은 상위 폴더의 새 Cargo 프로젝트로 변환하고 실행 없이 MIGRATION.md를 요약해 주세요.
 
 ## `unrattle <target>` · v0.6.0
 

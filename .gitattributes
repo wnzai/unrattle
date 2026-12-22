@@ -1,3 +1,12 @@
 # Keep checkouts byte-identical on every platform. Vendored crates are verified
 # against .cargo-checksum.json, and fixtures are compared byte for byte.
 * -text
+
+# Keep the GitHub language bar Rust-first: show static site and docs sources,
+# generated wasm packages and browser tests as documentation/generated.
+site/** linguist-documentation
+site/playground/pkg/** linguist-generated
+docs/** linguist-documentation
+demo/** linguist-documentation
+wasm/tests/** linguist-documentation
+scripts/brand/** linguist-documentation
