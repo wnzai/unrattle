@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "edition_2021",
+    crate_edition = "2021",
+    deps = ["@rattle//library/std"],
+)

@@ -12,21 +12,53 @@ const [pkg, cli, ...inputs] = process.argv.slice(2);
 const bindings = await import(path.resolve(pkg, 'unrattle_wasm.js'));
 await bindings.default({ module_or_path: fs.readFileSync(path.resolve(pkg, 'unrattle_wasm_bg.wasm')) });
 
-function walk(dir, base = dir, out = []) {
+function walk(dir, base = dir, out = [], all = false) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.') || entry.name === 'target') continue;
     const full = path.join(dir, entry.name);
-    if (fs.statSync(full).isDirectory()) walk(full, base, out);
-    else if (/\.(rt|rs|antt)$/.test(entry.name)) out.push(path.relative(base, full));
+    if (fs.statSync(full).isDirectory()) walk(full, base, out, all);
+    else if (all || /\.(rt|rs|antt)$/.test(entry.name)) out.push(path.relative(base, full));
   }
   return out;
+}
+
+function discoverPathExtras(rootDir, relFiles) {
+  const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
+  const queue = [...seen];
+  const pathRe = /\bpath\s*=\s*"([^"]+)"/g;
+  while (queue.length) {
+    const rel = queue.shift();
+    if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
+    const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    const dir = path.posix.dirname(rel);
+    const stem = path.posix.basename(rel, path.posix.extname(rel));
+    const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
+    for (const m of text.matchAll(pathRe)) {
+      const raw = m[1];
+      if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
+      for (const b of bases) {
+        const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);
+        if (joined.startsWith('..') || joined === '.' || joined.endsWith('.rt')) continue;
+        if (joined.split('/').some((seg) => seg.startsWith('.') || seg === 'target')) continue;
+        if (seen.has(joined)) continue;
+        const full = path.join(rootDir, joined);
+        if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+          seen.add(joined);
+          relFiles.push(joined);
+          queue.push(joined);
+        }
+      }
+    }
+  }
 }
 
 let runs = 0;
 const failures = [];
 for (const input of inputs) {
   const directory = fs.statSync(input).isDirectory();
-  const rel = directory ? walk(input).sort() : [path.basename(input)];
+  const rel = directory ? walk(input) : [path.basename(input)];
+  if (directory) discoverPathExtras(input, rel);
+  rel.sort();
   const files = rel.flatMap((r) => [r.split(path.sep).join('/'), fs.readFileSync(directory ? path.join(input, r) : input, 'utf8')]);
   const bazel = directory && fs.existsSync(path.join(input, 'BUILD.bazel')) ? fs.readFileSync(path.join(input, 'BUILD.bazel'), 'utf8') : undefined;
   const pkgName = directory ? path.basename(fs.realpathSync(input)) : '';
@@ -43,7 +75,7 @@ for (const input of inputs) {
       if (fs.readFileSync(path.join(out, 'MIGRATION.md'), 'utf8') !== result.report) problems.push('MIGRATION.md differs');
       if (mode !== 'audit') {
         if (fs.readFileSync(path.join(out, 'Cargo.toml'), 'utf8') !== result.manifest) problems.push('Cargo.toml differs');
-        const written = walk(path.join(out, 'src')).sort().map((p) => p.split(path.sep).join('/'));
+        const written = walk(path.join(out, 'src'), path.join(out, 'src'), [], true).sort().map((p) => p.split(path.sep).join('/'));
         const generated = result.files.map(([p]) => p).sort();
         if (JSON.stringify(written) !== JSON.stringify(generated)) problems.push(`files ${written} vs ${generated}`);
         for (const [p, rust] of result.files) {

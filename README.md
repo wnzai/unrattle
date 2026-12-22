@@ -8,7 +8,7 @@ Convert [`anthropics/rattle`](https://github.com/anthropics/rattle) `.rt` files 
 
 ### **[▶ Try `word_frequency` in Browser (WASM)](https://wnzai.github.io/unrattle/playground/?lang=en&example=word_frequency)**
 
-**76/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
+**80/97** upstream programs match stdout ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5; [details](#upstream-measurements)) · **Proofs do not carry over.**
 
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wnzai/unrattle/releases/tag/v0.5.1)
 [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?label=CI)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
@@ -178,10 +178,11 @@ UnRattle never overwrites existing files.
   attributes and complex proofs are reported for manual migration. They are not translated.
 - **Auditable.** Each retained attribute, lowered marker, added assertion and
   rejected construct is listed with its file, line and reason.
-- **Measured on upstream.** On Rattle commit `3237c14`, 76 of the 97 upstream
+- **Measured on upstream.** On Rattle commit `3237c14`, 80 of the 97 upstream
   programs that have an `expected.txt` and a `src/` convert, build and print
-  exactly the expected output. 20 are blocked with a report and 1 converts but
-  fails to build. See [Upstream measurements](#upstream-measurements).
+  exactly the expected output. 17 are blocked with a located report (including
+  `many_awaits`, rejected early at its `.await` line rather than converted) and
+  0 fail to build. See [Upstream measurements](#upstream-measurements).
 - **No proof carryover.** Rattle's formal guarantees do not transfer to the
   generated Rust. Checked mode adds runtime assertions for one narrow contract
   pattern, and they only fire on executed calls.
@@ -207,19 +208,26 @@ The converter builds with Rust 1.88 or later. A directory should contain a
 A directory with exactly one top-level source in either location can use a
 custom entry filename. A custom entry with a top-level `main` becomes a binary.
 Other custom entries become libraries. Generated Cargo targets use project-relative paths.
-The converter keeps source-relative module paths and changes `.rt` extensions
-to `.rs`. Each `.rt` file must declare `#![dialect(Rust)]` explicitly.
+The converter keeps source-relative module paths (including local `#[path = "..."]`
+and `#[cfg_attr(..., path = "...")]` targets in `.rs` files inside the crate source
+root) and changes `.rt` extensions to `.rs`. Each crate-root or standalone `.rt`
+file must declare `#![dialect(Rust)]` explicitly; submodule `.rt` files inside a
+crate inherit `#![dialect(Rust)]` from the crate root. Eligible plain top-level
+`fn main() -> u8` entry points are lowered to `std::process::ExitCode`.
 A single input file is treated as a standalone Cargo target, so a file with
-`mod name;` is rejected; convert its crate directory instead. Every `mod name;`
-must have a matching `name.rt`, `name.rs` or `name/mod.*` file. Symlinked source
-files are followed. The Cargo package is named after the input directory when
-that is a valid crate name, otherwise `migrated-rattle`.
+`mod name;` or `#[path = "..."] mod name;` is rejected; convert its crate directory
+instead. Every `mod name;` without `#[path]` must have a matching `name.rt`,
+`name.rs` or `name/mod.*` file. Symlinked source files are followed. The Cargo
+package is named after the input directory when that is a valid crate name,
+otherwise `migrated-rattle`.
 
 Library crates nested in the input, such as Bazel dependencies under
 `name/src/lib.rs`, are not converted as dependencies. A source that refers to
-one (`name::item`) is rejected. A `BUILD.bazel` next to the input that sets
-`crate_edition`, `crate_features`, `crate_env` or `debug_assertions` is rejected
-too, because those settings change the program's meaning.
+one (`name::item`) is rejected. In `BUILD.bazel`, compatible `crate_edition`
+values (`"2015"`, `"2018"`, `"2021"`, `"2024"`) on `.rs` crates are carried over
+to `Cargo.toml`, and built-in stdlib `deps` (`std`/`core`/`alloc`) and auxiliary
+`errors_test` rules are accepted; non-stdlib crate `deps`, mixed `.rt` + older
+`crate_edition`, `crate_features`, `crate_env` and `debug_assertions` are rejected.
 
 The output path must be new or empty and outside the input directory. A converted project contains
 `Cargo.toml`, `src/…` and `MIGRATION.md`. Generated projects enable overflow
@@ -249,10 +257,10 @@ contracts.rt:4: requires requires migration because strict conversion cannot pre
 Output is syntax-checked only. Cargo dependency resolution, macro expansion,
 module resolution, target-specific behavior, and Rattle standard-library
 differences still need review. There is no proof carryover. Ghost syntax, AnTT
-files, Rattle verification attributes, unsafe code, and Rattle's numeric `main`
-exit status are reported for manual migration. For directory inputs the
-converter looks for AnTT sidecars throughout the tree. Single-file inputs cover
-the given file.
+files, Rattle verification attributes, unsafe code, and ineligible numeric `main`
+exit statuses (non-`u8` or `#![no_std]`) are reported for manual migration. For
+directory inputs the converter looks for AnTT sidecars throughout the tree.
+Single-file inputs cover the given file.
 
 ## Offline tests
 
@@ -287,11 +295,11 @@ at `3237c1496bb7566637d2bacf51c67d8c984d4e56`, on an Apple M5 with a release bui
 
 | Corpus | Result |
 | --- | --- |
-| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 76/97 match upstream output (78%), 20 blocked with a report, 1 converts but fails to build, 0 print different output |
+| Programs with `expected.txt` and `src/` under `rattle/tests` and `rattle/examples` (97) | 80/97 convert and match upstream output (82%), 17 blocked with a located report, 0 fail to build, 0 print different output |
 | `tests/first_programs` (26) | 26 match upstream output |
-| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 165/690 pass strict conversion (24%); most others are plain Rattle with contracts and proofs |
+| All crate directories (`src/main.*` or `src/lib.*`) under `rattle/tests` and `rattle/examples` (690) | 194/690 pass strict conversion (28%); most others are plain Rattle with contracts and proofs |
 
-Only `language/futures/many_awaits` still fails to build. Its future is `Send` in Rattle only. Strict mode now rejects `language/hidden/stores` at `src/main.rs:56`.
+`language/futures/many_awaits` is blocked early at `src/main.rs:41` (not counted as converted) because `rustc`'s `Send` check treats a reassigned `!Send` `mut` local as live across `.await` unlike Rattle's precise liveness. `language/hidden/stores` is blocked at `src/main.rs:56`.
 
 Speed: converting all 690 crate directories, 76,595 source lines, takes 3.92 s,
 51.2 ms per 1,000 lines including one process start per crate. On a single large

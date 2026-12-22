@@ -16,7 +16,7 @@ pub struct Finding {
     pub message: String,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Disposition {
     Retained,
     Lowered,
@@ -98,6 +98,42 @@ impl<'a> Visit<'a> for Functions<'a> {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum DirStep {
+    InlineMod(String),
+    InlinePath(String),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ModuleRef {
+    Standard {
+        line: usize,
+        steps: Vec<DirStep>,
+        name: String,
+        display_path: Vec<String>,
+    },
+    ExplicitPath {
+        line: usize,
+        attr_line: usize,
+        steps: Vec<DirStep>,
+        raw_path: String,
+        display_path: Vec<String>,
+    },
+    ConditionalPaths {
+        line: usize,
+        steps: Vec<DirStep>,
+        raw_paths: Vec<(usize, String)>,
+        name: String,
+        display_path: Vec<String>,
+        cfg_gated: bool,
+    },
+    InlinePathDir {
+        line: usize,
+        steps: Vec<DirStep>,
+        raw_path: String,
+    },
+}
+
 pub struct Conversion {
     pub(crate) traits: TraitUses,
     pub rust: String,
@@ -105,6 +141,7 @@ pub struct Conversion {
     pub findings: Vec<Finding>,
     /// Out-of-line `mod name;` declarations: line and module path below this file.
     pub modules: Vec<(usize, Vec<String>)>,
+    pub(crate) module_refs: Vec<ModuleRef>,
 }
 
 struct Token<'a> {
@@ -292,6 +329,7 @@ pub(crate) fn convert_with_dialect(
     let mut findings = Vec::new();
     let mut clauses = Vec::new();
     let mut changes = Vec::new();
+    let mut path_attrs: Vec<(usize, String)> = Vec::new();
     let mut masked = source.as_bytes().to_vec();
     let mut leading = true;
     let mut dialect = false;
@@ -364,12 +402,18 @@ pub(crate) fn convert_with_dialect(
                         format!("Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."),
                     ));
                 } else if names.first() == Some(&"path") {
-                    findings.push(finding(
-                        source,
-                        start,
-                        Rejected,
-                        format!("Explicit module path {attribute:?} requires manual migration because the target path may change."),
-                    ));
+                    if is_rt || inner {
+                        findings.push(finding(
+                            source,
+                            start,
+                            Rejected,
+                            format!(
+                                "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
+                            ),
+                        ));
+                    } else {
+                        path_attrs.push((start, attribute.to_owned()));
+                    }
                 } else {
                     findings.push(finding(
                         source,
@@ -484,9 +528,41 @@ pub(crate) fn convert_with_dialect(
     let parsed = syn::parse_file(&masked);
     let mut main = false;
     let mut modules = Vec::new();
+    let mut module_refs = Vec::new();
     let mut traits = TraitUses::default();
     if let Ok(file) = &parsed {
-        out_of_line_modules(source, &file.items, &mut Vec::new(), &mut modules);
+        let mut valid_path_offsets = std::collections::BTreeSet::new();
+        collect_modules(
+            source,
+            is_rt,
+            false,
+            &file.items,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut modules,
+            &mut module_refs,
+            &mut valid_path_offsets,
+            &mut findings,
+        );
+        for (offset, attribute) in &path_attrs {
+            if valid_path_offsets.contains(offset) {
+                findings.push(finding(
+                    source,
+                    *offset,
+                    Retained,
+                    format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                ));
+            } else {
+                findings.push(finding(
+                    source,
+                    *offset,
+                    Rejected,
+                    format!(
+                        "Explicit module path {attribute:?} requires manual migration because only local string literal paths on modules in .rs files are supported."
+                    ),
+                ));
+            }
+        }
         if let Some(main_fn) = file.items.iter().find_map(|item| match item {
             syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
             _ => None,
@@ -494,15 +570,54 @@ pub(crate) fn convert_with_dialect(
             main = true;
             if entry
                 && let syn::ReturnType::Type(_, ty) = &main_fn.sig.output
-                && primitive(ty).as_deref() == Some("u8")
+                && let Some(int_ty) = integer_primitive(ty)
             {
                 use syn::spanned::Spanned;
-                findings.push(finding(
-                    source,
-                    position(ty.span()),
-                    Rejected,
-                    "Rattle's numeric main exit status needs migration to Rust's ExitCode.",
-                ));
+                let has_no_std = file.attrs.iter().any(|attr| attr.path().is_ident("no_std"));
+                let sig_end = main_fn.sig.span().byte_range().end;
+                let open_start = main_fn.block.brace_token.span.open().byte_range().start;
+                let has_clause = clauses
+                    .iter()
+                    .any(|c| sig_end <= c.range.start && c.range.end <= open_start);
+                let eligible = int_ty == "u8"
+                    && !has_no_std
+                    && !has_clause
+                    && main_fn.sig.constness.is_none()
+                    && main_fn.sig.asyncness.is_none()
+                    && main_fn.sig.unsafety.is_none()
+                    && main_fn.sig.abi.is_none()
+                    && main_fn.sig.generics.lt_token.is_none()
+                    && main_fn.sig.generics.where_clause.is_none()
+                    && main_fn.sig.inputs.is_empty()
+                    && !references_ident(file, "main");
+                if eligible {
+                    let helper = unique_ident(source, "__unrattle_main");
+                    let ty_range = ty.span().byte_range();
+                    let open_end = main_fn.block.brace_token.span.open().byte_range().end;
+                    let close_start = main_fn.block.brace_token.span.close().byte_range().start;
+                    changes.push((ty_range, "::std::process::ExitCode".into()));
+                    changes.push((
+                        open_end..open_end,
+                        format!("\n    fn {helper}() -> ::core::primitive::u8 {{"),
+                    ));
+                    changes.push((
+                        close_start..close_start,
+                        format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
+                    ));
+                    findings.push(finding(
+                        source,
+                        position(ty.span()),
+                        Lowered,
+                        "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
+                    ));
+                } else {
+                    let reason = if has_no_std {
+                        "Rattle's numeric main exit status needs migration to Rust's ExitCode (cannot use std::process::ExitCode under #![no_std])."
+                    } else {
+                        "Rattle's numeric main exit status needs migration to Rust's ExitCode."
+                    };
+                    findings.push(finding(source, position(ty.span()), Rejected, reason));
+                }
             }
         }
         let mut functions = Functions(Vec::new(), Default::default());
@@ -571,6 +686,16 @@ pub(crate) fn convert_with_dialect(
             ));
         }
     } else if let Err(error) = parsed {
+        for (offset, attribute) in &path_attrs {
+            findings.push(finding(
+                source,
+                *offset,
+                Rejected,
+                format!(
+                    "Explicit module path {attribute:?} requires manual migration because surrounding source did not parse as Rust."
+                ),
+            ));
+        }
         for clause in clauses {
             findings.push(finding(
                 source,
@@ -621,6 +746,7 @@ pub(crate) fn convert_with_dialect(
             main,
             findings,
             modules,
+            module_refs,
         };
     }
     let rust = edit(source, &mut changes);
@@ -638,34 +764,297 @@ pub(crate) fn convert_with_dialect(
         main,
         findings,
         modules,
+        module_refs,
     }
 }
 
-/// Records `mod name;` items that Cargo must find as files. A `cfg` gate may
-/// legitimately name a file that is absent on this target, so gated items are skipped.
-fn out_of_line_modules(
+fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
+    if !meta.path().is_ident("path") {
+        return None;
+    }
+    if let syn::Meta::NameValue(nv) = meta
+        && let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(s),
+            attrs,
+        }) = &nv.value
+        && attrs.is_empty()
+    {
+        Some(Ok(s.value()))
+    } else {
+        Some(Err(()))
+    }
+}
+
+fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
+    let mut out = Vec::new();
+    if !attr.path().is_ident("cfg_attr") {
+        return out;
+    }
+    let Ok(nested) = attr.parse_args_with(
+        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+    ) else {
+        // Conservatively reject if unparseable cfg_attr mentions `path`.
+        if let syn::Meta::List(list) = &attr.meta
+            && list.tokens.to_string().contains("path")
+        {
+            out.push(Err(()));
+        }
+        return out;
+    };
+    for meta in nested.iter().skip(1) {
+        if let Some(res) = parse_path_meta(meta) {
+            out.push(res);
+        } else if meta.path().is_ident("cfg_attr")
+            && let syn::Meta::List(list) = meta
+            && let Ok(inner) = list.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            )
+        {
+            for inner_meta in inner.iter().skip(1) {
+                if let Some(res) = parse_path_meta(inner_meta) {
+                    out.push(res);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Records `mod name;` items and `#[path]` / `#[cfg_attr(..., path = ...)]` directives
+/// that Cargo must resolve inside the crate's source root.
+#[allow(clippy::too_many_arguments)]
+fn collect_modules(
     source: &str,
+    is_rt: bool,
+    parent_cfg_gated: bool,
     items: &[syn::Item],
     inline: &mut Vec<String>,
+    steps: &mut Vec<DirStep>,
     modules: &mut Vec<(usize, Vec<String>)>,
+    module_refs: &mut Vec<ModuleRef>,
+    valid_path_offsets: &mut std::collections::BTreeSet<usize>,
+    findings: &mut Vec<Finding>,
 ) {
     for item in items {
         let syn::Item::Mod(module) = item else {
             continue;
         };
-        if module.attrs.iter().any(|attr| attr.path().is_ident("cfg")) {
-            continue;
+        let cfg_gated =
+            parent_cfg_gated || module.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
+        let mut explicit_paths: Vec<(usize, usize, String)> = Vec::new();
+        let mut cfg_paths: Vec<(usize, String)> = Vec::new();
+        let mut bad_path = false;
+
+        if !is_rt {
+            for attr in &module.attrs {
+                let offset = attr.pound_token.span.byte_range().start;
+                let line = line_at(source, offset);
+                if let Some(res) = parse_path_meta(&attr.meta) {
+                    match res {
+                        Ok(raw) => {
+                            valid_path_offsets.insert(offset);
+                            explicit_paths.push((offset, line, raw));
+                        }
+                        Err(()) => {
+                            bad_path = true;
+                        }
+                    }
+                } else {
+                    for res in parse_cfg_attr_paths(attr) {
+                        match res {
+                            Ok(raw) => cfg_paths.push((line, raw)),
+                            Err(()) => {
+                                bad_path = true;
+                                findings.push(finding(
+                                    source,
+                                    offset,
+                                    Rejected,
+                                    "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            if explicit_paths.len() > 1 {
+                bad_path = true;
+                let (offset, _, _) = explicit_paths[1];
+                findings.push(finding(
+                    source,
+                    offset,
+                    Rejected,
+                    "Multiple #[path] attributes on one module require manual migration.",
+                ));
+            }
         }
-        inline.push(module.ident.to_string());
+
+        let name = module.ident.to_string();
+        let mod_line = line_at(source, position(module.ident.span()));
+        inline.push(name.clone());
         match &module.content {
-            None => modules.push((
-                line_at(source, position(module.ident.span())),
-                inline.clone(),
-            )),
-            Some((_, items)) => out_of_line_modules(source, items, inline, modules),
+            None => {
+                if !bad_path {
+                    if let Some((_, attr_line, raw_path)) = explicit_paths.pop() {
+                        if cfg_gated {
+                            let mut all = vec![(attr_line, raw_path)];
+                            all.extend(cfg_paths);
+                            module_refs.push(ModuleRef::ConditionalPaths {
+                                line: mod_line,
+                                steps: steps.clone(),
+                                raw_paths: all,
+                                name: name.clone(),
+                                display_path: inline.clone(),
+                                cfg_gated: true,
+                            });
+                        } else {
+                            module_refs.push(ModuleRef::ExplicitPath {
+                                line: mod_line,
+                                attr_line,
+                                steps: steps.clone(),
+                                raw_path,
+                                display_path: inline.clone(),
+                            });
+                        }
+                    } else if !cfg_paths.is_empty() {
+                        module_refs.push(ModuleRef::ConditionalPaths {
+                            line: mod_line,
+                            steps: steps.clone(),
+                            raw_paths: cfg_paths,
+                            name: name.clone(),
+                            display_path: inline.clone(),
+                            cfg_gated,
+                        });
+                    } else if !cfg_gated {
+                        modules.push((mod_line, inline.clone()));
+                        module_refs.push(ModuleRef::Standard {
+                            line: mod_line,
+                            steps: steps.clone(),
+                            name: name.clone(),
+                            display_path: inline.clone(),
+                        });
+                    }
+                }
+            }
+            Some((_, nested_items)) => {
+                if !bad_path && let Some((_, attr_line, raw_path)) = explicit_paths.pop() {
+                    module_refs.push(ModuleRef::InlinePathDir {
+                        line: attr_line,
+                        steps: steps.clone(),
+                        raw_path: raw_path.clone(),
+                    });
+                    steps.push(DirStep::InlinePath(raw_path));
+                } else {
+                    if !bad_path && !cfg_paths.is_empty() {
+                        // Validate any cfg_attr path on inline modules too.
+                        for (attr_line, raw_path) in cfg_paths {
+                            module_refs.push(ModuleRef::InlinePathDir {
+                                line: attr_line,
+                                steps: steps.clone(),
+                                raw_path,
+                            });
+                        }
+                    }
+                    steps.push(DirStep::InlineMod(name.clone()));
+                }
+                collect_modules(
+                    source,
+                    is_rt,
+                    cfg_gated,
+                    nested_items,
+                    inline,
+                    steps,
+                    modules,
+                    module_refs,
+                    valid_path_offsets,
+                    findings,
+                );
+                steps.pop();
+            }
         }
         inline.pop();
     }
+}
+
+/// Extracts `ModuleRef`s from a `.rs` file for CLI file discovery without full conversion.
+pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let Ok(file) = syn::parse_file(source) else {
+        return Vec::new();
+    };
+    let mut modules = Vec::new();
+    let mut refs = Vec::new();
+    let mut valid_offsets = std::collections::BTreeSet::new();
+    let mut findings = Vec::new();
+    collect_modules(
+        source,
+        false,
+        false,
+        &file.items,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut modules,
+        &mut refs,
+        &mut valid_offsets,
+        &mut findings,
+    );
+    refs
+}
+
+fn unique_ident(source: &str, base: &str) -> String {
+    if !source.contains(base) {
+        return base.to_owned();
+    }
+    let mut n = 1usize;
+    loop {
+        let candidate = format!("{base}_{n}");
+        if !source.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn references_ident(file: &syn::File, target: &str) -> bool {
+    struct IdentRef<'a>(&'a str, bool);
+    impl<'ast> Visit<'ast> for IdentRef<'_> {
+        fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+            if node
+                .path
+                .segments
+                .last()
+                .is_some_and(|seg| seg.ident == self.0)
+            {
+                self.1 = true;
+            }
+            visit::visit_expr_path(self, node);
+        }
+    }
+    let mut visitor = IdentRef(target, false);
+    visitor.visit_file(file);
+    visitor.1
+}
+
+fn integer_primitive(ty: &syn::Type) -> Option<String> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    let name = path.path.get_ident()?.to_string();
+    (path.qself.is_none()
+        && matches!(
+            name.as_str(),
+            "u8" | "u16"
+                | "u32"
+                | "u64"
+                | "u128"
+                | "usize"
+                | "i8"
+                | "i16"
+                | "i32"
+                | "i64"
+                | "i128"
+                | "isize"
+        ))
+    .then_some(name)
 }
 
 /// First line where `name::` starts a path, as in `use name::item` or `name::call()`.

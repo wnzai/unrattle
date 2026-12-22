@@ -188,7 +188,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
             input.display()
         )));
     }
-    let files = paths
+    let mut files: Vec<SourceFile> = paths
         .into_iter()
         .map(|path| SourceFile {
             text: fs::read_to_string(&path).map_err(|error| error.to_string()),
@@ -199,6 +199,29 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
             },
         })
         .collect();
+    if kind.is_dir() {
+        for _ in 0..16 {
+            let readable: Vec<(PathBuf, String)> = files
+                .iter()
+                .filter_map(|f| f.text.as_ref().ok().map(|t| (f.path.clone(), t.clone())))
+                .collect();
+            let extra = project::extra_path_targets(&readable);
+            let mut added = false;
+            for rel in extra {
+                let full = input.join(&rel);
+                if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
+                    files.push(SourceFile {
+                        text: fs::read_to_string(&full).map_err(|error| error.to_string()),
+                        path: rel,
+                    });
+                    added = true;
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+    }
     let package = if kind.is_dir() {
         let name = fs::canonicalize(input).ok();
         project::package_name(

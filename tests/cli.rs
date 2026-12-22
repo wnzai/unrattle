@@ -221,23 +221,30 @@ fn strict_report_lists_each_rejected_attribute_and_contract() {
 fn upstream_corpus() {
     let temp = Scratch::new();
     let upstream = fixture("official");
-    for (name, expected) in [
-        (
-            "early_return",
-            "early_return.rt:8: Rattle's numeric main exit status",
-        ),
-        (
-            "unwrapping-sure",
-            "unwrapping-sure.rt:6: Unsupported Rattle attribute",
-        ),
-    ] {
-        let project = temp.0.join(name);
-        let result = migrate(&upstream.join(format!("{name}.rt")), &project, None);
-        assert!(!result.status.success(), "{name}");
-        let stderr = String::from_utf8_lossy(&result.stderr);
-        assert!(stderr.contains(expected), "{stderr}");
-        assert!(!project.exists());
-    }
+
+    // Upstream early_return.rt lowers `fn main() -> u8` to `std::process::ExitCode`.
+    let early = temp.0.join("early_return");
+    success(migrate(&upstream.join("early_return.rt"), &early, None));
+    let early_report = fs::read_to_string(early.join("MIGRATION.md")).unwrap();
+    assert!(
+        early_report.contains("early_return.rt:8:")
+            && early_report.contains("ExitCode")
+            && early_report.contains("[lowered]"),
+        "{early_report}"
+    );
+    let early_run = cargo(&early, "run", &["--quiet"]);
+    success(early_run.clone());
+    assert_eq!(String::from_utf8_lossy(&early_run.stdout), "done");
+
+    let unwrapping = temp.0.join("unwrapping-sure");
+    let result = migrate(&upstream.join("unwrapping-sure.rt"), &unwrapping, None);
+    assert!(!result.status.success(), "unwrapping-sure");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("unwrapping-sure.rt:6: Unsupported Rattle attribute"),
+        "{stderr}"
+    );
+    assert!(!unwrapping.exists());
 
     // Every upstream first program, converted as a crate directory.
     let programs = upstream.join("first_programs");
@@ -346,7 +353,7 @@ fn unsupported_features_are_rejected_with_line_and_reason() {
         ),
         (
             "old_edition",
-            "BUILD.bazel:5: crate_edition selects an older edition",
+            "BUILD.bazel:5: crate_edition = \"2021\" applies only to .rs files",
         ),
     ] {
         let project = temp.0.join(input);
@@ -684,6 +691,28 @@ fn main() { let _ = local(); }
     let local_out = tmp.0.join("local_out");
     success(migrate(&local_dir, &local_out, None));
     success(cargo(&local_out, "check", &[]));
+
+    // A Send mut local (u32) reassigned after .await under a Send bound is valid Rust.
+    let send_dir = tmp.0.join("send_local_async");
+    fs::create_dir_all(send_dir.join("src")).unwrap();
+    fs::write(
+        send_dir.join("src/main.rs"),
+        r#"use std::future::Future;
+async fn rest() -> u32 { 1 }
+async fn ok_send() -> u32 {
+    let mut counter = 1u32;
+    counter += rest().await;
+    counter = 42;
+    counter
+}
+fn run(_: impl Future<Output = u32> + Send) {}
+fn main() { run(ok_send()); }
+"#,
+    )
+    .unwrap();
+    let send_out = tmp.0.join("send_out");
+    success(migrate(&send_dir, &send_out, None));
+    success(cargo(&send_out, "check", &[]));
 }
 
 #[test]
@@ -743,5 +772,200 @@ fn rattle_pin_param_and_named_impl_give_targeted_diagnostics() {
     assert!(
         stderr.contains("named_impl.rt:3:") && stderr.contains("named impl alias"),
         "{stderr}"
+    );
+}
+
+#[test]
+fn numeric_main_u8_lowers_to_exit_code_and_rejects_ineligible() {
+    let tmp = Scratch::new();
+    // Positive: non-zero exit status, early return, inner attribute.
+    let nonzero = tmp.0.join("nonzero.rt");
+    fs::write(
+        &nonzero,
+        "#![dialect(Rust)]\n\nfn main() -> u8 {\n    #![allow(unused)]\n    let unused_val = 1;\n    print!(\"exiting\");\n    if true { return 7; }\n    0\n}\n",
+    )
+    .unwrap();
+    let out = tmp.0.join("nonzero_out");
+    success(migrate(&nonzero, &out, None));
+    success(cargo(&out, "build", &["--quiet"]));
+    let exe = out
+        .join("target/debug")
+        .join(format!("migrated-rattle{}", std::env::consts::EXE_SUFFIX));
+    let run = Command::new(&exe).current_dir(&out).output().unwrap();
+    assert_eq!(run.status.code(), Some(7));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "exiting");
+
+    // Negative: non-u8 integer return type, #![no_std], recursive main() call.
+    for (name, src, expected) in [
+        (
+            "i32_main.rt",
+            "#![dialect(Rust)]\nfn main() -> i32 { 0 }\n",
+            "i32_main.rt:2: Rattle's numeric main exit status",
+        ),
+        (
+            "no_std_main.rt",
+            "#![dialect(Rust)]\n#![no_std]\nfn main() -> u8 { 0 }\n",
+            "no_std_main.rt:3: Rattle's numeric main exit status",
+        ),
+        (
+            "recursive_main.rt",
+            "#![dialect(Rust)]\nfn main() -> u8 { if false { main() } else { 0 } }\n",
+            "recursive_main.rt:2: Rattle's numeric main exit status",
+        ),
+    ] {
+        let file = tmp.0.join(name);
+        fs::write(&file, src).unwrap();
+        let res = migrate(&file, &tmp.0.join(format!("{name}_out")), None);
+        assert_eq!(res.status.code(), Some(1), "{name}");
+        let stderr = String::from_utf8_lossy(&res.stderr);
+        assert!(stderr.contains(expected), "{name}: {stderr}");
+    }
+}
+
+#[test]
+fn local_module_paths_convert_and_unsafe_or_escaping_paths_reject() {
+    let tmp = Scratch::new();
+    // Positive: full local #[path] / #[cfg_attr(..., path = "...")] / non-.rs table.in fixture.
+    let out = tmp.0.join("module_paths_out");
+    success(migrate(&fixture("edges/module_paths"), &out, None));
+    assert!(out.join("src/parts/table.in").is_file());
+    let run = cargo(&out, "run", &["--quiet"]);
+    success(run.clone());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "other_name other_name 3\nplatform beside\nleaf leaf far\n"
+    );
+
+    // Negative cases: escaping .., absolute path, missing target, .rt target, #[path] in .rt,
+    // unsafe inside .in target, and single-file mode.
+    let bad_escape = tmp.0.join("bad_escape");
+    fs::create_dir_all(bad_escape.join("src")).unwrap();
+    fs::write(
+        bad_escape.join("src/main.rs"),
+        "#[path = \"../outside.rs\"]\nmod x;\nfn main() {}\n",
+    )
+    .unwrap();
+    let res = migrate(&bad_escape, &tmp.0.join("bad_escape_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("escapes the crate source root"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let bad_rt_target = tmp.0.join("bad_rt_target");
+    fs::create_dir_all(bad_rt_target.join("src")).unwrap();
+    fs::write(
+        bad_rt_target.join("src/main.rs"),
+        "#[path = \"sub.rt\"]\nmod sub;\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(bad_rt_target.join("src/sub.rt"), "#![dialect(Rust)]\n").unwrap();
+    let res = migrate(&bad_rt_target, &tmp.0.join("bad_rt_target_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("forbids .rt targets"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let bad_in_rt = tmp.0.join("bad_in_rt");
+    fs::create_dir_all(bad_in_rt.join("src")).unwrap();
+    fs::write(
+        bad_in_rt.join("src/main.rt"),
+        "#![dialect(Rust)]\n#[path = \"other.rs\"]\nmod other;\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(bad_in_rt.join("src/other.rs"), "").unwrap();
+    let res = migrate(&bad_in_rt, &tmp.0.join("bad_in_rt_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("src/main.rt:2:"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let bad_unsafe_in = tmp.0.join("bad_unsafe_in");
+    fs::create_dir_all(bad_unsafe_in.join("src/parts")).unwrap();
+    fs::write(
+        bad_unsafe_in.join("src/main.rs"),
+        "#[path = \"./parts/table.in\"]\nmod table;\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        bad_unsafe_in.join("src/parts/table.in"),
+        "pub fn f() { unsafe {} }\n",
+    )
+    .unwrap();
+    let res = migrate(&bad_unsafe_in, &tmp.0.join("bad_unsafe_in_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("src/parts/table.in:1: Unsafe Rust"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let single = migrate(
+        &fixture("edges/module_paths/src/main.rs"),
+        &tmp.0.join("single_path_out"),
+        None,
+    );
+    assert_eq!(single.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&single.stderr).contains("convert the crate directory"),
+        "{}",
+        String::from_utf8_lossy(&single.stderr)
+    );
+}
+
+#[test]
+fn crate_edition_carries_over_for_rs_and_errors_test_deps_are_ignored() {
+    let tmp = Scratch::new();
+    // Positive: crate_edition = "2021" on .rs crate preserves Rust 2021 temporary drop order.
+    let ed_out = tmp.0.join("edition_2021_out");
+    success(migrate(&fixture("edges/edition_2021"), &ed_out, None));
+    let manifest = fs::read_to_string(ed_out.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("edition = \"2021\""), "{manifest}");
+    let report = fs::read_to_string(ed_out.join("MIGRATION.md")).unwrap();
+    assert!(
+        report.contains("BUILD.bazel:5: crate_edition = \"2021\"") && report.contains("[lowered]"),
+        "{report}"
+    );
+    let run = cargo(&ed_out, "run", &["--quiet"]);
+    success(run.clone());
+    // In Rust 2021, `variable` drops before `temporary`; in 2024 it is reversed.
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "variable temporary = 1\n"
+    );
+
+    // Positive: auxiliary errors_test self-dependency does not reject a stdlib-only library.
+    let lib_dir = tmp.0.join("lib_with_errors_test");
+    fs::create_dir_all(lib_dir.join("src")).unwrap();
+    fs::write(
+        lib_dir.join("BUILD.bazel"),
+        "rattle_library(\n    name = \"gauges\",\n    deps = [\"//library/std\"],\n)\nerrors_test(\n    name = \"misuses_test\",\n    src = \"misuses.rs\",\n    deps = [\n        \":gauges\",\n        \"//library/std\",\n    ],\n)\n",
+    )
+    .unwrap();
+    fs::write(lib_dir.join("src/lib.rs"), "pub fn ok() -> u8 { 1 }\n").unwrap();
+    let lib_out = tmp.0.join("lib_out");
+    success(migrate(&lib_dir, &lib_out, None));
+    success(cargo(&lib_out, "check", &[]));
+
+    // Negative: unsupported edition value is rejected.
+    let bad_ed = tmp.0.join("bad_edition");
+    fs::create_dir_all(bad_ed.join("src")).unwrap();
+    fs::write(
+        bad_ed.join("BUILD.bazel"),
+        "program_test(\n    name = \"x\",\n    crate_edition = \"2026\",\n    deps = [\"//library/std\"],\n)\n",
+    )
+    .unwrap();
+    fs::write(bad_ed.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let res = migrate(&bad_ed, &tmp.0.join("bad_ed_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("BUILD.bazel:3: crate_edition"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
     );
 }
