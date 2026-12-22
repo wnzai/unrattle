@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.util.Base64;
 import android.webkit.*;
 import android.widget.Toast;
+import android.widget.FrameLayout;
 import java.io.*;
 import java.util.Collections;
 
@@ -20,8 +21,10 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        setContentView(web);
-        web.setOnApplyWindowInsetsListener((v, insets) -> {
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(web);
+        setContentView(frame);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
