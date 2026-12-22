@@ -4,7 +4,7 @@
 
 # UnRattle
 
-**[v0.5.0 RC · Öffentliche GitHub-Repositories, Ordner oder ZIP-Dateien importieren. Nach der Installation ist Playground offline verfügbar.](docs/repository-import.md) · [Android APK](android/README.md)**
+**[v0.5.0 · Öffentliche GitHub-Repositories, Ordner oder ZIP-Dateien importieren. Nach der Installation ist Playground offline verfügbar.](docs/repository-import.md) · [Android APK · temporäre Testsignatur](android/README.md)**
 
 ### Ablegen → Konvertieren → Starten.
 
@@ -15,11 +15,11 @@ Ein Befehl verwandelt Anthropic Rattle in ein ausführbares Cargo-Projekt für R
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de">▶ Im Browser testen (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=de">🌐 Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Diskussionen</a></h4>
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=de">▶ Im Browser testen (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=de">🌐 Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Diskussionen</a></h4>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Deutsch** · [Français](README.fr.md)
 
@@ -62,7 +62,7 @@ unrattle new hello && unrattle hello --run
 
 > Beweise werden nicht übernommen. Für den erzeugten Rust-Code gelten Rattles formale Garantien nicht. Der Modus mit Prüfungen kontrolliert nur eine bestimmte Vertragsform und nur tatsächlich ausgeführte Aufrufe. AnTT-Dateien und komplexe Beweise müssen manuell migriert werden. Der Konverter nennt Datei, Zeile und Grund, ohne sie zu übersetzen.
 
-## `unrattle <target>` · v0.5.0 RC
+## `unrattle <target>` · v0.5.0
 
 Ohne `--out` entsteht neben der Eingabe ein neues Verzeichnis (`hello` → `hello-rs`, `foo.rt` → `foo-rs`), bei einer URL im Arbeitsverzeichnis. Existiert das Ziel bereits, wähle mit `--out` ein anderes. Nach der Konvertierung prüft `--check` die Kompilierbarkeit und `--run` startet das Programm. Bei einem Cargo-Fehler bleibt das Projekt erhalten und der Rückgabewert ist 1. Beide Optionen schließen `--audit` aus.
 
@@ -125,7 +125,7 @@ Die [Installationsanleitung](docs/installation.md) beschreibt die Windows-Instal
 
 **2. `unrattle new`**
 
-Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.4.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
+Erstelle ein Beispiel oder verwende ein eigenes Crate mit `src/main.rt` oder `src/lib.rt`. Version v0.5.0 enthält `unrattle new` und Korrekturen für die Migration. [Aus dem Quellcode](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

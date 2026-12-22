@@ -4,7 +4,7 @@
 
 # UnRattle
 
-**[v0.5.0 RC · Import a public GitHub repository, folder or ZIP. Install the Playground for offline use.](docs/repository-import.md) · [Android APK](android/README.md)**
+**[v0.5.0 · Import a public GitHub repository, folder or ZIP. Install the Playground for offline use.](docs/repository-import.md) · [Android APK · temporary test signature](android/README.md)**
 
 ### Drop → Convert → Run.
 
@@ -15,11 +15,11 @@ Convert Anthropic Rattle to a runnable Rust 2024 Cargo project in one command.
 [![Release](https://img.shields.io/github/v/release/wunianze666-netizen/unrattle?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.5.0_RC-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
+[![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
 [![WASM](https://img.shields.io/badge/WASM-244_KB-7356c5?style=for-the-badge)](wasm)
 [![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
 
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=en">▶ Try in Browser (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=en">🌐 Official Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.4.0/unrattle-v0.4.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Discussions</a></h4>
+<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=en">▶ Try in Browser (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=en">🌐 Official Website</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.0/unrattle-v0.5.0-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 Discussions</a></h4>
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
@@ -64,7 +64,7 @@ unrattle new hello && unrattle hello --run
 > formal guarantees. AnTT files and complex proofs must be migrated by hand;
 > UnRattle reports them and does not translate them.
 
-## `unrattle <target>` · v0.5.0 RC
+## `unrattle <target>` · v0.5.0
 
 Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
 
@@ -140,7 +140,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-v0.4.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
+v0.5.0 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 

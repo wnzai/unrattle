@@ -154,6 +154,10 @@ jobs:
           Each binary archive is paired with a SHA-256 checksum file.
           See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md) for verification instructions.
 
+          ### Android testing
+
+          The [CI runs](https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3A$GITHUB_REF_NAME) provide a separate **unrattle-android-test-apk** artifact with a temporary test signature. It is not production-signed. Each build uses a fresh key. The APK processes local files and ZIPs without network permission. Use an up-to-date Android System WebView. See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md) for installation and limitations.
+
           ### Install from source with Cargo
 
           Requires Rust 1.88 or later. Clone the release tag and use the vendored dependencies.
