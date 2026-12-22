@@ -2,14 +2,15 @@
 
 | Input or feature | Support |
 | --- | --- |
-| `.rt` with explicit `#![dialect(Rust)]` | Narrow subset, subject to conversion checks. |
+| `.rt` with explicit `#![dialect(Rust)]` | Narrow subset, subject to conversion checks. Submodule `.rt` files in a crate inherit `#![dialect(Rust)]` from the crate root. |
 | Plain `.rs` files | Accepted by the CLI and subject to the same safety checks. |
 | Simple unsigned integer equality contracts | Checked mode handles specific whitespace-delimited `requires { x ≡ 7 }` and `ensures { result ≡ 7 }` forms on plain free functions. The constant must fit the parameter or return type. Postconditions also require an unsigned return type and a single integer literal or identifier as the body. |
 | AnTT files, complex proofs, ghost syntax, verification attributes | Manual migration and independent verification required. |
 | Numeric Rattle entry point, unsafe code and unsafe attributes such as `#[unsafe(no_mangle)]` | Manual migration required. |
-| `&pin mut` / `&pin const` references | Rejected with the line; rewrite with `std::pin::Pin`. |
+| `&pin mut` / `&pin const` references, `pin` parameters, named impl aliases (`impl Trait for T as Name`) | Rejected with the line; rewrite pinned types with `std::pin::Pin` and named impl aliases with a newtype struct. |
+| `async` futures with `!Send` `mut` locals reassigned after `.await` under `Send` bounds | Rejected at the `.await` line; shadow with a fresh `let` binding or inner block before `.await`. |
 | Nested library crates (Bazel `deps` inside the input tree) | Rejected at the first `crate::item` use; convert the dependency separately. |
-| `BUILD.bazel` with `crate_edition`, `crate_features`, `crate_env` or `debug_assertions` | Rejected; the generated project uses edition 2024 and no features. |
+| `BUILD.bazel` with `crate_edition`, `crate_features`, `crate_env`, `debug_assertions`, or non-stdlib `deps` | Rejected; the generated project uses edition 2024 and built-in `std`/`core`/`alloc` only. |
 | Platform-specific libraries and Rattle standard-library differences | Review APIs and dependencies, migrate them manually, and test on relevant targets. |
 
 ## Examples

@@ -40,6 +40,15 @@ use Disposition::{Lowered, Rejected, Retained};
 pub(crate) struct TraitUses {
     pub definitions: Vec<String>,
     pub objects: Vec<(usize, String)>,
+    pub send_bound: bool,
+    pub async_send_issues: Vec<AsyncSendIssue>,
+}
+
+pub(crate) struct AsyncSendIssue {
+    pub await_line: usize,
+    pub name: String,
+    pub assign_line: usize,
+    pub non_send_type: &'static str,
 }
 
 struct Functions<'a>(Vec<&'a syn::ItemFn>, TraitUses);
@@ -241,6 +250,41 @@ const RATTLE_ATTRIBUTES: &[&str] = &[
 ];
 
 pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion {
+    convert_with_dialect(source, is_rt, entry, mode, false)
+}
+
+/// Returns true if a `.rt` crate root explicitly starts with `#![dialect(Rust)]`.
+pub(crate) fn has_rust_dialect(source: &str) -> bool {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let tokens = tokens(source);
+    let token_at = |i: usize| tokens.get(i).map(|t| t.text);
+    let mut i = 0;
+    while i < tokens.len() {
+        let token = &tokens[i];
+        let inner = token_at(i + 1) == Some("!");
+        let bracket = i + if inner { 2 } else { 1 };
+        if token.text == "#" && token_at(bracket) == Some("[") && inner {
+            if let Some(end) = find_close(&tokens, bracket, "[", "]") {
+                let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
+                if names == ["dialect", "(", "Rust", ")"] {
+                    return true;
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+        break;
+    }
+    false
+}
+
+pub(crate) fn convert_with_dialect(
+    source: &str,
+    is_rt: bool,
+    entry: bool,
+    mode: Mode,
+    inherited_dialect: bool,
+) -> Conversion {
     // Match the BOM handling in syn without invalidating its byte ranges.
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let tokens = tokens(source);
@@ -427,7 +471,7 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
         }
         i += 1;
     }
-    if is_rt && !dialect {
+    if is_rt && !dialect && !inherited_dialect {
         findings.push(finding(
             source,
             0,
@@ -464,6 +508,8 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
         let mut functions = Functions(Vec::new(), Default::default());
         functions.visit_file(file);
         traits = functions.1;
+        traits.send_bound = has_send_bound(&tokens);
+        traits.async_send_issues = async_send_reassignments(source, &tokens);
         // Entry assertions must precede tail rewrites even if the tail starts
         // immediately after the opening brace and the clauses appear reversed.
         clauses.sort_by_key(|clause| clause.kind != "requires");
@@ -537,12 +583,35 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
                 ),
             ));
         }
-        findings.push(finding(
-            source,
-            error.span().byte_range().start,
-            Rejected,
-            format!("Unsupported or invalid Rust syntax: {error}."),
-        ));
+        let mut diagnosed_rattle = false;
+        if is_rt {
+            for offset in rattle_pin_param_offsets(&tokens) {
+                diagnosed_rattle = true;
+                findings.push(finding(
+                    source,
+                    offset,
+                    Rejected,
+                    "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
+                ));
+            }
+            for offset in rattle_named_impl_offsets(&tokens) {
+                diagnosed_rattle = true;
+                findings.push(finding(
+                    source,
+                    offset,
+                    Rejected,
+                    "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
+                ));
+            }
+        }
+        if !diagnosed_rattle {
+            findings.push(finding(
+                source,
+                error.span().byte_range().start,
+                Rejected,
+                format!("Unsupported or invalid Rust syntax: {error}."),
+            ));
+        }
     }
     findings.sort_by_key(|item| item.line);
     if findings.iter().any(|item| item.disposition == Rejected) {
@@ -737,4 +806,440 @@ fn check_clause(
         "; ::core::assert!(value as ::core::primitive::u128 == {number}u128, {message:?}); value }}"
     );
     Some(vec![(start..start, prefix), (end..end, suffix)])
+}
+
+fn is_ident(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+        && text != "_"
+}
+
+fn has_send_bound(tokens: &[Token<'_>]) -> bool {
+    let text = |i: usize| tokens.get(i).map(|t| t.text);
+    tokens.iter().enumerate().any(|(i, token)| {
+        let prev = i.checked_sub(1).and_then(text);
+        (token.text == "Send" && matches!(prev, Some("+" | ":")))
+            || (token.text == "spawn" && prev == Some(":"))
+    })
+}
+
+fn non_send_marker(slice: &[Token<'_>]) -> Option<&'static str> {
+    for (i, token) in slice.iter().enumerate() {
+        let prev = i.checked_sub(1).and_then(|k| slice.get(k)).map(|t| t.text);
+        let next = slice.get(i + 1).map(|t| t.text);
+        match token.text {
+            "Rc" if prev != Some(".") => return Some("Rc"),
+            "MutexGuard" if prev != Some(".") => return Some("MutexGuard"),
+            "RwLockReadGuard" if prev != Some(".") => return Some("RwLockReadGuard"),
+            "RwLockWriteGuard" if prev != Some(".") => return Some("RwLockWriteGuard"),
+            "*" if matches!(next, Some("const" | "mut")) => {
+                return Some(if next == Some("const") {
+                    "*const"
+                } else {
+                    "*mut"
+                });
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_top_level_commas<'a>(slice: &'a [Token<'a>]) -> Vec<&'a [Token<'a>]> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, token) in slice.iter().enumerate() {
+        match token.text {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            "," if depth == 0 => {
+                parts.push(&slice[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start <= slice.len() {
+        parts.push(&slice[start..]);
+    }
+    parts
+}
+
+fn unwrap_parens<'a>(slice: &'a [Token<'a>]) -> Option<&'a [Token<'a>]> {
+    if slice.len() >= 2 && slice.first()?.text == "(" && slice.last()?.text == ")" {
+        let mut depth = 0usize;
+        for (i, token) in slice.iter().enumerate() {
+            match token.text {
+                "(" => depth += 1,
+                ")" => {
+                    depth -= 1;
+                    if depth == 0 && i + 1 != slice.len() {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(&slice[1..slice.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn find_stmt_end(tokens: &[Token<'_>], start: usize, limit: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < limit {
+        match tokens[i].text {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
+                if depth == 0 {
+                    return i;
+                }
+                depth -= 1;
+            }
+            ";" if depth == 0 => return i,
+            _ => {}
+        }
+        i += 1;
+    }
+    limit
+}
+
+fn is_plain_assign(tokens: &[Token<'_>], i: usize) -> bool {
+    if tokens[i].text != "=" {
+        return false;
+    }
+    let prev = i.checked_sub(1).and_then(|k| tokens.get(k)).map(|t| t.text);
+    let next = tokens.get(i + 1).map(|t| t.text);
+    !matches!(
+        prev,
+        Some("=" | "!" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^")
+    ) && !matches!(next, Some("=" | ">"))
+}
+
+/// Detects Rattle-vs-rustc async `Send` mismatches where a `mut` local holding a
+/// `!Send` value (such as `Rc` or a raw pointer) is reassigned after an `.await`.
+/// Rattle uses precise liveness and allows this when moved out before `.await`,
+/// whereas `rustc` conservatively keeps the local in the generator's `Send` check.
+fn async_send_reassignments(source: &str, tokens: &[Token<'_>]) -> Vec<AsyncSendIssue> {
+    let mut issues = Vec::new();
+    let token_at = |i: usize| tokens.get(i).map(|t| t.text);
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i].text != "async" {
+            i += 1;
+            continue;
+        }
+        let body_open = if token_at(i + 1) == Some("fn") {
+            let mut j = i + 2;
+            let mut open = None;
+            while j < tokens.len() {
+                match tokens[j].text {
+                    "(" => {
+                        j = find_close(tokens, j, "(", ")").map_or(tokens.len(), |end| end + 1);
+                    }
+                    "[" => {
+                        j = find_close(tokens, j, "[", "]").map_or(tokens.len(), |end| end + 1);
+                    }
+                    "{" => {
+                        open = Some(j);
+                        break;
+                    }
+                    ";" => break,
+                    _ => j += 1,
+                }
+            }
+            open
+        } else if token_at(i + 1) == Some("{") {
+            Some(i + 1)
+        } else if token_at(i + 1) == Some("move") && token_at(i + 2) == Some("{") {
+            Some(i + 2)
+        } else {
+            None
+        };
+        let Some(open) = body_open else {
+            i += 1;
+            continue;
+        };
+        let Some(close) = find_close(tokens, open, "{", "}") else {
+            i += 1;
+            continue;
+        };
+        scan_async_body(source, tokens, open + 1, close, &mut issues);
+        i = open + 1;
+    }
+    issues
+}
+
+fn scan_async_body(
+    source: &str,
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+    issues: &mut Vec<AsyncSendIssue>,
+) {
+    struct Binding {
+        name: String,
+        depth: usize,
+        non_send: Option<&'static str>,
+        saw_await: Option<usize>,
+        reported: bool,
+    }
+
+    let mut bindings: Vec<Binding> = Vec::new();
+    let mut depth = 0usize;
+    let mut stmt_start = start;
+    let mut j = start;
+    while j < end {
+        let text = tokens[j].text;
+        // Skip nested async bodies; the outer loop visits them independently.
+        if text == "async" {
+            let next = tokens.get(j + 1).map(|t| t.text);
+            let nested_open = if next == Some("{") {
+                Some(j + 1)
+            } else if next == Some("move") && tokens.get(j + 2).map(|t| t.text) == Some("{") {
+                Some(j + 2)
+            } else {
+                None
+            };
+            if let Some(open) = nested_open
+                && let Some(close) = find_close(tokens, open, "{", "}")
+            {
+                j = close + 1;
+                continue;
+            }
+        }
+        match text {
+            "{" => {
+                depth += 1;
+                stmt_start = j + 1;
+            }
+            "}" => {
+                bindings.retain(|b| b.depth < depth);
+                depth = depth.saturating_sub(1);
+                stmt_start = j + 1;
+            }
+            ";" => {
+                stmt_start = j + 1;
+            }
+            "." if tokens.get(j + 1).map(|t| t.text) == Some("await") => {
+                let offset = tokens[j + 1].range.start;
+                for binding in &mut bindings {
+                    if binding.saw_await.is_none() {
+                        binding.saw_await = Some(offset);
+                    }
+                }
+            }
+            "let" => {
+                let stmt_end = find_stmt_end(tokens, j + 1, end);
+                // Split `let <pat> [: <ty>] [= <init>] ;`
+                let mut eq_pos = None;
+                let mut colon_pos = None;
+                let mut pdepth = 0usize;
+                for k in j + 1..stmt_end {
+                    match tokens[k].text {
+                        "(" | "[" | "{" => pdepth += 1,
+                        ")" | "]" | "}" => pdepth = pdepth.saturating_sub(1),
+                        ":" if pdepth == 0
+                            && colon_pos.is_none()
+                            && eq_pos.is_none()
+                            && tokens.get(k + 1).map(|t| t.text) != Some(":") =>
+                        {
+                            colon_pos = Some(k);
+                        }
+                        "=" if pdepth == 0 && is_plain_assign(tokens, k) => {
+                            eq_pos = Some(k);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                let pat_end = colon_pos.or(eq_pos).unwrap_or(stmt_end);
+                let pat = &tokens[j + 1..pat_end];
+                let ty_slice = colon_pos.map(|c| &tokens[c + 1..eq_pos.unwrap_or(stmt_end)]);
+                let init_slice = eq_pos.map(|e| &tokens[e + 1..stmt_end]);
+
+                if let (Some(pat_inner), Some(init_inner)) =
+                    (unwrap_parens(pat), init_slice.and_then(unwrap_parens))
+                {
+                    let pat_parts = split_top_level_commas(pat_inner);
+                    let init_parts = split_top_level_commas(init_inner);
+                    let ty_parts = ty_slice.and_then(unwrap_parens).map(split_top_level_commas);
+                    for (idx, part) in pat_parts.iter().enumerate() {
+                        for k in 0..part.len() {
+                            if part[k].text == "mut"
+                                && let Some(name) = part.get(k + 1)
+                                && is_ident(name.text)
+                            {
+                                let non_send = init_parts
+                                    .get(idx)
+                                    .and_then(|s| non_send_marker(s))
+                                    .or_else(|| {
+                                        ty_parts
+                                            .as_ref()
+                                            .and_then(|tp| tp.get(idx))
+                                            .and_then(|s| non_send_marker(s))
+                                    });
+                                bindings.push(Binding {
+                                    name: name.text.to_owned(),
+                                    depth,
+                                    non_send,
+                                    saw_await: None,
+                                    reported: false,
+                                });
+                            }
+                        }
+                    }
+                } else {
+                    let non_send = init_slice
+                        .and_then(non_send_marker)
+                        .or_else(|| ty_slice.and_then(non_send_marker));
+                    for k in 0..pat.len() {
+                        if pat[k].text == "mut"
+                            && let Some(name) = pat.get(k + 1)
+                            && is_ident(name.text)
+                        {
+                            bindings.push(Binding {
+                                name: name.text.to_owned(),
+                                depth,
+                                non_send,
+                                saw_await: None,
+                                reported: false,
+                            });
+                        }
+                    }
+                }
+                j = stmt_end;
+                stmt_start = stmt_end + 1;
+                continue;
+            }
+            "=" if is_plain_assign(tokens, j) => {
+                let lhs = &tokens[stmt_start..j];
+                let stmt_end = find_stmt_end(tokens, j + 1, end);
+                let rhs = &tokens[j + 1..stmt_end];
+                if let (Some(lhs_inner), Some(rhs_inner)) = (unwrap_parens(lhs), unwrap_parens(rhs))
+                {
+                    let lhs_parts = split_top_level_commas(lhs_inner);
+                    let rhs_parts = split_top_level_commas(rhs_inner);
+                    for (idx, part) in lhs_parts.iter().enumerate() {
+                        let rhs_ns = rhs_parts.get(idx).and_then(|s| non_send_marker(s));
+                        if part.len() == 1 && is_ident(part[0].text) {
+                            let target = part[0].text;
+                            for b in bindings.iter_mut().rev() {
+                                if b.name == target {
+                                    if !b.reported
+                                        && let Some(await_off) = b.saw_await
+                                        && let Some(ns) = b.non_send.or(rhs_ns)
+                                    {
+                                        b.reported = true;
+                                        issues.push(AsyncSendIssue {
+                                            await_line: line_at(source, await_off),
+                                            name: b.name.clone(),
+                                            assign_line: line_at(source, part[0].range.start),
+                                            non_send_type: ns,
+                                        });
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } else if lhs.len() == 1 && is_ident(lhs[0].text) {
+                    let target = lhs[0].text;
+                    let rhs_ns = non_send_marker(rhs);
+                    for b in bindings.iter_mut().rev() {
+                        if b.name == target {
+                            if !b.reported
+                                && let Some(await_off) = b.saw_await
+                                && let Some(ns) = b.non_send.or(rhs_ns)
+                            {
+                                b.reported = true;
+                                issues.push(AsyncSendIssue {
+                                    await_line: line_at(source, await_off),
+                                    name: b.name.clone(),
+                                    assign_line: line_at(source, lhs[0].range.start),
+                                    non_send_type: ns,
+                                });
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+}
+
+/// Detects Rattle's `pin` parameter modifier (`fn f(pin self, ...)` or `fn f(pin x: T)`).
+fn rattle_pin_param_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
+    let mut offsets = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i].text == "fn" {
+            let mut j = i + 1;
+            while j < tokens.len() && !matches!(tokens[j].text, "(" | "{" | ";") {
+                j += 1;
+            }
+            if j < tokens.len()
+                && tokens[j].text == "("
+                && let Some(close) = find_close(tokens, j, "(", ")")
+            {
+                let mut depth = 0usize;
+                for k in j + 1..close {
+                    match tokens[k].text {
+                        "(" | "[" | "{" => depth += 1,
+                        ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                        "pin"
+                            if depth == 0
+                                && matches!(tokens[k - 1].text, "(" | ",")
+                                && (tokens.get(k + 1).map(|t| t.text) == Some("self")
+                                    || (tokens.get(k + 1).is_some_and(|t| is_ident(t.text))
+                                        && tokens.get(k + 2).map(|t| t.text) == Some(":"))) =>
+                        {
+                            offsets.push(tokens[k].range.start);
+                        }
+                        _ => {}
+                    }
+                }
+                i = close + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    offsets
+}
+
+/// Detects Rattle's named impl alias syntax (`impl ... for ... as Name {`).
+fn rattle_named_impl_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
+    let mut offsets = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i].text == "impl" {
+            let mut j = i + 1;
+            let mut saw_for = false;
+            let mut depth = 0usize;
+            while j < tokens.len() {
+                match tokens[j].text {
+                    "(" | "[" | "<" => depth += 1,
+                    ")" | "]" | ">" => depth = depth.saturating_sub(1),
+                    "for" if depth == 0 => saw_for = true,
+                    "as" if depth == 0 && saw_for => {
+                        offsets.push(tokens[j].range.start);
+                        break;
+                    }
+                    "{" | ";" if depth == 0 => break,
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    offsets
 }

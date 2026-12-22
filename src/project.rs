@@ -200,6 +200,20 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
     let mut saw_source = false;
     let mut pending = Vec::new();
     let mut definitions = std::collections::BTreeSet::new();
+    let mut has_send_bound = false;
+    // In a Rattle crate directory, `#![dialect(Rust)]` on the crate root `.rt`
+    // applies to submodule `.rt` files in the same crate.
+    let root_has_rust_dialect = kind_is_dir
+        && [base.join("main.rt"), base.join("lib.rt")]
+            .into_iter()
+            .chain(custom_root.clone())
+            .any(|root_file| {
+                extension(&root_file) == Some("rt")
+                    && texts
+                        .get(&root_file)
+                        .and_then(|res| res.as_ref().ok())
+                        .is_some_and(|src| convert::has_rust_dialect(src))
+            });
     for file in files {
         let display = if kind_is_dir {
             file.as_path()
@@ -234,9 +248,19 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
         let entry = (!kind_is_dir && !single_library)
             || relative.with_extension("rs") == Path::new("main.rs")
             || custom;
+        let crate_root =
+            entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
+        let inherited_dialect =
+            kind_is_dir && !crate_root && extension(&file) == Some("rt") && root_has_rust_dialect;
         let source = texts.remove(&file).expect("every listed file has a text");
         let mut converted = match &source {
-            Ok(source) => convert::convert(source, extension(&file) == Some("rt"), entry, mode),
+            Ok(source) => convert::convert_with_dialect(
+                source,
+                extension(&file) == Some("rt"),
+                entry,
+                mode,
+                inherited_dialect,
+            ),
             Err(error) => Conversion {
                 traits: Default::default(),
                 rust: String::new(),
@@ -249,8 +273,6 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                 modules: Vec::new(),
             },
         };
-        let crate_root =
-            entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
         let dir = module_dir(relative, crate_root);
         for (line, path) in &converted.modules {
             let module = path.iter().fold(dir.clone(), |dir, name| dir.join(name));
@@ -306,6 +328,7 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
             relative.with_extension("rs")
         };
         definitions.extend(converted.traits.definitions.drain(..));
+        has_send_bound |= converted.traits.send_bound;
         pending.push((display.to_owned(), target, converted, custom));
     }
     // Resolve after all modules have been visited, independent of filename order.
@@ -317,6 +340,18 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
                     line,
                     disposition: Disposition::Rejected,
                     message: format!("dyn {name} is not dyn-compatible because trait {name} declares an async fn. Return Pin<Box<dyn Future<Output = T> + '_>> or use async-trait."),
+                });
+            }
+        }
+        if has_send_bound {
+            for issue in converted.traits.async_send_issues {
+                converted.findings.push(convert::Finding {
+                    line: issue.await_line,
+                    disposition: Disposition::Rejected,
+                    message: format!(
+                        "Rust's async Send check treats `mut {}` (holding non-Send `{}`) as live across `.await` because it is reassigned on line {}, unlike Rattle's precise liveness; shadow it with a fresh `let` binding or move it into an inner block before `.await`.",
+                        issue.name, issue.non_send_type, issue.assign_line
+                    ),
                 });
             }
         }
@@ -456,21 +491,30 @@ fn build_settings(text: Option<&str>) -> Vec<(usize, &'static str)> {
         ),
     ];
     let mut found = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or("").trim_start();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let code = lines[index].split('#').next().unwrap_or("").trim_start();
         if let Some(value) = code
             .strip_prefix("deps")
             .and_then(|s| s.trim_start().strip_prefix('='))
         {
-            let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
-            if !matches!(
-                compact.trim_end_matches(','),
-                "[]" | "[\"//library/std\"]"
-                    | "[\"@rattle//library/std\"]"
-                    | "['@rattle//library/std']"
-            ) {
+            let start_line = index + 1;
+            let mut list = value.trim().to_owned();
+            if list.starts_with('[') && !list.contains(']') {
+                while index + 1 < lines.len() {
+                    index += 1;
+                    let next = lines[index].split('#').next().unwrap_or("").trim();
+                    list.push(' ');
+                    list.push_str(next);
+                    if next.contains(']') {
+                        break;
+                    }
+                }
+            }
+            if !is_builtin_bazel_deps(&list) {
                 found.push((
-                    index + 1,
+                    start_line,
                     "Bazel deps require manual Cargo dependency resolution.",
                 ));
             }
@@ -483,8 +527,41 @@ fn build_settings(text: Option<&str>) -> Vec<(usize, &'static str)> {
                 found.push((index + 1, message));
             }
         }
+        index += 1;
     }
     found
+}
+
+fn is_builtin_bazel_deps(raw: &str) -> bool {
+    let trimmed = raw.trim().trim_end_matches(',').trim();
+    let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+        return false;
+    };
+    for item in inner.split(',') {
+        let item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let unquoted = item
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
+        let Some(dep) = unquoted else {
+            return false;
+        };
+        if !matches!(
+            dep,
+            "//library/std"
+                | "//library/core"
+                | "//library/alloc"
+                | "@rattle//library/std"
+                | "@rattle//library/core"
+                | "@rattle//library/alloc"
+        ) {
+            return false;
+        }
+    }
+    true
 }
 
 const MANIFEST: &str = r#"[package]
@@ -511,5 +588,19 @@ mod bazel_tests {
             2
         );
         assert!(super::build_settings(Some("deps = [\"@rattle//library/std\"],")).is_empty());
+        assert!(
+            super::build_settings(Some(
+                "deps = [\n    \"//library/core\",\n    \"//library/std\",\n],"
+            ))
+            .is_empty()
+        );
+        assert!(super::build_settings(Some("deps = [\"//library/core\"],")).is_empty());
+        assert_eq!(
+            super::build_settings(Some(
+                "deps = [\n    \"//library/std\",\n    \"//tests/other/shapes\",\n],"
+            ))[0]
+                .0,
+            1
+        );
     }
 }

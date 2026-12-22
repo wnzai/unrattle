@@ -108,3 +108,62 @@ pub fn migrate(
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::migrate_json;
+
+    #[test]
+    fn wasm_shares_submodule_dialect_and_async_send_diagnostics() {
+        let ok = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nmod helper;\nfn main() {}\n".into(),
+                "src/helper.rt".into(),
+                "pub fn x() -> u8 { 1 }\n".into(),
+            ],
+            true,
+            "submod",
+            Some("deps = [\n \"//library/core\",\n \"//library/std\",\n]".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(ok.contains("\"write\":true"), "{ok}");
+
+        let blocked = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn r(){}\nasync fn f(){\nlet mut x = Rc::new(1);\ndrop(x);\nr().await;\nx = Rc::new(2);\nlet _ = x;\n}\nfn g(_: impl Future<Output=()> + Send){}\nfn main(){g(f());}\n".into(),
+            ],
+            true,
+            "async_send",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            blocked.contains("\"write\":false")
+                && blocked.contains("\"line\":7")
+                && blocked.contains("mut x"),
+            "{blocked}"
+        );
+
+        let audit = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn r(){}\nasync fn f(){\nlet mut x = Rc::new(1);\ndrop(x);\nr().await;\nx = Rc::new(2);\nlet _ = x;\n}\nfn g(_: impl Future<Output=()> + Send){}\nfn main(){g(f());}\n".into(),
+            ],
+            true,
+            "async_send",
+            None,
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            audit.contains("\"write\":true")
+                && audit.contains("\"label\":\"rejected\"")
+                && audit.contains("mut x"),
+            "{audit}"
+        );
+    }
+}

@@ -610,3 +610,138 @@ fn cargo_errors_reach_the_caller() {
         );
     }
 }
+
+#[test]
+fn async_send_reassignment_is_located_in_strict_and_audit() {
+    let tmp = Scratch::new();
+    let crate_dir = tmp.0.join("many_awaits_case");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    fs::write(
+        crate_dir.join("src/main.rs"),
+        r#"use std::future::Future;
+use std::rc::Rc;
+
+async fn rest() -> u32 { 1 }
+
+macro_rules! mk {
+    ($name:ident) => {
+        async fn $name() -> u32 {
+            let (mut total, mut unshared) = (0u32, Ok::<_, Rc<u32>>(Rc::new(1u32)));
+            total += match unshared { Ok(v) | Err(v) => *v };
+            total += rest().await;
+            (total, unshared) = (total + 1, Err(Rc::new(2u32)));
+            total += match unshared { Ok(v) | Err(v) => *v };
+            total
+        }
+    };
+}
+mk!(short);
+fn run(_: impl Future<Output = u32> + Send) {}
+fn main() { run(short()); }
+"#,
+    )
+    .unwrap();
+
+    let strict_out = tmp.0.join("strict");
+    let rejected = migrate(&crate_dir, &strict_out, None);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(!strict_out.exists());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        stderr.contains("src/main.rs:11:")
+            && stderr.contains("mut unshared")
+            && stderr.contains("reassigned on line 12")
+            && stderr.contains("[rejected]"),
+        "{stderr}"
+    );
+
+    let audit_out = tmp.0.join("audit");
+    success(migrate(&crate_dir, &audit_out, Some("--audit")));
+    let report = fs::read_to_string(audit_out.join("MIGRATION.md")).unwrap();
+    assert!(
+        report.contains("src/main.rs:11:") && report.contains("[rejected]"),
+        "{report}"
+    );
+
+    // Without any Send bound in the crate, local !Send futures are valid Rust.
+    let local_dir = tmp.0.join("local_async");
+    fs::create_dir_all(local_dir.join("src")).unwrap();
+    fs::write(
+        local_dir.join("src/main.rs"),
+        r#"use std::rc::Rc;
+async fn rest() -> u32 { 1 }
+async fn local() -> u32 {
+    let mut unshared = Rc::new(1u32);
+    let a = *unshared;
+    let b = rest().await;
+    unshared = Rc::new(2u32);
+    a + b + *unshared
+}
+fn main() { let _ = local(); }
+"#,
+    )
+    .unwrap();
+    let local_out = tmp.0.join("local_out");
+    success(migrate(&local_dir, &local_out, None));
+    success(cargo(&local_out, "check", &[]));
+}
+
+#[test]
+fn submodule_rt_inherits_crate_root_rust_dialect_and_multiline_stdlib_deps() {
+    let tmp = Scratch::new();
+    let crate_dir = tmp.0.join("submod_crate");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    fs::write(
+        crate_dir.join("BUILD.bazel"),
+        "program_test(\n    name = \"submod\",\n    deps = [\n        \"//library/core\",\n        \"//library/std\",\n    ],\n)\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nmod helper;\nfn main() { println!(\"{}\", helper::answer()); }\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/helper.rt"),
+        "pub fn answer() -> u32 { 42 }\n",
+    )
+    .unwrap();
+
+    let out = tmp.0.join("out");
+    success(migrate(&crate_dir, &out, None));
+    let run = cargo(&out, "run", &["--quiet"]);
+    success(run.clone());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+#[test]
+fn rattle_pin_param_and_named_impl_give_targeted_diagnostics() {
+    let tmp = Scratch::new();
+    let pin_file = tmp.0.join("pin_param.rt");
+    fs::write(
+        &pin_file,
+        "#![dialect(Rust)]\nstruct S(u8);\nimpl S { fn f(pin self) -> u8 { self.0 } }\n",
+    )
+    .unwrap();
+    let res = migrate(&pin_file, &tmp.0.join("pin_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("pin_param.rt:3:") && stderr.contains("std::pin::Pin"),
+        "{stderr}"
+    );
+
+    let named_file = tmp.0.join("named_impl.rt");
+    fs::write(
+        &named_file,
+        "#![dialect(Rust)]\ntrait T {}\nimpl T for u8 as Alias {}\n",
+    )
+    .unwrap();
+    let res = migrate(&named_file, &tmp.0.join("named_out"), None);
+    assert_eq!(res.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("named_impl.rt:3:") && stderr.contains("named impl alias"),
+        "{stderr}"
+    );
+}
