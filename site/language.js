@@ -12,6 +12,7 @@ function resolve(tag) {
 
 export function languageMenu(apply) {
   const select = document.getElementById('lang');
+  select.replaceChildren();
   for (const [code, name] of Object.entries(languages)) {
     const option = new Option(name, code);
     option.lang = code;
