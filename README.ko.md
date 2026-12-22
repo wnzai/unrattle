@@ -1,68 +1,74 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+<img src="docs/assets/icon.png" width="64" height="64" alt="UnRattle" />
 
 # UnRattle
 
-**[v0.5.1 · 공개 GitHub 저장소, 폴더 또는 ZIP을 가져오세요. 설치 후 오프라인으로 변환할 수 있습니다.](docs/repository-import.md) · [Android APK · 임시 테스트 서명](android/README.md)**
+Cargo는 [`anthropics/rattle`](https://github.com/anthropics/rattle)의 `.rt` 파일이나 Bazel 대상을 직접 읽지 못하며, 형식적 증명도 자동으로 이어지지 않습니다. UnRattle은 Rust 방언 하위 집합(`#![dialect(Rust)]`)을 실행 가능한 Rust 2024 Cargo 프로젝트 또는 ZIP으로 변환하고, 변환을 막는 모든 항목을 파일과 줄 번호로 보고합니다.
 
-Android 8+ · WebView 91 ✗ · Chromium 114+ ✓ · [CI test APK / PWA](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml?query=branch%3Av0.5.1)
+**[▶ 브라우저에서 `word_frequency` 체험 (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko&example=word_frequency)** · [v0.5.1 CLI (macOS / Windows / Linux)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [공식 사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (테스트 서명)](android/README.md)
 
-### 놓기 → 변환 → 실행.
+**상류 실측 ([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`, 2026-12-22, Apple M5):** `expected.txt`가 있는 97개 프로그램 중 76개가 변환·빌드·출력 일치(`first_programs` 26/26, 20개 줄 번호 차단 보고, 1개 빌드 실패); 전체 690개 크레이트 중 165개가 엄격 모드 통과. **증명은 보존되지 않습니다.** [측정 조건](#측정-결과)
 
-명령 하나로 Anthropic Rattle을 실행 가능한 Rust 2024 Cargo 프로젝트로 변환하세요.
-
-**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 줄 (v0.5.0 first_programs audit) · 76/97 출력 일치 · ~271 KB WASM (gzip)**
-
-[![Release](https://img.shields.io/badge/Release-v0.5.1-blue?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-271_KB-7356c5?style=for-the-badge)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
-
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko">▶ 브라우저에서 체험 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=ko">🌐 공식 사이트</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 토론</a></h4>
+[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
-  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
-</picture>
-
-<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko"><img src="docs/assets/playground-demo.gif" width="1000" alt="브라우저에서 체험 · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
-
-<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko&example=word_frequency">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="배포된 UnRattle WebAssembly Playground에서 상류 anthropics/rattle word_frequency (.rt)를 Rust 2024로 변환하고 Cargo ZIP 다운로드" />
+  </picture>
+</a>
+<br />
+<sub>배포된 v0.5.1 Playground 실제 화면(브라우저 로컬 WebAssembly, 업로드 없음): 상류 <code>word_frequency/src/main.rt</code>를 Rust 2024 + Cargo ZIP으로 변환합니다. 클릭하면 이 예제로 바로 이동합니다.</sub>
 
 </div>
 
-## Rattle / Bazel의 제약
+## 재현 가능한 예제: `word_frequency` (`.rt` → Cargo ZIP) 및 줄 번호 차단 위치
 
-- Cargo는 .rt 파일을 읽지 못합니다.
-- Bazel 대상에는 Cargo 매니페스트가 필요합니다.
-- 증명은 직접 검토해야 합니다.
-
-| 🔴 Rattle / Bazel의 제약 | ⚡ UnRattle |
-| --- | --- |
-| `.rt` | 브라우저에서 Rust를 확인합니다. |
-| `BUILD.bazel` | Cargo 프로젝트를 ZIP으로 받습니다. |
-| `requires` / `ensures` | MIGRATION.md에서 문제 위치를 찾습니다. |
-
-## 🤖 한 문장으로 AI 에이전트에 설치 요청하기
-
-**Claude Code · Codex**
-
-> 공식 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) 릴리스의 체크섬을 확인하고 UnRattle을 설치한 뒤 현재 Rattle 폴더를 엄격 모드로 같은 상위 폴더의 새 Cargo 프로젝트로 변환하고 실행 없이 MIGRATION.md를 요약해 주세요.
+1. **브라우저에서 바로 체험(설치 없음):** [Playground에서 `word_frequency` 열기](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko&example=word_frequency) → 생성된 Rust, `MIGRATION.md`, `Cargo.toml`을 확인하고 **Download Cargo ZIP**을 내려받아 압축 해제 후 `cargo run --offline`을 실행하세요.
+2. **또는 CLI로 상류 파일을 직접 실행**([`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`):
 
 ```sh
-unrattle new hello && unrattle hello --run
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
 ```
 
-**[▶ 온라인 실습](https://wunianze666-netizen.github.io/unrattle/playground/?lang=ko) · [빠른 시작](#quick-start) · [설치](docs/installation.md) · [웹사이트](https://wunianze666-netizen.github.io/unrattle/?lang=ko) · [지원 목록](docs/support-matrix.md) · [측정 결과](#upstream-measurements) · [오프라인 데모](demo/index.html)**
+검증된 출력(상류 [`expected.txt`](tests/fixtures/official/first_programs/word_frequency/expected.txt)와 바이트 단위 일치):
 
-[변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
+```text
+Words: 31
+Sentences: 4
+Average word length: 3.94
+Longest word: lighthouse
+```
 
-> 증명은 이전되지 않습니다. 생성된 Rust에는 Rattle의 형식적 보장이 없습니다. 검사 모드는 특정 형태의 계약만 런타임 단언문으로 바꾸며 실제 호출에만 적용합니다. AnTT 파일과 복잡한 증명은 직접 이전해야 합니다. 파일, 줄, 사유만 보고합니다.
+3. **증명이나 검증 속성이 있으면 UnRattle은 중단하고 차단 줄 번호를 정확히 표시합니다**(엄격 모드에서는 파일을 쓰지 않으며 `MIGRATION.md`에 모든 사유를 기록합니다):
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-blocker-dark.png" />
+    <img src="docs/assets/playground-blocker-light.png" width="960" alt="배포된 UnRattle Playground에서 contract.rt 3번 줄 (#[total])과 5번 줄 (ensures) 차단 항목 강조" />
+  </picture>
+  <br />
+  <sub>배포된 v0.5.1 Playground의 <code>rejected/contract</code>(엄격 모드): 3번 줄과 5번 줄을 차단 위치로 강조하며 파일을 생성하지 않습니다.</sub>
+</div>
+
+```text
+contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]
+contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
+```
+
+> **증명은 보존되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 번역하거나 무시하지 않고 파일·줄 번호·사유만 보고합니다.
+
+**[빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wunianze666-netizen/unrattle/discussions)**
+
+### 한 문장으로 AI 에이전트에 설치 요청하기 (Claude Code · Codex)
+
+> 공식 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) 릴리스의 체크섬을 확인하고 UnRattle을 설치한 뒤 현재 Rattle 폴더를 엄격 모드로 같은 상위 폴더의 새 Cargo 프로젝트로 변환하고 실행 없이 MIGRATION.md를 요약해 주세요.
 
 ## `unrattle <target>` · v0.5.1
 

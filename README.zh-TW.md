@@ -1,69 +1,74 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="108" height="108" alt="UnRattle" />
+<img src="docs/assets/icon.png" width="64" height="64" alt="UnRattle" />
 
 # UnRattle
 
-**[v0.5.1 · 匯入公開 GitHub 儲存庫、資料夾或 ZIP。安裝 Playground 後可離線使用。](docs/repository-import.md) · [Android APK · 臨時測試簽章](android/README.md)**
+Cargo 無法直接讀取 [`anthropics/rattle`](https://github.com/anthropics/rattle) 的 `.rt` 原始碼與 Bazel 建置目標，形式化證明也不會自動遷移。UnRattle 將 Rattle 的 Rust 方言子集（`#![dialect(Rust)]`）轉換為可執行的 Rust 2024 Cargo 專案或 ZIP，並按檔案與行號逐項標出阻礙原因。
 
-Android 8+ · WebView 91 ✗ · Chromium 114+ ✓ · [CI test APK / PWA](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml?query=branch%3Av0.5.1)
+**[▶ 在瀏覽器直接試用 `word_frequency` (WASM)](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW&example=word_frequency)** · [v0.5.1 CLI（macOS / Windows / Linux）](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) · [官方網站](https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW) · [儲存庫 / ZIP 匯入](docs/repository-import.md) · [Android APK（測試簽章）](android/README.md)
 
-### 拖入 · 轉換 · 執行。
+**上游實測（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`，2026-12-22，Apple M5）：** 97 個附 `expected.txt` 的程式中有 76 個轉換、編譯並逐位元組相符（`first_programs` 26/26，20 個回報行號阻礙，1 個編譯失敗）；690 個 crate 中有 165 個通過嚴格模式。**無法保留形式化證明。** [測試條件與詳情](#上游實測)
 
-一行指令將 Anthropic Rattle 轉成可執行的 Rust 2024 Cargo 專案。
-
-**1.15 MB CLI (macOS arm64) · 6.1–6.9 ms / 1,000 行 (v0.5.0 first_programs audit) · 76/97 上游一致 · ~271 KB WASM (gzip)**
-
-[![Release](https://img.shields.io/badge/Release-v0.5.1-blue?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
-[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?style=for-the-badge)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
-[![Binary Size](https://img.shields.io/badge/CLI-%3C2_MB-f47a38?style=for-the-badge)](CHANGELOG.md)
-[![Speed](https://img.shields.io/badge/v0.5.0-6.1–6.9_ms%2F1k-42689a?style=for-the-badge)](CHANGELOG.md)
-[![WASM](https://img.shields.io/badge/WASM-271_KB-7356c5?style=for-the-badge)](wasm)
-[![License](https://img.shields.io/badge/license-MIT-287d68?style=for-the-badge)](LICENSE)
-
-<h4><a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW">▶ 瀏覽器試用 (WASM)</a> · <a href="https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW">🌐 官方網站</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-aarch64-apple-darwin.tar.gz">🍎 macOS CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-pc-windows-msvc.zip">🪟 Windows CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/releases/download/v0.5.1/unrattle-v0.5.1-x86_64-unknown-linux-gnu.tar.gz">🐧 Linux CLI</a> · <a href="https://github.com/wunianze666-netizen/unrattle/discussions">💬 討論區</a></h4>
+[![Release](https://img.shields.io/badge/release-v0.5.1-blue)](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1)
+[![CI](https://img.shields.io/github/actions/workflow/status/wunianze666-netizen/unrattle/ci.yml?label=CI)](https://github.com/wunianze666-netizen/unrattle/actions/workflows/ci.yml)
+[![WASM](https://img.shields.io/badge/WASM-271_KB_gzip-7356c5)](wasm)
+[![License](https://img.shields.io/badge/license-MIT-287d68)](LICENSE)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
-  <img src="docs/assets/hero-light.png" width="1200" alt="Rattle → Rust 2024" />
-</picture>
-
-<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW"><img src="docs/assets/playground-demo.gif" width="1000" alt="瀏覽器試用 · Rust 2024 · MIGRATION.md · Cargo ZIP" /></a>
-
-<img src="docs/assets/terminal.gif" width="860" alt="unrattle new hello &amp;&amp; unrattle hello --run" />
+<a href="https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW&example=word_frequency">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
+    <img src="docs/assets/playground-wordfreq-light.png" width="1000" alt="線上 UnRattle WebAssembly Playground 將上游 anthropics/rattle 的 word_frequency (.rt) 轉換為 Rust 2024 並下載 Cargo ZIP" />
+  </picture>
+</a>
+<br />
+<sub>線上已部署 v0.5.1 Playground 實拍（瀏覽器本機 WebAssembly，不上傳原始碼）：將上游 <code>word_frequency/src/main.rt</code> 轉為 Rust 2024 並可一鍵下載 Cargo ZIP。點擊直接進入該範例。</sub>
 
 </div>
 
-## 受限於 Rattle / Bazel
+## 可重現實例：`word_frequency`（`.rt` → Cargo ZIP）與行號阻礙定位
 
-- Cargo 無法直接讀取 .rt 檔案。
-- Bazel 建置目標需要改寫為 Cargo 資訊清單。
-- 形式化證明需要人工複核。
-
-| 🔴 受限於 Rattle / Bazel | ⚡ UnRattle |
-| --- | --- |
-| `.rt` | 在瀏覽器預覽 Rust。 |
-| `BUILD.bazel` | 下載完整的 Cargo ZIP。 |
-| `requires` / `ensures` | 從 MIGRATION.md 找到每個阻礙。 |
-
-## 🤖 一句話讓 AI 助手完成安裝
-
-**Claude Code · Codex**
-
-> 從官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) Release 安裝 UnRattle 並驗證校驗碼，以嚴格模式將目前的 Rattle 目錄轉換到同層新建的 Cargo 專案，不執行程式，最後摘要說明 MIGRATION.md。
+1. **瀏覽器直接試用（免安裝）：** 開啟 [Playground `word_frequency` 範例](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW&example=word_frequency)，檢視產生的 Rust、`MIGRATION.md` 與 `Cargo.toml`，點擊 **下載 Cargo ZIP** 解壓後執行 `cargo run --offline`。
+2. **或用 CLI 直接執行上游檔案**（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`）：
 
 ```sh
-unrattle new hello && unrattle hello --run
+unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt --run
 ```
 
-**[▶ 線上試用](https://wunianze666-netizen.github.io/unrattle/playground/?lang=zh-TW) · [快速開始](#快速開始) · [安裝](docs/installation.md) · [官網](https://wunianze666-netizen.github.io/unrattle/?lang=zh-TW) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html)**
+實測輸出（與上游 [`expected.txt`](tests/fixtures/official/first_programs/word_frequency/expected.txt) 逐位元組一致）：
 
-[更新紀錄](CHANGELOG.md) · [貢獻指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
+```text
+Words: 31
+Sentences: 4
+Average word length: 3.94
+Longest word: lighthouse
+```
 
-> **證明不會自動繼承。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案和
-> 複雜證明 必須人工遷移；UnRattle 只報告它們，不做翻譯。
+3. **遇到證明或驗證屬性時，UnRattle 會中止並精準定位阻礙行號**（嚴格模式不寫入檔案，並在 `MIGRATION.md` 列出所有阻礙項）：
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-blocker-dark.png" />
+    <img src="docs/assets/playground-blocker-light.png" width="960" alt="線上 UnRattle Playground 高亮標出 contract.rt 第 3 行 (#[total]) 與第 5 行 (ensures) 阻礙原因" />
+  </picture>
+  <br />
+  <sub>線上 v0.5.1 Playground 執行 <code>rejected/contract</code>（嚴格模式）：高亮定位第 3 行與第 5 行阻礙原因，不寫出不完整產物。</sub>
+</div>
+
+```text
+contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]
+contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
+```
+
+> **無法保留證明。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案、ghost 語法、驗證屬性與複雜證明必須人工遷移；UnRattle 只按檔案、行號與原因報告，不做翻譯也不會靜默丟棄。
+
+**[快速開始](#快速開始) · [安裝](docs/installation.md) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html) · [更新紀錄](CHANGELOG.md) · [討論區](https://github.com/wunianze666-netizen/unrattle/discussions)**
+
+### 一句話讓 AI 助手完成安裝（Claude Code · Codex）
+
+> 從官方 [GitHub](https://github.com/wunianze666-netizen/unrattle/releases/tag/v0.5.1) Release 安裝 UnRattle 並驗證校驗碼，以嚴格模式將目前的 Rattle 目錄轉換到同層新建的 Cargo 專案，不執行程式，最後摘要說明 MIGRATION.md。
 
 ## `unrattle <target>` · v0.5.1
 
