@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 
 <a href="https://unrattle.online/playground/?lang=zh-TW&example=word_frequency">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="UnRattle Playground 把 word_frequency 從 Rattle 轉為標準 Rust" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground 本機 WebAssembly 互動實錄：將 word_frequency 即時轉為標準 Rust、檢視 Cargo.toml 與 MIGRATION.md、逐行攔截契約阻礙並下載 Cargo ZIP" />
   </picture>
 </a>
 <br />
-<sub>重構後的 Playground 正把上游 <code>word_frequency/src/main.rt</code> 轉為標準 Rust。本機 WebAssembly，不上傳任何程式碼。點擊直接開啟這個範例。</sub>
+<sub>真實本機 WebAssembly 互動實錄：即時將 <code>word_frequency</code> 轉為標準 Rust（含 <code>Cargo.toml</code>、<code>MIGRATION.md</code> 與 Cargo ZIP 下載），並在 <code>rejected/contract</code> 中逐行攔截阻礙項。程式碼零上傳，點擊立即體驗。</sub>
 
 <br /><br />
 
@@ -345,6 +345,86 @@ cargo test --offline --locked -- --nocapture
 logo、主視覺、終端錄製和 1280×640 社交預覽圖都在 [docs/assets/](docs/assets/)，
 產生指令碼在 [scripts/brand/](scripts/brand/)，檔案清單見
 [site/README.md](site/README.md#brand-assets)。
+
+## 常見問題（FAQ）
+
+<details>
+<summary><strong>我的程式碼會上傳到任何伺服器嗎？</strong></summary>
+
+不會。原生 CLI 與瀏覽器 Playground 皆 100% 在本機執行——Playground 直接於瀏覽器內運行編譯為 WebAssembly 的同一套 Rust 轉換引擎。僅在您主動貼上公開 GitHub 連結匯入專案時，瀏覽器才會存取 `api.github.com` 與 `raw.githubusercontent.com`。
+
+</details>
+
+<details>
+<summary><strong>含形式化證明、契約（<code>requires</code> / <code>ensures</code>）或 <code>unsafe</code> 的 <code>.rt</code> 檔案如何處理？</strong></summary>
+
+UnRattle 絕不悄悄移除證明或寫出有風險的半成品。預設 `strict` 模式遇到形式化契約、Rattle 驗證屬性（如 `#[total]`）、`.antt` 證明檔、ghost 語法或 `unsafe` 程式碼時，會以精確的 `檔案:行號` 回報阻礙原因且**零寫入**。您可使用 `--audit` 檢視完整 `MIGRATION.md` 清單，或用 `--checked` 將受支援的無號整數等式契約降級為執行期斷言。
+
+</details>
+
+<details>
+<summary><strong>產生的 Rust Cargo 專案能在離線環境直接編譯執行嗎？</strong></summary>
+
+可以。UnRattle 輸出標準且自包含的 `Cargo.toml`（Rust 2024 edition，預設啟用溢位檢查與 panic abort）以及 `src/*.rs`，完全脫離 Bazel 與 Rattle 工具鏈；標準函式庫專案可直接以 `cargo run --offline` 編譯執行。
+
+</details>
+
+<details>
+<summary><strong>CLI 與瀏覽器 Playground（WASM）的轉換結果完全一致嗎？</strong></summary>
+
+完全逐位元組一致。兩者共用同一份 Rust 核心函式庫，CI 每次都會透過 `wasm/tests/parity.mjs` 對全量測試語料驗證 WASM 與原生 CLI 的逐位元組等價性。
+
+</details>
+
+<details>
+<summary><strong>UnRattle 會覆寫我既有的檔案嗎？</strong></summary>
+
+不會。`--out` 必須是輸入目錄之外的新目錄或空目錄；在 `strict` 或 `checked` 模式下只要偵測到任何阻礙項，UnRattle 即會以非零狀態碼結束且不寫出任何部分檔案。
+
+</details>
+
+## 文件導覽
+
+| 文件 | 說明 |
+| --- | --- |
+| [架構設計](docs/architecture.md) | 轉換器管線、Crate 結構與核心設計約束 |
+| [支援矩陣](docs/support-matrix.md) | 支援的語法特性、官方範例與刻意攔截項 |
+| [遷移指南](docs/migration-guide.md) | 被攔截 Rattle 特性的手動遷移方案 |
+| [安裝與釋出說明](docs/installation.md) | 離線原始碼建置、預編譯執行檔與 SHA-256 校驗 |
+| [儲存庫與專案匯入](docs/repository-import.md) | 本機資料夾、ZIP 壓縮檔與公開 GitHub 儲存庫匯入說明 |
+| [官網與 Playground](site/README.md) | 本機預覽、GitHub Pages 部署與品牌資產清單 |
+| [更新日誌](CHANGELOG.md) | 各版本演進紀錄與變更詳情 |
+| [安全性原則](SECURITY.md) | 離線邊界保證與漏洞回報流程 |
+
+## 歡迎貢獻與社群
+
+誠摯歡迎提交 PR——不論是補充上游 Rattle 語法範例、轉換回歸測試、問題修復，或是多語文件與介面翻譯。貢獻規範請參閱 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+提交前請在本機執行一行驗證指令：
+
+```sh
+cargo fmt --check && cargo test --locked
+```
+
+- 討論與想法：[GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
+- 問題回報與功能建議：[GitHub Issues](https://github.com/wnzai/unrattle/issues)
+
+## 更多專案（More Projects by @wnzai）
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — 專為 Claude Code / Codex / OpenCode 打造的超輕純 Rust 本機閘道（Magpie 輕量替代方案，支援雙向協定橋接、預算防迴圈與手機一鍵熔斷）。
+- **[Curtain](https://github.com/wnzai/curtain)** — 看清並遮蔽電腦操控 Agent 在你 Mac 螢幕上看到的畫面（Skydive / Claude Computer Use 本機稽核與打碼防護層）。
+- **[Parachute](https://github.com/wnzai/parachute)** — 傳送給 AI 前於本機自動為隱私文字與截圖打碼，並掃描網頁隱藏指令。
+- **[PortaPlug](https://github.com/wnzai/portaplug)** — 將 OpenAI/Codex 外掛無縫轉換並執行於 Claude Code / Cursor / OpenCode。
+
+## ⭐ Star History
+
+<a href="https://www.star-history.com/?repos=wnzai%2Funrattle&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+    <img alt="Star History Chart for wnzai/unrattle" src="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+  </picture>
+</a>
 
 ## 許可證
 

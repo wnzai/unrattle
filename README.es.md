@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 
 <a href="https://unrattle.online/playground/?lang=es&example=word_frequency">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="Playground de UnRattle convirtiendo word_frequency de Rattle a Rust estándar" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="Grabación real del Playground de UnRattle en WebAssembly local: conversión de word_frequency a Rust estándar, vista de Cargo.toml y MIGRATION.md, bloqueo línea por línea de contratos y descarga del ZIP de Cargo" />
   </picture>
 </a>
 <br />
-<sub>El nuevo Playground convirtiendo el <code>word_frequency/src/main.rt</code> original a Rust estándar. WebAssembly local, no se sube nada. Haz clic para abrir este mismo ejemplo.</sub>
+<sub>Grabación real en WebAssembly local: conversión en tiempo real de <code>word_frequency</code> (Rust, <code>Cargo.toml</code>, <code>MIGRATION.md</code> y Cargo ZIP) junto con bloqueo línea por línea en <code>rejected/contract</code>. No se sube nada: haz clic para probarlo en vivo.</sub>
 
 <br /><br />
 
@@ -299,6 +299,86 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 El sitio solo carga recursos del mismo origen. La demo estática se abre desde el disco y muestra `tests/fixtures/` y sus resultados reales sin convertir en directo. Los enlaces siguientes explican la vista previa, el despliegue en Pages y la generación del logotipo, la grabación y la imagen para redes sociales.
 
 [site/index.html](site/index.html) · [1280×640 · docs/assets/](docs/assets/) · [scripts/brand/](scripts/brand/) · [site/README.md](site/README.md#brand-assets)
+
+## Preguntas frecuentes (FAQ)
+
+<details>
+<summary><strong>¿UnRattle sube mi código a algún servidor?</strong></summary>
+
+No. Tanto la CLI nativa como el Playground en el navegador se ejecutan 100 % en local: el Playground ejecuta exactamente el mismo conversor de Rust compilado a WebAssembly dentro de tu navegador. Solo hay tráfico de red si pegas explícitamente una URL pública de GitHub para importar (`api.github.com` y `raw.githubusercontent.com`).
+
+</details>
+
+<details>
+<summary><strong>¿Cómo se tratan las pruebas formales, contratos (<code>requires</code> / <code>ensures</code>) y <code>unsafe</code>?</strong></summary>
+
+UnRattle nunca descarta pruebas en silencio ni escribe Rust roto. En el modo predeterminado `strict`, cualquier contrato formal, atributo de verificación de Rattle (como `#[total]`), archivo de prueba `.antt`, sintaxis ghost o bloque `unsafe` detiene la conversión con diagnósticos exactos `archivo:línea` sin escribir ningún archivo. Usa `--audit` para ver el informe completo `MIGRATION.md` o `--checked` para bajar contratos de igualdad sin signo compatibles a aserciones en tiempo de ejecución.
+
+</details>
+
+<details>
+<summary><strong>¿El proyecto Rust Cargo generado se puede compilar y ejecutar sin conexión?</strong></summary>
+
+Sí. UnRattle genera un `Cargo.toml` estándar y autónomo (Rust edición 2024, con comprobaciones de desbordamiento y `panic = "abort"`) junto con `src/*.rs`, sin dependencia de Bazel ni de Rattle. Los proyectos basados en la biblioteca estándar compilan y se ejecutan directamente con `cargo run --offline`.
+
+</details>
+
+<details>
+<summary><strong>¿El Playground del navegador (WASM) y la CLI producen exactamente la misma salida?</strong></summary>
+
+Sí, byte a byte. Ambos se compilan desde el mismo crate núcleo en Rust y CI comprueba continuamente la equivalencia byte a byte entre el módulo WebAssembly y la CLI nativa en todo el corpus de pruebas (`wasm/tests/parity.mjs`).
+
+</details>
+
+<details>
+<summary><strong>¿UnRattle puede sobrescribir mis archivos existentes?</strong></summary>
+
+No. `--out` debe apuntar a un directorio nuevo o vacío fuera del árbol de entrada, y ante cualquier bloqueo en modo `strict` o `checked` UnRattle sale con código distinto de cero sin escribir archivos parciales.
+
+</details>
+
+## Documentación
+
+| Documento | Descripción |
+| --- | --- |
+| [Arquitectura](docs/architecture.md) | Pipeline de conversión, estructura de crates e invariantes de diseño |
+| [Matriz de compatibilidad](docs/support-matrix.md) | Construcciones compatibles, ejemplos oficiales y rechazos deliberados |
+| [Guía de migración](docs/migration-guide.md) | Cómo migrar construcciones bloqueadas de Rattle a Rust estándar |
+| [Instalación y lanzamientos](docs/installation.md) | Compilación sin conexión, binarios precompilados y verificación SHA-256 |
+| [Importación de repositorios](docs/repository-import.md) | Importación de carpetas locales, archivos ZIP y repositorios públicos de GitHub |
+| [Sitio web y Playground](site/README.md) | Vista previa local, flujo de GitHub Pages y recursos de marca |
+| [Historial de cambios](CHANGELOG.md) | Notas de lanzamiento y cambios destacados |
+| [Política de seguridad](SECURITY.md) | Garantías sin conexión y reporte de vulnerabilidades |
+
+## Contribuciones y comunidad
+
+Las contribuciones son bienvenidas: nuevos ejemplos de sintaxis de Rattle, pruebas de regresión de conversión, correcciones o traducciones de documentación e interfaz. Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para ver las pautas.
+
+Ejecuta esta verificación local antes de abrir un pull request:
+
+```sh
+cargo fmt --check && cargo test --locked
+```
+
+- Preguntas e ideas: [GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
+- Reporte de errores y sugerencias: [GitHub Issues](https://github.com/wnzai/unrattle/issues)
+
+## Más proyectos de @wnzai
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Pasarela local ultraligera en Rust puro para Claude Code / Codex / OpenCode (alternativa ligera a Magpie con puente de protocolos bidireccional, protección anti-bucle de presupuesto y corte de emergencia con un toque desde el móvil).
+- **[Curtain](https://github.com/wnzai/curtain)** — Visualiza y oculta lo que los agentes de control de escritorio ven en tu pantalla de Mac (capa local de auditoría y censura para Skydive / Claude Computer Use).
+- **[Parachute](https://github.com/wnzai/parachute)** — Censura automáticamente en local texto privado y capturas de pantalla antes de enviarlos a la IA y escanea páginas web en busca de instrucciones ocultas.
+- **[PortaPlug](https://github.com/wnzai/portaplug)** — Convierte y ejecuta plugins de OpenAI/Codex sin fricción en Claude Code, Cursor y OpenCode.
+
+## ⭐ Star History
+
+<a href="https://www.star-history.com/?repos=wnzai%2Funrattle&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+    <img alt="Star History Chart for wnzai/unrattle" src="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+  </picture>
+</a>
 
 ## Licencia
 

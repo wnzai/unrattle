@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 
 <a href="https://unrattle.online/playground/?lang=en&example=word_frequency">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/playground-wordfreq-dark.png" />
-    <img src="docs/assets/playground-wordfreq-light.png" width="960" alt="UnRattle Playground converting word_frequency from Rattle to standard Rust" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground live local WebAssembly demo: converting word_frequency to standard Rust, inspecting Cargo.toml and MIGRATION.md, catching line-level contract blockers, and downloading a Cargo ZIP" />
   </picture>
 </a>
 <br />
-<sub>The rebuilt Playground converting upstream <code>word_frequency/src/main.rt</code> to standard Rust. Local WebAssembly, nothing uploaded. Click to open this exact example.</sub>
+<sub>Live local WebAssembly recording: real-time conversion of <code>word_frequency</code> (Rust, <code>Cargo.toml</code>, <code>MIGRATION.md</code>, Cargo ZIP) plus line-level blocker interception on <code>rejected/contract</code>. Nothing is uploaded — click to try it live.</sub>
 
 <br /><br />
 
@@ -391,6 +391,86 @@ page is computed live.
 Logo, hero, terminal recording and the 1280×640 social preview are in
 [docs/assets/](docs/assets/). The generators are in [scripts/brand/](scripts/brand/),
 and [site/README.md](site/README.md#brand-assets) lists each file.
+
+## FAQ
+
+<details>
+<summary><strong>Does UnRattle upload my code to any server?</strong></summary>
+
+No. Both the native CLI and the browser Playground run 100% locally — the Playground runs the exact same Rust converter compiled to WebAssembly in your browser. Network traffic only occurs if you explicitly paste a public GitHub URL to import (`api.github.com` and `raw.githubusercontent.com`).
+
+</details>
+
+<details>
+<summary><strong>How are formal proofs, contracts (<code>requires</code> / <code>ensures</code>), and <code>unsafe</code> handled?</strong></summary>
+
+UnRattle never silently strips proofs or writes broken Rust. In default `strict` mode, formal contracts, Rattle verification attributes (such as `#[total]`), `.antt` proof files, ghost syntax, and `unsafe` blocks are reported with exact `file:line` diagnostics and zero files are written. Use `--audit` to inspect the full `MIGRATION.md` report, or `--checked` to lower supported unsigned equality contracts to runtime assertions.
+
+</details>
+
+<details>
+<summary><strong>Can the generated Rust Cargo project build and run completely offline?</strong></summary>
+
+Yes. UnRattle emits a standard, self-contained `Cargo.toml` (Rust edition 2024, overflow checks and panic abort enabled) plus `src/*.rs` with zero Bazel or Rattle runtime lock-in. Standard-library projects compile and run directly with `cargo run --offline`.
+
+</details>
+
+<details>
+<summary><strong>Do the browser Playground (WASM) and the CLI produce identical output?</strong></summary>
+
+Yes, byte for byte. Both are built from the same Rust core crate, and CI continuously checks byte-for-byte parity between the WebAssembly module and the native CLI across the entire fixture suite (`wasm/tests/parity.mjs`).
+
+</details>
+
+<details>
+<summary><strong>Will UnRattle ever overwrite my existing files?</strong></summary>
+
+No. `--out` must point to a new or empty directory outside the input tree, and if any blocker occurs in `strict` or `checked` mode, UnRattle exits non-zero without writing partial output.
+
+</details>
+
+## Documentation
+
+| Document | Description |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Converter pipeline, crate layout, and design invariants |
+| [Support Matrix](docs/support-matrix.md) | Supported constructs, official samples, and deliberate rejections |
+| [Migration Guide](docs/migration-guide.md) | How to migrate blocked Rattle constructs to standard Rust |
+| [Installation & Releases](docs/installation.md) | Offline source builds, prebuilt binaries, and SHA-256 verification |
+| [Repository Import](docs/repository-import.md) | Importing local folders, ZIP archives, and public GitHub repositories |
+| [Website & Playground](site/README.md) | Local preview, GitHub Pages workflow, and brand assets |
+| [Changelog](CHANGELOG.md) | Release history and notable changes |
+| [Security Policy](SECURITY.md) | Offline guarantees, threat model, and vulnerability reporting |
+
+## Contributing & Community
+
+Contributions are very welcome — whether you are adding upstream Rattle syntax samples, conversion regression tests, bug fixes, or documentation and UI translations. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+Run the local verification check before opening a pull request:
+
+```sh
+cargo fmt --check && cargo test --locked
+```
+
+- Questions & ideas: [GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
+- Bug reports & feature requests: [GitHub Issues](https://github.com/wnzai/unrattle/issues)
+
+## More Projects by @wnzai
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Ultra-lightweight pure-Rust local gateway for Claude Code / Codex / OpenCode (lightweight Magpie alternative with bidirectional protocol bridging, budget loop protection, and one-tap mobile kill switch).
+- **[Curtain](https://github.com/wnzai/curtain)** — See and mask what computer-use agents view on your Mac screen (local audit and redaction layer for Skydive / Claude Computer Use).
+- **[Parachute](https://github.com/wnzai/parachute)** — Automatically redact sensitive text and screenshots locally before sending them to AI, and scan web pages for hidden prompt injections.
+- **[PortaPlug](https://github.com/wnzai/portaplug)** — Seamlessly convert and run OpenAI/Codex plugins in Claude Code, Cursor, and OpenCode.
+
+## ⭐ Star History
+
+<a href="https://www.star-history.com/?repos=wnzai%2Funrattle&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+    <img alt="Star History Chart for wnzai/unrattle" src="https://api.star-history.com/chart?repos=wnzai/unrattle&type=date&legend=top-left" />
+  </picture>
+</a>
 
 ## License
 
