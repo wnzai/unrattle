@@ -1,11 +1,16 @@
 mod github;
+mod zip_read;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
 use unrattle::project::{self, Input, SourceFile, extension, slash};
+use zip_read::{Limits, ZipArchive};
 
 const USAGE: &str = "Usage: unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--checked | --audit] [--check | --run]
        unrattle new <dir>
@@ -21,14 +26,16 @@ Usage:
   unrattle --help | --version
 
 Commands:
-  convert   Convert a .rt/.rs file or a Rattle crate directory (src/main.rt or src/lib.rt)
+  convert   Convert a .rt/.rs file, a Rattle crate directory (src/main.rt or src/lib.rt),
+            or a public HTTPS GitHub repository, /tree/<ref>/<dir>, or blob/raw .rt URL
             into <dir>/Cargo.toml, <dir>/src/ and <dir>/MIGRATION.md.
   new       Write a small example Rattle crate to <dir> to try the converter on.
 
 Convert options:
   --check      Run cargo check offline after conversion.
   --run        Run cargo run offline. Only use trusted code, including URLs.
-  GitHub       Public HTTPS blob/raw .rt URLs require curl (1 MiB, 15 s).
+  GitHub       Public HTTPS repo, /tree/<ref>/<dir> (codeload ZIP, max 256 MiB),
+               or blob/raw .rt URLs (max 1 MiB). Requires curl.
   --out <dir>  Defaults to a new sibling <name>-rs or ./<stem>-rs for URLs.
                An explicit path must be new or empty and outside the input. Existing files are never overwritten.
   --checked    Lower simple `requires`/`ensures` equality contracts to runtime assertions.
@@ -147,6 +154,49 @@ fn run() -> Result<bool, Failure> {
     migrate(&input, out, mode, action)
 }
 
+fn shell_quote(path: &str) -> String {
+    if path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+    {
+        path.to_owned()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+fn check_cargo_available() -> bool {
+    Command::new("cargo")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<&str>) {
+    let path = slash(out_dir);
+    let next_dir = match example_subcrate {
+        Some(sub) => slash(&out_dir.join(sub)),
+        None => path.clone(),
+    };
+    let shown = shell_quote(&next_dir);
+    let next_cmd = if cmd == "check" {
+        "cargo check"
+    } else {
+        "cargo run"
+    };
+    eprintln!("Conversion complete. Wrote {path}.");
+    eprintln!("Cargo is not available (no working Rust toolchain found).");
+    eprintln!("Install Rust with:");
+    eprintln!("  curl https://sh.rustup.rs -sSf | sh");
+    eprintln!("Or, if rustup is already installed, set a default toolchain:");
+    eprintln!("  rustup default stable");
+    eprintln!("Then run:");
+    eprintln!("  cd {shown} && {next_cmd}");
+}
+
 fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -257,6 +307,17 @@ fn single(name: &str, text: String) -> Input {
     }
 }
 
+fn default_out_for_name(name: &str) -> Result<PathBuf, Failure> {
+    let out = PathBuf::from(format!("{name}-rs"));
+    if fs::symlink_metadata(&out).is_ok() {
+        return Err(Failure(format!(
+            "{} already exists; specify another --out directory",
+            out.display()
+        )));
+    }
+    Ok(out)
+}
+
 fn migrate(
     input: &Path,
     output: Option<PathBuf>,
@@ -266,16 +327,44 @@ fn migrate(
     let remote = input
         .to_str()
         .filter(|s| s.contains("://"))
-        .map(github::raw)
+        .map(github::parse)
         .transpose()?;
-    let source = remote
-        .as_ref()
-        .map(|url| Path::new(url.rsplit('/').next().unwrap()))
-        .unwrap_or(input);
+
+    if let Some(github::Target::Archive {
+        subdir,
+        zip_url,
+        default_name,
+        ..
+    }) = remote
+    {
+        let out = match output {
+            Some(out) => out,
+            None => default_out_for_name(&default_name)?,
+        };
+        let temp = github::download_archive(&zip_url)?;
+        let file = temp.open()?;
+        let mut archive = ZipArchive::open(file, Limits::default()).map_err(Failure)?;
+        return migrate_archive(
+            &mut archive,
+            subdir.as_deref(),
+            &default_name,
+            &out,
+            mode,
+            action,
+        );
+    }
+
+    let (source, remote_file_url) = match &remote {
+        Some(github::Target::File { url, filename }) => {
+            (Path::new(filename.as_str()), Some(url.as_str()))
+        }
+        None => (input, None),
+        Some(github::Target::Archive { .. }) => unreachable!(),
+    };
     let out = if let Some(out) = output {
         out
     } else {
-        let dir = remote.is_none() && input.is_dir();
+        let dir = remote_file_url.is_none() && input.is_dir();
         let path = if dir && input.file_name().is_none() {
             fs::canonicalize(input).map_err(|e| Failure(e.to_string()))?
         } else {
@@ -298,12 +387,20 @@ fn migrate(
         }
         out
     };
-    let out = out.as_path();
-    let data = if let Some(url) = &remote {
-        single(source.to_str().unwrap(), github::download(url)?)
+    let data = if let Some(url) = remote_file_url {
+        single(source.to_str().unwrap(), github::download_file(url)?)
     } else {
-        local(input, out)?
+        local(input, &out)?
     };
+    migrate_single_input(data, &out, mode, action)
+}
+
+fn migrate_single_input(
+    data: Input,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+) -> Result<bool, Failure> {
     let migration = project::migrate(data, mode);
     if !migration.write {
         eprintln!("{}\nNo project written.", migration.report);
@@ -329,7 +426,11 @@ fn migrate(
     let mut ok = true;
     let mut status = String::new();
     if let Some(cmd) = action {
-        ok = std::process::Command::new("cargo")
+        if !check_cargo_available() {
+            print_missing_cargo_hint(out, cmd, None);
+            return Ok(false);
+        }
+        ok = Command::new("cargo")
             .args([cmd, "--quiet", "--offline"])
             .current_dir(out)
             .status()
@@ -341,14 +442,7 @@ fn migrate(
         eprintln!("Review the Cargo diagnostics above and MIGRATION.md before retrying.");
     }
     let path = slash(out);
-    let shown = if path
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
-    {
-        path.clone()
-    } else {
-        format!("'{}'", path.replace(char::from(39), "'\\''"))
-    };
+    let shown = shell_quote(&path);
     let summary = format!(
         "{} file(s) converted. Wrote {path}.{status} Next: cd {shown} && cargo run",
         migration.files.len()
@@ -359,6 +453,582 @@ fn migrate(
         println!("{summary}");
     }
     Ok(ok)
+}
+
+// ---------- GitHub ZIP archive crate discovery & batch conversion ----------
+
+fn has_hidden_or_target(rel: &str) -> bool {
+    rel.split('/')
+        .any(|seg| seg.starts_with('.') || seg == "target")
+}
+
+fn build_bazel_has_rattle_rule(text: &str) -> bool {
+    const RULES: [&str; 4] = [
+        "rattle_binary",
+        "rattle_library",
+        "program_test",
+        "rattle_test",
+    ];
+    for line in text.lines() {
+        let code = line.split('#').next().unwrap_or("");
+        for rule in RULES {
+            let mut rest = code;
+            while let Some(idx) = rest.find(rule) {
+                let before_ok = idx == 0
+                    || !rest.as_bytes()[idx - 1].is_ascii_alphanumeric()
+                        && rest.as_bytes()[idx - 1] != b'_';
+                let after = &rest[idx + rule.len()..];
+                if before_ok && after.trim_start().starts_with('(') {
+                    return true;
+                }
+                rest = after;
+            }
+        }
+    }
+    false
+}
+
+fn strip_archive_root(entries: &[zip_read::ZipEntry]) -> Option<String> {
+    let first = entries.first()?;
+    let prefix = first.name.split('/').next()?;
+    let with_slash = format!("{prefix}/");
+    if entries
+        .iter()
+        .all(|e| e.name == prefix || e.name.starts_with(&with_slash))
+    {
+        Some(with_slash)
+    } else {
+        None
+    }
+}
+
+fn read_archive_utf8<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+) -> Result<String, String> {
+    let bytes = archive.read_entry(index)?;
+    String::from_utf8(bytes).map_err(|_| "file is not valid UTF-8".to_owned())
+}
+
+fn build_crate_input_from_archive<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index_map: &BTreeMap<String, usize>,
+    crate_dir: &str,
+    package: String,
+    other_crates: &BTreeSet<String>,
+) -> Result<Input, Failure> {
+    let prefix = if crate_dir.is_empty() {
+        String::new()
+    } else {
+        format!("{crate_dir}/")
+    };
+
+    // Direct nested library crates (`<child>/src/lib.{rt,rs}`) are included so
+    // `project::migrate` can lower them into Cargo path dependencies.
+    let mut direct_nested_libs: BTreeSet<String> = BTreeSet::new();
+    for path in index_map.keys() {
+        let Some(rel) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        let parts: Vec<&str> = rel.split('/').collect();
+        if parts.len() == 3 && parts[1] == "src" && matches!(parts[2], "lib.rt" | "lib.rs") {
+            direct_nested_libs.insert(parts[0].to_owned());
+        }
+    }
+
+    let mut build_bazel = None;
+    let mut files: Vec<SourceFile> = Vec::new();
+    let mut included_paths: BTreeSet<String> = BTreeSet::new();
+
+    for (full_path, &idx) in index_map {
+        let Some(rel) = full_path.strip_prefix(&prefix) else {
+            continue;
+        };
+        // Skip files belonging to another discovered sub-crate unless it is a
+        // direct nested library crate.
+        let mut in_other_crate = false;
+        let mut cursor = rel;
+        while let Some((parent, _)) = cursor.rsplit_once('/') {
+            let candidate = if crate_dir.is_empty() {
+                parent.to_owned()
+            } else {
+                format!("{crate_dir}/{parent}")
+            };
+            if candidate != crate_dir && other_crates.contains(&candidate) {
+                let first_seg = parent.split('/').next().unwrap_or("");
+                if !(parent == first_seg && direct_nested_libs.contains(first_seg)) {
+                    in_other_crate = true;
+                    break;
+                }
+            }
+            cursor = parent;
+        }
+        if in_other_crate {
+            continue;
+        }
+
+        if rel == "BUILD.bazel" {
+            build_bazel = read_archive_utf8(archive, idx).ok();
+            continue;
+        }
+        let rel_path = Path::new(rel);
+        let is_source = matches!(extension(rel_path), Some("rt" | "rs" | "antt"))
+            || rel.ends_with("/BUILD.bazel");
+        if !is_source {
+            continue;
+        }
+        let text = read_archive_utf8(archive, idx);
+        files.push(SourceFile {
+            path: PathBuf::from(rel),
+            text,
+        });
+        included_paths.insert(rel.to_owned());
+    }
+
+    // Load local non-.rs targets referenced via `#[path = "..."]` in `.rs` files.
+    for _ in 0..16 {
+        let readable: Vec<(PathBuf, String)> = files
+            .iter()
+            .filter_map(|f| f.text.as_ref().ok().map(|t| (f.path.clone(), t.clone())))
+            .collect();
+        let extra = project::extra_path_targets(&readable);
+        let mut added = false;
+        for rel in extra {
+            let rel_str = slash(&rel);
+            if included_paths.contains(&rel_str) {
+                continue;
+            }
+            let full = format!("{prefix}{rel_str}");
+            if let Some(&idx) = index_map.get(&full) {
+                let text = read_archive_utf8(archive, idx);
+                files.push(SourceFile { path: rel, text });
+                included_paths.insert(rel_str);
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+
+    Ok(Input {
+        directory: true,
+        files,
+        build_bazel,
+        package,
+    })
+}
+
+fn ensure_empty_or_new_out(out: &Path) -> Result<(), Failure> {
+    match fs::symlink_metadata(out) {
+        Ok(meta) if meta.is_dir() => {
+            let mut entries =
+                fs::read_dir(out).map_err(|e| Failure(format!("{}: {e}", out.display())))?;
+            if entries.next().is_some() {
+                return Err(Failure(format!(
+                    "{}: output already exists and is not an empty directory; choose a new --out path or remove it yourself (UnRattle never overwrites files)",
+                    out.display()
+                )));
+            }
+            Ok(())
+        }
+        Ok(_) => Err(Failure(format!(
+            "{}: output already exists and is not an empty directory; choose a new --out path or remove it yourself (UnRattle never overwrites files)",
+            out.display()
+        ))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Failure(format!("{}: {e}", out.display()))),
+    }
+}
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> io::Result<Self> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let base = std::env::temp_dir();
+        for _ in 0..100 {
+            let path = base.join(format!(
+                "{prefix}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::other("cannot allocate temporary directory"))
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn first_blocker_summary(migration: &project::Migration) -> String {
+    if let Some(entry) = migration.entries.iter().find(|e| e.label == "rejected") {
+        let line = entry.line.unwrap_or(1);
+        return format!("{}:{}: {}", entry.file, line, entry.message);
+    }
+    for line in migration.report.lines() {
+        let trimmed = line.trim();
+        if trimmed.ends_with("[rejected]") {
+            return trimmed
+                .strip_suffix("[rejected]")
+                .unwrap_or(trimmed)
+                .trim()
+                .to_owned();
+        }
+    }
+    "blocked".to_owned()
+}
+
+fn resolve_in_archive_symlink(link_path: &str, target: &str) -> Option<String> {
+    if target.is_empty()
+        || target.len() > 512
+        || target.starts_with('/')
+        || target.contains('\\')
+        || target.contains(':')
+        || target.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return None;
+    }
+    let mut parts: Vec<&str> = link_path
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.split('/').filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    for seg in target.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+pub(crate) fn migrate_archive<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    subdir: Option<&str>,
+    default_name: &str,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+) -> Result<bool, Failure> {
+    let root_prefix = strip_archive_root(archive.entries()).unwrap_or_default();
+    let subdir_prefix = subdir.map(|s| format!("{}/", s.trim_matches('/')));
+
+    // Index all regular files in the archive so safe in-archive relative symlinks
+    // (such as `first_programs/generic_search_tree/src/main.rt`) can resolve without
+    // ever touching the host filesystem or escaping the archive root.
+    let mut all_regular: BTreeMap<String, usize> = BTreeMap::new();
+    let mut candidate_symlinks: Vec<(String, String, usize)> = Vec::new();
+    let mut index_map: BTreeMap<String, usize> = BTreeMap::new();
+    let mut matched_any = false;
+
+    for (idx, entry) in archive.entries().iter().enumerate() {
+        let stripped = entry
+            .name
+            .strip_prefix(&root_prefix)
+            .unwrap_or(entry.name.as_str());
+        if stripped.is_empty() || entry.is_dir {
+            continue;
+        }
+        if !entry.is_symlink {
+            all_regular.insert(stripped.to_owned(), idx);
+        }
+        let rel = if let Some(sub) = &subdir_prefix {
+            if let Some(rest) = stripped.strip_prefix(sub.as_str()) {
+                matched_any = true;
+                rest
+            } else if stripped.trim_end_matches('/') == sub.trim_end_matches('/') {
+                matched_any = true;
+                continue;
+            } else {
+                continue;
+            }
+        } else {
+            matched_any = true;
+            stripped
+        };
+        if rel.is_empty() || has_hidden_or_target(rel) {
+            continue;
+        }
+        if entry.is_symlink {
+            candidate_symlinks.push((stripped.to_owned(), rel.to_owned(), idx));
+        } else {
+            index_map.insert(rel.to_owned(), idx);
+        }
+    }
+
+    for (full_link, rel, idx) in candidate_symlinks {
+        if let Ok(target) = archive.read_symlink_target(idx)
+            && let Some(resolved) = resolve_in_archive_symlink(&full_link, target.trim())
+            && !has_hidden_or_target(&resolved)
+            && let Some(&target_idx) = all_regular.get(&resolved)
+        {
+            index_map.insert(rel, target_idx);
+        }
+    }
+
+    if let Some(sub) = subdir
+        && !matched_any
+    {
+        return Err(Failure(format!(
+            "directory '{sub}' not found in GitHub archive"
+        )));
+    }
+    if index_map.is_empty() {
+        return Err(Failure("no source files found in GitHub archive".into()));
+    }
+
+    // Check whether the requested root directory is itself a single crate.
+    let root_has_conventional = [
+        "src/main.rt",
+        "src/lib.rt",
+        "src/main.rs",
+        "src/lib.rs",
+        "main.rt",
+        "lib.rt",
+        "main.rs",
+        "lib.rs",
+    ]
+    .iter()
+    .any(|p| index_map.contains_key(*p));
+
+    let root_has_bazel_rule = index_map
+        .get("BUILD.bazel")
+        .and_then(|&idx| read_archive_utf8(archive, idx).ok())
+        .is_some_and(|text| build_bazel_has_rattle_rule(&text));
+
+    let top_level_sources: Vec<&String> = index_map
+        .keys()
+        .filter(|p| {
+            !p.contains('/') && matches!(extension(Path::new(p.as_str())), Some("rt" | "rs"))
+        })
+        .collect();
+
+    // Discover Rattle crate directories across the tree.
+    let mut crate_dirs: BTreeSet<String> = BTreeSet::new();
+    let mut dirs_with_sources: BTreeSet<String> = BTreeSet::new();
+    let mut bazel_entries: Vec<(String, usize)> = Vec::new();
+    for (path, &idx) in &index_map {
+        if matches!(extension(Path::new(path.as_str())), Some("rt" | "rs")) {
+            if let Some((parent, _)) = path.rsplit_once("/src/") {
+                dirs_with_sources.insert(parent.to_owned());
+            } else if path.starts_with("src/") {
+                dirs_with_sources.insert(String::new());
+            } else if let Some((parent, _)) = path.rsplit_once('/') {
+                dirs_with_sources.insert(parent.to_owned());
+            } else {
+                dirs_with_sources.insert(String::new());
+            }
+        }
+        if path == "src/main.rt" || path == "src/lib.rt" {
+            crate_dirs.insert(String::new());
+        } else if let Some(dir) = path
+            .strip_suffix("/src/main.rt")
+            .or_else(|| path.strip_suffix("/src/lib.rt"))
+        {
+            crate_dirs.insert(dir.to_owned());
+        }
+        if path == "BUILD.bazel" {
+            bazel_entries.push((String::new(), idx));
+        } else if let Some(dir) = path.strip_suffix("/BUILD.bazel") {
+            bazel_entries.push((dir.to_owned(), idx));
+        }
+    }
+    for (dir, idx) in bazel_entries {
+        if crate_dirs.contains(&dir) || !dirs_with_sources.contains(&dir) {
+            continue;
+        }
+        if let Ok(text) = read_archive_utf8(archive, idx)
+            && build_bazel_has_rattle_rule(&text)
+        {
+            crate_dirs.insert(dir);
+        }
+    }
+
+    let root_is_single_crate = root_has_conventional
+        || (root_has_bazel_rule && dirs_with_sources.contains(""))
+        || (top_level_sources.len() == 1 && crate_dirs.is_empty());
+
+    if root_is_single_crate {
+        let package = project::package_name(Some(default_name));
+        let empty = BTreeSet::new();
+        let data = build_crate_input_from_archive(archive, &index_map, "", package, &empty)?;
+        return migrate_single_input(data, out, mode, action);
+    }
+
+    // Multi-crate repository / directory batch conversion.
+    if action == Some("run") {
+        return Err(Failure(
+            "--run requires a single crate (e.g. a /tree/<ref>/<crate-dir> URL); use --check to compile-check a multi-crate repository"
+                .into(),
+        ));
+    }
+    if crate_dirs.is_empty() {
+        return Err(Failure(
+            "no Rattle crates found in GitHub archive (expected BUILD.bazel with rattle_binary/rattle_library or src/main.rt / src/lib.rt)"
+                .into(),
+        ));
+    }
+
+    ensure_empty_or_new_out(out)?;
+
+    let cargo_wanted = action == Some("check") && mode != Mode::Audit;
+    let cargo_available = if cargo_wanted {
+        check_cargo_available()
+    } else {
+        false
+    };
+    let shared_target = if cargo_available {
+        Some(
+            TempDirGuard::new("unrattle-cargo-target")
+                .map_err(|e| Failure(format!("cannot create temporary Cargo target dir: {e}")))?,
+        )
+    } else {
+        None
+    };
+
+    let mut total = 0usize;
+    let mut converted = 0usize;
+    let mut blocked = 0usize;
+    let mut checked_ok = 0usize;
+    let mut checked_fail = 0usize;
+    let mut first_converted_dir: Option<String> = None;
+    let mut summary_md = String::from("# UnRattle Batch Migration Summary\n\n");
+    let mut out_created = false;
+
+    for crate_dir in &crate_dirs {
+        total += 1;
+        let label = if crate_dir.is_empty() {
+            default_name
+        } else {
+            crate_dir.as_str()
+        };
+        let pkg_hint = crate_dir.rsplit('/').next().unwrap_or(default_name);
+        let package = project::package_name(Some(pkg_hint));
+        let data =
+            build_crate_input_from_archive(archive, &index_map, crate_dir, package, &crate_dirs)?;
+        let migration = project::migrate(data, mode);
+
+        if migration.write {
+            if !out_created {
+                fs::create_dir_all(out).map_err(|e| Failure(format!("{}: {e}", out.display())))?;
+                out_created = true;
+            }
+            let crate_out = if crate_dir.is_empty() {
+                out.to_path_buf()
+            } else {
+                out.join(crate_dir)
+            };
+            write_project(
+                &crate_out,
+                mode,
+                &migration.report,
+                &migration.manifest,
+                &migration.files,
+                &migration.extra_files,
+            )
+            .map_err(|e| Failure(format!("{}: {e}", crate_out.display())))?;
+
+            converted += 1;
+            if first_converted_dir.is_none() {
+                first_converted_dir = Some(crate_dir.clone());
+            }
+
+            if cargo_available {
+                let target_dir = &shared_target.as_ref().unwrap().0;
+                let status = Command::new("cargo")
+                    .args(["check", "--quiet", "--offline"])
+                    .env("CARGO_TARGET_DIR", target_dir)
+                    .current_dir(&crate_out)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .output()
+                    .map_err(|e| Failure(format!("cargo check failed for {label}: {e}")))?;
+                if status.status.success() {
+                    checked_ok += 1;
+                    let line = format!(
+                        "ok       {label} ({} file(s), cargo check OK)",
+                        migration.files.len()
+                    );
+                    println!("{line}");
+                    summary_md.push_str(&format!("- `{line}`\n"));
+                } else {
+                    checked_fail += 1;
+                    let err_snippet = String::from_utf8_lossy(&status.stderr)
+                        .lines()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("cargo check failed")
+                        .trim()
+                        .to_owned();
+                    let line = format!("fail     {label} — cargo check: {err_snippet}");
+                    println!("{line}");
+                    summary_md.push_str(&format!("- `{line}`\n"));
+                }
+            } else if mode == Mode::Audit {
+                let status_str = if migration.counts[1] == 0
+                    && migration.counts[2] == 0
+                    && migration.counts[3] == 0
+                {
+                    format!("audit-ok {label} ({} file(s))", migration.counts[0])
+                } else {
+                    format!("audit    {label} — {}", first_blocker_summary(&migration))
+                };
+                println!("{status_str}");
+                summary_md.push_str(&format!("- `{status_str}`\n"));
+            } else {
+                let line = format!("ok       {label} ({} file(s))", migration.files.len());
+                println!("{line}");
+                summary_md.push_str(&format!("- `{line}`\n"));
+            }
+        } else {
+            blocked += 1;
+            let reason = first_blocker_summary(&migration);
+            let line = format!("blocked  {label} — {reason}");
+            println!("{line}");
+            summary_md.push_str(&format!("- `{line}`\n"));
+        }
+    }
+
+    let footer = if cargo_available {
+        format!(
+            "Summary: {converted}/{total} crate(s) converted ({blocked} blocked), {checked_ok}/{converted} cargo check OK ({checked_fail} failed)."
+        )
+    } else {
+        format!("Summary: {converted}/{total} crate(s) converted ({blocked} blocked).")
+    };
+
+    if out_created {
+        summary_md.push_str(&format!("\n{footer}\n"));
+        let _ = fs::write(out.join("MIGRATION-SUMMARY.md"), &summary_md);
+        println!("{footer} Wrote {}.", slash(out));
+    } else {
+        println!("{footer} No projects written.");
+    }
+
+    if cargo_wanted && !cargo_available && out_created {
+        print_missing_cargo_hint(out, "check", first_converted_dir.as_deref());
+        return Ok(false);
+    }
+
+    if mode == Mode::Audit {
+        Ok(true)
+    } else {
+        Ok(converted > 0 && checked_fail == 0)
+    }
 }
 
 /// Converting a tree into a directory inside it would feed earlier output back
@@ -496,4 +1166,103 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
     println!("  unrattle convert {shown} --out {shown}-rs");
     println!("  cd {shown}-rs && cargo run");
     Ok(())
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn batch_archive_discovers_rattle_crates_and_reports_blockers() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "rattle-main/examples/good_bin/BUILD.bazel",
+                b"rattle_binary(\n    name = \"good_bin\",\n    deps = [\"//library/std\"],\n)\n",
+            ),
+            (
+                "rattle-main/examples/good_bin/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() { println!(\"hello\"); }\n",
+            ),
+            (
+                "rattle-main/examples/good_lib/src/lib.rt",
+                b"#![dialect(Rust)]\npub fn add(a: u32, b: u32) -> u32 { a + b }\n",
+            ),
+            (
+                "rattle-main/examples/blocked_crate/src/main.rt",
+                b"#![dialect(Rust)]\n#[total]\nfn main() {}\n",
+            ),
+            ("rattle-main/docs/README.md", b"# ignored\n"),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let tmp = TempDirGuard::new("unrattle-batch-test").unwrap();
+        let out = tmp.0.join("out");
+        let ok = migrate_archive(
+            &mut archive,
+            Some("examples"),
+            "examples",
+            &out,
+            Mode::Strict,
+            None,
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(out.join("good_bin/Cargo.toml").is_file());
+        assert!(out.join("good_lib/Cargo.toml").is_file());
+        assert!(!out.join("blocked_crate").exists());
+        let summary = fs::read_to_string(out.join("MIGRATION-SUMMARY.md")).unwrap();
+        assert!(summary.contains("good_bin"), "{summary}");
+        assert!(summary.contains("good_lib"), "{summary}");
+        assert!(
+            summary.contains("blocked_crate") && summary.contains("src/main.rt:2"),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("2/3 crate(s) converted (1 blocked)"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn single_crate_subdir_in_archive_converts_directly() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "rattle-main/examples/solo/BUILD.bazel",
+                b"program_test(name = \"solo\", deps = [\"//library/std\"])\n",
+            ),
+            (
+                "rattle-main/examples/solo/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() { println!(\"solo\"); }\n",
+            ),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let tmp = TempDirGuard::new("unrattle-solo-test").unwrap();
+        let out = tmp.0.join("solo-rs");
+        let ok = migrate_archive(
+            &mut archive,
+            Some("examples/solo"),
+            "solo",
+            &out,
+            Mode::Strict,
+            None,
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(out.join("Cargo.toml").is_file());
+        assert!(out.join("src/main.rs").is_file());
+    }
+
+    #[test]
+    fn in_archive_relative_symlinks_resolve_safely_and_escaping_symlinks_are_ignored() {
+        assert_eq!(
+            resolve_in_archive_symlink(
+                "rattle/tests/first_programs/generic_search_tree/src/main.rt",
+                "../../../../third_party/comprehensive-rust/tests/first_programs/generic_search_tree/src/main.rt"
+            )
+            .as_deref(),
+            Some("rattle/third_party/comprehensive-rust/tests/first_programs/generic_search_tree/src/main.rt")
+        );
+        assert!(resolve_in_archive_symlink("a/b.rt", "../../../etc/passwd").is_none());
+        assert!(resolve_in_archive_symlink("a/b.rt", "/etc/passwd").is_none());
+    }
 }

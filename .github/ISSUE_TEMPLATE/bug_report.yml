@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a conversion issue, CLI error, or Playground bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: "`unrattle --version`"
+      description: Paste the exact output of `unrattle --version` (or the Playground version shown in the footer).
+      placeholder: "unrattle 0.6.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: source
+    attributes:
+      label: Failing `.rt` snippet or GitHub URL
+      description: Paste the minimal `.rt` / `.rs` snippet (or public GitHub URL) that triggers the problem.
+      placeholder: |
+        #![dialect(Rust)]
+        fn main() {
+            // minimal failing code or https://github.com/...
+        }
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and actual output
+      description: Exact command invoked (or Playground mode) and stderr/stdout output.
+      placeholder: |
+        $ unrattle ...
+        ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected UnRattle to do instead.
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Rust toolchain
+      description: Operating system, architecture, and `rustc --version` / `cargo --version` (if applicable).
+      placeholder: "macOS arm64 / Ubuntu 22.04 x86_64, cargo 1.88.0"
+    validations:
+      required: false

@@ -39,13 +39,13 @@
   <input type="file" id="directory" webkitdirectory multiple hidden>
   <button type="button" id="open" data-i18n="open">Open .rt</button>
   <button type="button" id="folder" data-i18n="folder">Open folder</button>
-  <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="GitHub URL" autocomplete="off" required>
+  <input id="url" type="url" placeholder="https://github.com/owner/repo/tree/main/subdir" aria-label="GitHub URL" autocomplete="off" required>
   <button type="submit" data-i18n="importURL">Import</button>
   <button type="button" id="sample">GitHub: word_frequency</button>
   <button type="button" id="cancel" aria-label="Cancel import" hidden>×</button>
   <progress id="progress" hidden></progress>
 </form>
-<p class="privacy" data-i18n="privacy">Local files stay in this browser. Only GitHub imports contact api.github.com and raw.githubusercontent.com.</p>
+<p class="privacy" data-i18n="privacy">Local files stay in this browser. GitHub import uses api.github.com + raw.githubusercontent.com and supports public single-crate repos, /tree/&lt;ref&gt;/&lt;subdir&gt;, and blob/raw .rt links (for large monorepos, paste a /tree/ subdir or use the CLI).</p>
 </details>
 
 <main data-view="rust">
@@ -67,7 +67,10 @@
   <section id="source-pane" class="pane source" aria-labelledby="source-title">
     <div class="pane-head">
       <h2 id="source-title" data-i18n="source">Rattle source</h2>
-      <select id="file" aria-label="File"></select>
+      <div class="source-selects">
+        <select id="crate" aria-label="Crate" hidden></select>
+        <select id="file" aria-label="File"></select>
+      </div>
     </div>
     <div class="editor">
       <pre class="gutter" id="gutter" aria-hidden="true"></pre>
