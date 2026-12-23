@@ -1,39 +1,32 @@
 <div align="center">
 
-<a href="https://unrattle.online/?lang=ko"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
-
-<h1>UnRattle</h1>
-
-<h3>Rattle은 코드를 가둔다. UnRattle은 풀어 준다.</h3>
-
-<p><b>처음부터 반종속: <code>.rt</code> + <code>BUILD.bazel</code>을 넣으면 표준 Rust + <code>Cargo.toml</code>이 나온다.</b></p>
-
-<p>Anthropic은 Rattle을 내놓으며 코드를 <code>.rt</code> 방언과 Bazel 툴체인에 가뒀다. UnRattle은 그 종속을 깨기 위해 만들었다. 순수 Rust로 작성했고, 밀리초 만에 Rattle 껍데기를 벗겨 어디서나 컴파일되고 실행되는 표준 Rust Cargo 프로젝트로 되돌린다. Rattle도 Bazel도 필요 없다. 브라우저에서 열면 바로 돌아가고 설치도 업로드도 없다. <b>공식 <code>first_programs</code> 26/26 바이트 단위 일치</b>.</p>
-
-<table>
-  <tr>
-    <td align="center"><b><code>26/26</code></b><br /><sub>공식 예제 바이트 단위 일치</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>빌드 실패</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>출력 불일치</sub></td>
-    <td align="center"><b><code>3.92 s</code></b><br /><sub>crate 690개, 76,595줄</sub></td>
-  </tr>
-</table>
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
-```
-
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
-[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
-
-### **[▶ 브라우저에서 바로 실행](https://unrattle.online/playground/?lang=ko&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=ko)**
-
-<a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <br />
+
+<a href="https://unrattle.online/?lang=ko"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+
+# UnRattle
+
+### **Anthropic의 Rattle이 코드를 가둔다. UnRattle이 껍데기를 깨고 풀어 준다 — Bazel 없이, Rattle 툴체인 없이, 브라우저에서 단 몇 초 만에 `.rt` 프로젝트를 표준 Cargo 프로젝트로.**
+
+**순수 Rust · 설치 불필요 · 업로드 없음 — 공식 `first_programs` `26/26` 바이트 단위 일치, 업스트림 실행 프로그램 `84/97` 빌드 실패 `0`·출력 불일치 `0`, crate `690`개(`76,595`줄)를 `3.92 s` 만에 일괄 변환.**
+
+`.rt` 파일, 폴더, ZIP 또는 GitHub URL을 넣으면 표준 `Cargo.toml` + `src/*.rs` + `MIGRATION.md`를 출력합니다. 형식 증명이나 `unsafe`는 정확한 `file:line`으로 짚어 내며, 절대 조용히 누락하지 않습니다.
+
+**[▶ 온라인에서 바로 해 보기 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.0 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+```
+
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+[빠른 시작](#빠른-시작) · [온라인 실습](#온라인-실습) · [측정 결과](#측정-결과) · [지원 목록](docs/support-matrix.md) · [마이그레이션 가이드](docs/migration-guide.md) · [Android APK](android/README.md) · [자주 묻는 질문](#자주-묻는-질문-faq)
+
+<br />
+
+<sub><b>UnRattle이 <code>.rt</code> + <code>BUILD.bazel</code>을 벗겨 실행 가능한 표준 Cargo 프로젝트로 바꾸는 과정</b> — 미리보기를 클릭해 브라우저 Playground에서 바로 체험하세요:</sub>
 
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>

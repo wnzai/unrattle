@@ -1,39 +1,32 @@
 <div align="center">
 
-<a href="https://unrattle.online/?lang=zh-CN"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
-
-<h1>UnRattle</h1>
-
-<h3>Rattle 锁住代码，UnRattle 破壳放生。</h3>
-
-<p><b>生来反锁定：<code>.rt</code> + <code>BUILD.bazel</code> 进，纯标准 Rust + <code>Cargo.toml</code> 出。</b></p>
-
-<p>Anthropic 推出 Rattle，把代码锁进 <code>.rt</code> 方言与 Bazel 工具链。UnRattle 专治锁定：纯 Rust 编写，毫秒级破壳剥离，直接还原成可编译、可随处运行的纯标准 Rust Cargo 工程，不再需要 Rattle，也不再需要 Bazel。浏览器里点开即跑，零安装零上传，<b>26/26 官方 <code>first_programs</code> 逐字节一致</b>。</p>
-
-<table>
-  <tr>
-    <td align="center"><b><code>26/26</code></b><br /><sub>官方示例逐字节一致</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>编译失败</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>输出偏差</sub></td>
-    <td align="center"><b><code>3.92 s</code></b><br /><sub>690 个 crate，76,595 行</sub></td>
-  </tr>
-</table>
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
-```
-
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
-[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
-
-### **[▶ 浏览器里直接跑](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=zh-CN)**
-
-<a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+[English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <br />
+
+<a href="https://unrattle.online/?lang=zh-CN"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+
+# UnRattle
+
+### **Anthropic 用 Rattle 锁住代码，UnRattle 破壳放生：不装 Bazel、不装 Rattle 工具链，浏览器秒把 `.rt` 项目变成标准 Cargo 工程。**
+
+**纯 Rust 打造 · 零安装 · 零上传 —— `26/26` 官方 `first_programs` 逐字节一致，`84/97` 上游可运行程序 `0` 编译失败、`0` 输出偏差，`690` 个 crate（`76,595` 行）仅 `3.92 s` 批量转换。**
+
+拖入 `.rt` 文件、文件夹、ZIP 或 GitHub 链接，直接导出标准 `Cargo.toml` + `src/*.rs` + `MIGRATION.md`；遇到形式化证明或 `unsafe` 精确标出 `文件:行号`，严格模式绝不静默丢弃。
+
+**[▶ 在线试用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.0 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+```
+
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+[快速开始](#快速开始) · [在线试用](#在线试用) · [上游实测](#上游实测) · [支持矩阵](docs/support-matrix.md) · [迁移指南](docs/migration-guide.md) · [Android APK](android/README.md) · [常见问题](#常见问题faq)
+
+<br />
+
+<sub><b>看 UnRattle 现场剥掉 <code>.rt</code> 与 <code>BUILD.bazel</code>，直接生成可运行的标准 Cargo 工程</b> —— 点击画面立即进入浏览器 Playground 亲手试：</sub>
 
 <a href="https://unrattle.online/playground/?lang=zh-CN&example=word_frequency">
   <picture>
