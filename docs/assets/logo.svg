@@ -3,9 +3,9 @@
   <!-- Fixed colors: README picks this file or logo-dark.svg with <picture>. -->
   <g transform="translate(8 8)">
     <rect width="64" height="64" rx="14" fill="#17191d"/>
-    <rect x="7" y="22" width="10" height="20" rx="5" fill="#efe3cf"/>
-    <rect x="20" y="15" width="12" height="34" rx="6" fill="#efe3cf"/>
-    <path d="M38 15 L54 32 L38 49" fill="none" stroke="#e8692c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="7" y="22" width="10" height="20" rx="5" fill="#e6e6ec"/>
+    <rect x="20" y="15" width="12" height="34" rx="6" fill="#e6e6ec"/>
+    <path d="M38 15 L54 32 L38 49" fill="none" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="88" y="56" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1"><tspan fill="#b4470f">Un</tspan><tspan fill="#17191d">Rattle</tspan></text>
+  <text x="88" y="56" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1"><tspan fill="#2563eb">Un</tspan><tspan fill="#17191d">Rattle</tspan></text>
 </svg>

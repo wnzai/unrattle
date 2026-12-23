@@ -67,8 +67,8 @@ parts = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{he
 <desc id="d">unrattle new hello and unrattle hello --run print total area 19 and cargo run: OK.</desc>
 <style>
 text{{font:13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}}
-.title{{fill:#8f98a8}}.cmd{{fill:#f4efe6}}.p{{fill:#f08a4b}}.out{{fill:#c9d1dc}}.bad{{fill:#ff9a9a}}
-.exit{{fill:#9be0b6}}.exit.nz{{fill:#ff9a9a}}
+.title{{fill:#8f98a8}}.cmd{{fill:#e6e6ec}}.p{{fill:#60a5fa}}.out{{fill:#c9d1dc}}.bad{{fill:#ff9a9a}}
+.exit{{fill:#34d399}}.exit.nz{{fill:#ff9a9a}}
 </style>
 <rect width="{WIDTH}" height="{height}" rx="12" fill="#101216"/>
 <rect x=".5" y=".5" width="{WIDTH - 1}" height="{height - 1}" rx="11.5" fill="none" stroke="#2c323d"/>
@@ -105,7 +105,7 @@ if CAST:
     # Replay the same wrapped rows as the SVG, typing each command.
     for kind, text, _ in rows:
         if kind == "cmd":
-            emit(f"{ESC}38;5;209m$ {ESC}0m", 0.25)
+            emit(f"{ESC}38;5;75m$ {ESC}0m", 0.25)
             for char in text:
                 emit(f"{ESC}{color['cmd']}m{char}{ESC}0m", 0.035)
             emit("\r\n", 0.5)

@@ -1,5 +1,6 @@
 import { FIRST } from './playground/messages.js';
 import { languageMenu } from './language.js';
+import './stage.js';
 
 const translations = {
   "zh-CN": {

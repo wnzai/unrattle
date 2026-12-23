@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="UnRattle converts Anthropic's Rattle language (.rt) into a standard Rust Cargo project and records every edit and rejection in MIGRATION.md.">
+<meta name="description" content="Anthropic's Rattle locks code into the .rt dialect and Bazel. UnRattle strips the lock and returns a standard Rust Cargo project that compiles and runs anywhere, with every edit and blocker recorded in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
-<title>UnRattle · Rattle in. Rust out.</title>
+<title>UnRattle · Rattle locks code in. UnRattle breaks it out.</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="canonical" href="https://unrattle.online/">
 <meta property="og:url" content="https://unrattle.online/">
-<meta property="og:title" content="UnRattle · Migrate Rattle to portable Rust">
+<meta property="og:title" content="UnRattle · Break out of Rattle lock-in">
 <meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 0 build failures · 0 output mismatches · 3.92s across 690 crates.">
 <meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=060">
 <meta name="twitter:card" content="summary_large_image">
@@ -45,8 +45,8 @@
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="kicker" data-text="eyebrow">v0.6.0 · open source · MIT</p>
-      <h1 id="hero-title" data-first="heading">Rattle in. Rust out.</h1>
-  <p class="lede" data-first="intro">Anthropic shipped Rattle; UnRattle is the escape hatch. Drop a .rt project or paste a GitHub link and get a runnable standard Rust Cargo project in your browser. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.</p>
+      <h1 id="hero-title" data-first="heading">Rattle locks code in. UnRattle breaks it out.</h1>
+      <p class="lede" data-first="intro">Anthropic’s Rattle locks your code into the .rt dialect and the Bazel toolchain. UnRattle is built against that lock-in: in milliseconds it strips the shell and hands back a standard Rust Cargo project that compiles and runs anywhere. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.</p>
       <div class="cta">
         <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Run word_frequency</a>
         <a class="btn ghost" href="playground/" data-first="own">Open your own project</a>
@@ -62,58 +62,40 @@
         <a href="https://github.com/wnzai/unrattle">GitHub ★</a>
       </div>
     </div>
-    <div class="hero-bench" aria-labelledby="window-title">
-    <div class="window">
-      <div class="window-bar">
-        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <h2 id="window-title"><code>word_frequency</code> · <span data-text="winTitle">real upstream program</span></h2>
-        <a href="playground/?example=word_frequency" data-text="winOpen">Open in Playground →</a>
-      </div>
-      <div class="window-body">
-        <div class="side">
-          <div class="side-head"><b>src/main.rt</b><span class="pill">Rattle</span></div>
-<pre tabindex="0"><code><span class="r">#![dialect(Rust)]</span>
-
-<span class="k">struct</span> WordCount {
-    word: String,
-    count: usize,
-}
-
-<span class="k">fn</span> normalize(word: &amp;str) -&gt; String {
-    word.chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::&lt;String&gt;()
-        .to_lowercase()
-}</code></pre>
+    <div class="stage" id="stage" aria-labelledby="window-title">
+      <div class="conv done-ok">
+        <div class="conv-bar">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h2 id="window-title"><code id="stage-name">word_frequency</code><span id="stage-sub"> · <span data-text="winTitle">real upstream program</span></span></h2>
+          <a id="stage-open" href="playground/?example=word_frequency" data-text="winOpen">Open in Playground →</a>
         </div>
-        <div class="arrow" aria-hidden="true">→</div>
-        <div class="side">
-          <div class="side-head"><b>src/main.rs</b><span class="pill ok">Rust</span></div>
-<pre tabindex="0"><code><span class="g">/* UnRattle: Rust dialect (edition 2024). */</span>
-
-<span class="k">struct</span> WordCount {
-    word: String,
-    count: usize,
-}
-
-<span class="k">fn</span> normalize(word: &amp;str) -&gt; String {
-    word.chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::&lt;String&gt;()
-        .to_lowercase()
-}</code></pre>
-          <div class="side-head sub"><b>Cargo.toml</b><span class="pill">Cargo</span></div>
-<pre tabindex="0"><code>[package]
-name = <span class="g">"word_frequency"</span>
-edition = <span class="g">"2024"</span></code></pre>
+        <div class="conv-body">
+          <div class="side locked">
+            <div class="side-tag">Locked <span>Rattle .rt + BUILD.bazel</span></div>
+            <div class="code" id="stage-in" tabindex="0" aria-label="Rattle input"><div class="scan" aria-hidden="true"></div>
+<div class="file"><b>BUILD.bazel</b><em>Bazel</em></div><div class="row shed"><i>3</i><s>rattle_binary(</s></div><div class="row shed"><i>4</i><s>    name = "word_frequency",</s></div><div class="row shed"><i>5</i><s>    deps = ["@rattle//library/std"],</s></div><div class="file"><b>src/main.rt</b><em>Rattle</em></div><div class="row shed lock"><i>4</i><s>#![dialect(Rust)]</s></div><div class="row"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row"><i>12</i>    word: String,</div><div class="row"><i>13</i>    count: usize,</div><div class="row"><i>14</i>}</div><div class="row"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+            </div>
+          </div>
+          <div class="beam" aria-hidden="true"><b>rs</b></div>
+          <div class="side liberated">
+            <div class="side-tag">Liberated <span>Standard Rust + Cargo.toml</span></div>
+            <div class="code" id="stage-out" tabindex="0" aria-label="Generated Rust">
+<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>4</i>edition = <span class="g">"2024"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: Rust dialect (edition 2024). */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+            </div>
+          </div>
+        </div>
+        <div class="conv-foot" aria-live="polite">
+          <code class="cmd-line" id="stage-cmd"><span class="p">$</span> cargo run --offline</code>
+          <span class="badge ok on" id="stage-badge">byte-identical to expected.txt</span>
+          <code class="out on" id="stage-result">Words: 31 · Longest word: lighthouse</code>
+          <a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
         </div>
       </div>
-      <div class="window-foot">
-        <code><span class="p">$</span> cargo run --offline</code>
-        <code class="g">Words: 31 · Sentences: 4 · Longest word: lighthouse</code>
-        <a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
-      </div>
-    </div>
+      <ul class="scenes" aria-label="Conversion scenarios">
+        <li><button type="button" data-scene="0" aria-pressed="true">Word Frequency <span>· 100% Run</span></button></li>
+        <li><button type="button" data-scene="1" aria-pressed="false">Nested Crate <span>· Path Deps</span></button></li>
+        <li><button type="button" data-scene="2" aria-pressed="false">Proof Blocker <span>· Strict Line Pin</span></button></li>
+      </ul>
     </div>
   </section>
 

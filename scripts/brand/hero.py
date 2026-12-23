@@ -53,12 +53,12 @@ def highlight(line, theme):
 
 
 THEMES = {
-    "hero.svg": dict(bg="#fbf8f4", panel="#ffffff", line="#d6cdc2", fg="#17191d", mut="#4a505b",
-                     acc="#b4470f", kw="#9a3a0a", st="#11663a", cm="#5c6370", at="#2f55c4",
-                     hl="#fde9dc", ok="#11663a", tile="#17191d", tileStroke="none"),
+    "hero.svg": dict(bg="#f8fafc", panel="#ffffff", line="#e5e7eb", fg="#17191d", mut="#4a505b",
+                     acc="#2563eb", kw="#1d4ed8", st="#047857", cm="#5c6370", at="#2f55c4",
+                     hl="#eaf1fe", ok="#047857", tile="#17191d", tileStroke="none"),
     "hero-dark.svg": dict(bg="#0f1115", panel="#171a21", line="#2c323d", fg="#e8ebf1", mut="#a9b1bf",
-                          acc="#f08a4b", kw="#f0a35e", st="#9be0b6", cm="#8f98a8", at="#9ab6ff",
-                          hl="#3a2416", ok="#9be0b6", tile="#17191d", tileStroke="#3a3f4a"),
+                          acc="#60a5fa", kw="#93c5fd", st="#34d399", cm="#8f98a8", at="#9ab6ff",
+                          hl="#172554", ok="#34d399", tile="#17191d", tileStroke="#3a3f4a"),
 }
 
 W, H = 1200, 620
@@ -75,9 +75,9 @@ for name, c in THEMES.items():
 <rect width="{W}" height="{H}" fill="{c["bg"]}"/>
 <g transform="translate(48 40)">
   <rect x="1" y="1" width="62" height="62" rx="13" fill="{c["tile"]}" stroke="{c["tileStroke"]}" stroke-width="2"/>
-  <rect x="7" y="22" width="10" height="20" rx="5" fill="#efe3cf"/>
-  <rect x="20" y="15" width="12" height="34" rx="6" fill="#efe3cf"/>
-  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#e8692c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="7" y="22" width="10" height="20" rx="5" fill="#e6e6ec"/>
+  <rect x="20" y="15" width="12" height="34" rx="6" fill="#e6e6ec"/>
+  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <text x="130" y="80" class="sans" font-size="40" font-weight="800" letter-spacing="-1" fill="{c["fg"]}"><tspan fill="{c["acc"]}">Un</tspan>Rattle</text>
 <text x="132" y="108" class="sans" font-size="19" fill="{c["mut"]}">Rattle's Rust dialect in, a plain Cargo project out. Offline, with a line-by-line report.</text>''']
