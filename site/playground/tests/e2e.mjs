@@ -390,7 +390,7 @@ try {
   check(spawnSync('unzip', ['-q', fallbackPath, '-d', fallbackDir]).status === 0, 'unpack cached recovery ZIP');
   const fallbackRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: fallbackDir, encoding: 'utf8' });
   check(fallbackRun.status === 0 && fallbackRun.stdout === expected, 'offline cargo run from recovery ZIP matches official expected.txt');
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw);
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle');
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
   console.log(`# ${passed} checks passed`);

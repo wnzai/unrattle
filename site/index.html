@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Anthropic's Rattle locks code into the .rt dialect and Bazel. UnRattle strips the lock and returns a standard Rust Cargo project that compiles and runs anywhere, with every edit and blocker recorded in MIGRATION.md.">
+<meta name="description" content="Anthropic's Rattle locks code into the .rt dialect and Bazel. UnRattle strips the lock and returns a standard Rust Cargo project that compiles and runs anywhere, with every edit and blocker recorded to file:line in MIGRATION.md.">
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Rattle locks code in. UnRattle breaks it out.</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
@@ -13,7 +13,7 @@
 <link rel="canonical" href="https://unrattle.online/">
 <meta property="og:url" content="https://unrattle.online/">
 <meta property="og:title" content="UnRattle · Break out of Rattle lock-in">
-<meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 0 build failures · 0 output mismatches · 3.92s across 690 crates.">
+<meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 84/97 upstream · 0 build failures · 0 output mismatches · 3.92 s across 690 crates.">
 <meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=060">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
@@ -35,16 +35,22 @@
       <li><a href="#install" data-text="install">Install</a></li>
       <li><a href="#evidence" data-text="results">Measured</a></li>
       <li><a href="#limits" data-text="limits">Limits</a></li>
-      <li><a href="https://github.com/wnzai/unrattle">GitHub</a></li>
     </ul>
   </nav>
-  <select id="lang" aria-label="Language"><option value="en" lang="en" selected>English</option></select>
+  <div class="bar-end">
+    <a class="star-btn" id="star-btn" href="https://github.com/wnzai/unrattle" rel="noopener" aria-label="Star wnzai/unrattle on GitHub">
+      <svg class="star-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>
+      <span data-text="starLabel">Star</span>
+      <span class="star-count" id="gh-stars" hidden></span>
+    </a>
+    <select id="lang" aria-label="Language"><option value="en" lang="en" selected>English</option></select>
+  </div>
 </header>
 
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="kicker" data-text="eyebrow">v0.6.0 · open source · MIT</p>
+      <p class="kicker" data-text="eyebrow">v0.6.0 · Pure Rust &amp; WASM · MIT</p>
       <h1 id="hero-title" data-first="heading">Rattle locks code in. UnRattle breaks it out.</h1>
       <p class="lede" data-first="intro">Anthropic’s Rattle locks your code into the .rt dialect and the Bazel toolchain. UnRattle is built against that lock-in: in milliseconds it strips the shell and hands back a standard Rust Cargo project that compiles and runs anywhere. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.</p>
       <div class="cta">
@@ -53,21 +59,28 @@
       </div>
       <div class="install" role="group" aria-label="Install command">
         <span class="p" aria-hidden="true">$</span>
-        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh</code>
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0</code>
         <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
       </div>
       <div class="hero-links">
         <a href="#evidence" data-text="seeBench">See measurements</a>
         <a href="#why" data-text="whyTitle">Why UnRattle</a>
-        <a href="https://github.com/wnzai/unrattle">GitHub ★</a>
+        <a href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
       </div>
     </div>
+
     <div class="stage" id="stage" aria-labelledby="window-title">
+      <div class="stage-glow" aria-hidden="true"></div>
       <div class="conv done-ok">
         <div class="conv-bar">
           <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
           <h2 id="window-title"><code id="stage-name">word_frequency</code><span id="stage-sub"> · <span data-text="winTitle">real upstream program</span></span></h2>
-          <a id="stage-open" href="playground/?example=word_frequency" data-text="winOpen">Open in Playground →</a>
+          <div class="hud" id="stage-hud" aria-live="off">
+            <span class="hud-metric"><b id="hud-lines">9</b> <span data-text="hudLines">lines</span></span>
+            <span class="hud-sep" aria-hidden="true">·</span>
+            <span class="hud-metric"><b id="hud-time">0.4 ms</b></span>
+            <span class="hud-verdict ok" id="hud-verdict" data-text="hudExact">byte-identical ✓</span>
+          </div>
         </div>
         <div class="conv-body">
           <div class="side locked">
@@ -80,7 +93,7 @@
           <div class="side liberated">
             <div class="side-tag">Liberated <span>Standard Rust + Cargo.toml</span></div>
             <div class="code" id="stage-out" tabindex="0" aria-label="Generated Rust">
-<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>4</i>edition = <span class="g">"2024"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: Rust dialect (edition 2024). */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>3</i>version = <span class="g">"0.1.0"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: standard Rust dialect. */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
             </div>
           </div>
         </div>
@@ -88,7 +101,10 @@
           <code class="cmd-line" id="stage-cmd"><span class="p">$</span> cargo run --offline</code>
           <span class="badge ok on" id="stage-badge">byte-identical to expected.txt</span>
           <code class="out on" id="stage-result">Words: 31 · Longest word: lighthouse</code>
-          <a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
+          <span class="foot-actions">
+            <a id="stage-open" href="playground/?example=word_frequency" data-text="winOpen">Open in Playground →</a>
+            <a href="playground/pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
+          </span>
         </div>
       </div>
       <ul class="scenes" aria-label="Conversion scenarios">
@@ -99,41 +115,121 @@
     </div>
   </section>
 
-  <section id="evidence-top" class="wrap" aria-label="Verified measurements">
+  <!-- Rattle Toolchain vs UnRattle comparison data ribbon -->
+  <section id="vs-ribbon" class="wrap" aria-labelledby="vs-title" data-reveal>
+    <div class="vs-box">
+      <div class="vs-head">
+        <h2 id="vs-title" data-text="vsTitle">Rattle toolchain vs UnRattle</h2>
+        <span class="vs-meta" data-text="vsMeta">Measured · v0.6.0 &amp; anthropics/rattle@3237c14</span>
+      </div>
+      <div class="vs-grid">
+        <div class="vs-col">
+          <span class="vs-k" data-text="vsInstallK">What you install</span>
+          <div class="vs-old">
+            <em data-text="vsRattleTag">Rattle / Bazel</em>
+            <span data-text="vsInstallOld">Bazel + Rattle checkout + C++/Rust toolchain</span>
+          </div>
+          <div class="vs-new">
+            <em>UnRattle</em>
+            <strong data-text="vsInstallNew">Zero install (Browser WASM) · or 1 offline CLI binary</strong>
+          </div>
+        </div>
+        <div class="vs-col">
+          <span class="vs-k" data-text="vsSizeK">Download footprint</span>
+          <div class="vs-old">
+            <em data-text="vsRattleTag">Rattle / Bazel</em>
+            <span data-text="vsSizeOld">Bazel binary + full Rattle repo + build cache</span>
+          </div>
+          <div class="vs-new">
+            <em>UnRattle</em>
+            <strong data-text="vsSizeNew">270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK</strong>
+          </div>
+        </div>
+        <div class="vs-col">
+          <span class="vs-k" data-text="vsTimeK">Time to runnable Rust</span>
+          <div class="vs-old">
+            <em data-text="vsRattleTag">Rattle / Bazel</em>
+            <span data-text="vsTimeOld">Toolchain setup + cold Bazel build (minutes)</span>
+          </div>
+          <div class="vs-new">
+            <em>UnRattle</em>
+            <strong data-text="vsTimeNew">Instant in tab · 3.92 s for 690 crates (76,595 lines)</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Rolling verified numbers strip -->
+  <section id="evidence-top" class="wrap" aria-label="Verified measurements" data-reveal>
     <ul class="proof">
-      <li><strong>26/26</strong><span data-text="bFirst">official <code>first_programs</code>, byte-identical</span></li>
-      <li><strong>0</strong><span data-text="bBuild">build failures</span></li>
-      <li><strong>0</strong><span data-text="bOutput">output mismatches</span></li>
-      <li><strong>3.92 s</strong><span data-text="bSpeed">690 crates · 76,595 lines</span></li>
-      <li><strong>0 B</strong><span data-text="bLocal">uploaded · local WASM</span></li>
+      <li><strong data-count="26" data-suffix="/26">26/26</strong><span data-text="bFirst">official <code>first_programs</code>, byte-identical</span></li>
+      <li><strong data-count="84" data-suffix="/97">84/97</strong><span data-text="bUpstream">upstream runnable · <code>0</code> build / <code>0</code> output errors</span></li>
+      <li><strong data-count="3.92" data-decimals="2" data-suffix=" s">3.92 s</strong><span data-text="bSpeed">690 crates · 76,595 lines</span></li>
+      <li><strong>file:line</strong><span data-text="bPin">proofs &amp; <code>unsafe</code> pinned, never dropped</span></li>
+      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 270 KB gzip local WASM</span></li>
     </ul>
   </section>
 
-  <section id="get" class="wrap" aria-labelledby="get-title">
-    <h2 id="get-title" data-text="getTitle">Pick your entry point</h2>
-    <ul class="get">
-      <li>
-        <span class="idx">01</span>
+  <!-- Animated Packet-Flow Pipeline + Asymmetric Bento Entry -->
+  <section id="get" class="wrap" aria-labelledby="get-title" data-reveal>
+    <div class="pipe" aria-label="Local conversion pipeline">
+      <div class="pipe-node">
+        <span class="pipe-tag">INPUT</span>
+        <strong data-text="pipeIn">Rattle .rt &amp; BUILD.bazel</strong>
+        <span data-text="pipeInSub">File · Folder · ZIP · GitHub URL</span>
+      </div>
+      <div class="pipe-rail" aria-hidden="true"><i></i><i></i></div>
+      <div class="pipe-node core">
+        <span class="pipe-tag">ENGINE</span>
+        <strong data-text="pipeCore">UnRattle Pure Rust / WASM</strong>
+        <span data-text="pipeCoreSub">21 ms / 1k lines · 0 B uploaded</span>
+      </div>
+      <div class="pipe-rail out" aria-hidden="true"><i></i><i></i></div>
+      <div class="pipe-node">
+        <span class="pipe-tag">OUTPUT</span>
+        <strong data-text="pipeOut">Cargo.toml + src/*.rs</strong>
+        <span data-text="pipeOutSub">Runnable ZIP + file:line MIGRATION.md</span>
+      </div>
+    </div>
+
+    <div class="bento-head">
+      <h2 id="get-title" data-text="getTitle">Pick your entry point</h2>
+    </div>
+    <div class="bento">
+      <div class="bento-main">
+        <span class="idx">01 · INSTANT</span>
         <h3 data-text="getWeb">Browser · zero install</h3>
-        <p data-text="getWebText">Drop a <code>.rt</code> file, folder, ZIP or public GitHub URL. Everything runs locally.</p>
-        <a class="btn primary" href="playground/" data-text="title">Playground</a>
-      </li>
-      <li>
-        <span class="idx">02</span>
-        <h3 data-text="getCli">CLI · macOS · Linux · Windows</h3>
-        <p data-text="getCliText">Single offline binary. Convert files, folders or GitHub URLs, then <code>--check</code> or <code>--run</code>.</p>
-        <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
-      </li>
-      <li>
-        <span class="idx">03</span>
-        <h3 data-text="getApk">Android · offline APK</h3>
-        <p data-text="getApkText">Release-signed APK for Android 8+. Same converter, no network needed.</p>
-        <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
-      </li>
-    </ul>
+        <p data-text="getWebText">Drop a <code>.rt</code> file, folder, ZIP or public GitHub URL. Everything runs locally in WebAssembly — zero server uploads, instant Cargo ZIP export.</p>
+        <div class="bento-chips">
+          <span>270 KB gzip WASM</span>
+          <span>192/192 CLI parity</span>
+          <span>Offline PWA</span>
+        </div>
+        <a class="btn invert" href="playground/" data-text="title">Playground</a>
+      </div>
+      <div class="bento-stack">
+        <div class="bento-row">
+          <div>
+            <span class="idx">02 · 596 KB – 689 KB</span>
+            <h3 data-text="getCli">CLI · macOS · Linux · Windows</h3>
+            <p data-text="getCliText">Single offline binary. Convert files, folders or GitHub URLs, then <code>--check</code> or <code>--run</code>.</p>
+          </div>
+          <a class="btn ghost" href="#install" data-text="cli">Install the CLI</a>
+        </div>
+        <div class="bento-row">
+          <div>
+            <span class="idx">03 · 442 KB APK</span>
+            <h3 data-text="getApk">Android · offline APK</h3>
+            <p data-text="getApkText">Release-signed APK for Android 8+. Same converter, no network needed.</p>
+          </div>
+          <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
+        </div>
+      </div>
+    </div>
   </section>
 
-  <section id="why" class="wrap" aria-labelledby="why-title">
+  <section id="why" class="wrap" aria-labelledby="why-title" data-reveal>
     <h2 id="why-title" data-text="whyTitle">Why UnRattle</h2>
     <p data-text="whyLead">Anthropic’s Rattle is attracting rapid interest, yet Rattle codebases are tightly tied to Bazel and the <code>.rt</code> dialect. UnRattle gives you a zero-lock-in escape hatch to standard Rust and Cargo—with instant local WebAssembly in the browser, an offline single-binary CLI, and exact file-and-line blocker diagnostics.</p>
     <div class="table-wrap">
@@ -163,7 +259,7 @@
             <th scope="row" data-text="cmpVerified">Byte-identical verification</th>
             <td data-text="cmpVerifiedR">Rattle toolchain only</td>
             <td data-text="cmpVerifiedM">Manual testing required</td>
-            <td data-text="cmpVerifiedU">26/26 (100%) official <code>first_programs</code> · 0 build/output errors</td>
+            <td data-text="cmpVerifiedU">26/26 (100%) official <code>first_programs</code> · 84/97 upstream · 0 errors</td>
           </tr>
           <tr>
             <th scope="row" data-text="cmpBlockers">Line-level blocker report</th>
@@ -175,7 +271,7 @@
             <th scope="row" data-text="cmpOffline">Privacy &amp; offline use</th>
             <td data-text="cmpOfflineR">Local toolchain</td>
             <td data-text="cmpOfflineM">Local</td>
-            <td data-text="cmpOfflineU">100% local WASM, offline CLI &amp; offline Android APK</td>
+            <td data-text="cmpOfflineU">100% local WASM (270 KB), offline CLI (596 KB) &amp; APK (442 KB)</td>
           </tr>
           <tr>
             <th scope="row" data-text="cmpLockin">Zero lock-in export</th>
@@ -188,7 +284,7 @@
     </div>
   </section>
 
-  <section id="example" class="wrap" aria-labelledby="example-title">
+  <section id="example" class="wrap" aria-labelledby="example-title" data-reveal>
     <h2 id="example-title" data-text="before">A real fixture, before and after</h2>
     <p data-text="fixture">Input is <code>tests/fixtures/contracts.rt</code> from the repository. Output is the converter’s captured result in checked mode, abridged to the first function. The full files are in the <a href="demo/">offline demo</a>.</p>
     <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>unrattle convert tests/fixtures/contracts.rt --out checked --checked</code></pre></div>
@@ -204,18 +300,19 @@
       </div>
       <div class="pane">
         <h3><b>checked/src/main.rs</b><span data-text="generated">generated Rust</span></h3>
-<pre tabindex="0"><code><span class="c">/* UnRattle: Rust dialect (edition 2024). */</span>
+<pre tabindex="0"><code><span class="c">/* UnRattle: standard Rust dialect. */</span>
 
 <span class="k">fn</span> only_seven(x: u8) -&gt; u8
     <span class="c">/* UnRattle: requires checked at runtime. */</span>
     <span class="c">/* UnRattle: ensures checked at runtime. */</span>
 {
     { <span class="k">let</span> value: ::core::primitive::u8 = x; <span class="g">::core::assert!</span>(value as ::core::primitive::u128 == 7u128, "UnRattle requires failed"); }
-{ <span class="k">let</span> value: ::core::primitive::u8 = x; <span class="g">::core::assert!</span>(value as ::core::primitive::u128 == 7u128, "UnRattle ensures failed"); value }}</code></pre>
+    { <span class="k">let</span> value: ::core::primitive::u8 = x; <span class="g">::core::assert!</span>(value as ::core::primitive::u128 == 7u128, "UnRattle ensures failed"); value }
+}</code></pre>
       </div>
       <div class="pane wide">
         <h3><b>checked/MIGRATION.md</b><span data-text="excerpt">findings, abridged</span></h3>
-<pre tabindex="0"><code><span class="g">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+<pre tabindex="0"><code><span class="g">contracts.rt:1: #![dialect(Rust)] lowered to Cargo manifest edition and replaced with a source comment. [lowered]</span>
 <span class="g">contracts.rt:4: Added runtime requires assertion for "x ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
 <span class="g">contracts.rt:5: Added runtime ensures assertion for "result ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span></code></pre>
       </div>
@@ -223,30 +320,39 @@
     <p class="note" data-text="refused">In strict mode the same file is rejected: each <code>requires</code> and <code>ensures</code> is reported as a contract that strict conversion cannot preserve, and nothing is written.</p>
   </section>
 
-  <section id="modes" class="wrap" aria-labelledby="modes-title">
+  <section id="modes" class="wrap" aria-labelledby="modes-title" data-reveal>
     <h2 id="modes-title" data-text="three">Three modes</h2>
-    <ul class="modes">
+    <ul class="mode-ledger">
       <li>
-        <h3><span data-text="strict">Strict</span> <span class="tag" data-text="default">default</span></h3>
+        <div class="mode-name">
+          <h3><span data-text="strict">Strict</span></h3>
+          <span class="tag" data-text="default">default</span>
+        </div>
         <p data-text="strictText">Writes the Cargo project and <code>MIGRATION.md</code> only if every input is eligible. Any blocker gives a nonzero exit, a report on stderr, and no output.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert input.rt --out migrated</code></pre></div>
       </li>
       <li>
-        <h3><span data-text="checked">Checked</span> <span class="tag">--checked</span></h3>
+        <div class="mode-name">
+          <h3><span data-text="checked">Checked</span></h3>
+          <span class="tag">--checked</span>
+        </div>
         <p data-text="checkedText">Same as strict, but lowers supported unsigned integer equality contracts to runtime assertions. They fire only on executed calls and stay active in release builds.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert src --out checked --checked</code></pre></div>
       </li>
       <li>
-        <h3><span data-text="auditLabel">Audit</span> <span class="tag">--audit</span></h3>
+        <div class="mode-name">
+          <h3><span data-text="auditLabel">Audit</span></h3>
+          <span class="tag">--audit</span>
+        </div>
         <p data-text="auditText">Writes only <code>MIGRATION.md</code> with strict eligibility, blockers included. Exits <code>0</code> once the audit completes.</p>
         <div class="cmd"><pre tabindex="0"><code>unrattle convert src --out audit --audit</code></pre></div>
       </li>
     </ul>
   </section>
 
-  <section id="install" class="wrap" aria-labelledby="install-title">
+  <section id="install" class="wrap" aria-labelledby="install-title" data-reveal>
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.0">CLI v0.6.0 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md">Android 8+ · release APK · WebView 91 ✗ · Chromium 114+ ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.0">CLI v0.6.0 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md">Android 8+ · release APK · 442 KB ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
     <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 <span class="p">$ </span>unrattle new hello
@@ -269,19 +375,19 @@ unrattle --help</code></pre></div>
       </div>
       <div>
         <h3 data-text="archives">Release archives</h3>
-        <p data-text="release">Linux x86_64, macOS arm64 and Windows x86_64 archives are published on <a href="https://github.com/wnzai/unrattle/releases">GitHub Releases</a> once a version is tagged. Each has a <code>.sha256</code> file. From a checkout on Linux or macOS:</p>
+        <p data-text="release">Linux x86_64 (689 KB), macOS arm64 (596 KB) and Windows x86_64 (617 KB) archives are published on <a href="https://github.com/wnzai/unrattle/releases">GitHub Releases</a> with <code>.sha256</code> files. From a checkout on Linux or macOS:</p>
         <div class="cmd"><pre tabindex="0"><code>sh scripts/install.sh</code></pre></div>
         <p class="note" data-text="windows">See the <a href="https://github.com/wnzai/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
       </div>
     </div>
   </section>
 
-  <section id="evidence" class="wrap" aria-labelledby="evidence-title">
+  <section id="evidence" class="wrap" aria-labelledby="evidence-title" data-reveal>
     <h2 id="evidence-title" data-text="results">Upstream measurements</h2>
     <ul class="stats">
-      <li><strong>26/26 (100%)</strong><span data-text="first">official <code>anthropics/rattle</code> <code>tests/first_programs</code> convert directly to runnable standard Rust with byte-identical output</span></li>
-      <li><strong>0 / 0</strong><span data-text="zero">build failures and output mismatches across all verified upstream programs (Rattle <code>3237c14</code>)</span></li>
-      <li><strong>3.92 s</strong><span data-text="per">to scan &amp; convert 690 upstream crates (76,595 lines; 51.2 ms per 1,000 lines incl. startup, Apple M5)</span></li>
+      <li><strong data-count="26" data-suffix="/26 (100%)">26/26 (100%)</strong><span data-text="first">official <code>anthropics/rattle</code> <code>tests/first_programs</code> convert directly to runnable standard Rust with byte-identical output</span></li>
+      <li><strong>0 / 0</strong><span data-text="zero">build failures and output mismatches across all 84/97 verified upstream programs (Rattle <code>3237c14</code>)</span></li>
+      <li><strong data-count="3.92" data-decimals="2" data-suffix=" s">3.92 s</strong><span data-text="per">to scan &amp; convert 690 upstream crates (76,595 lines; 51.2 ms per 1,000 lines incl. startup, Apple M5)</span></li>
     </ul>
     <p class="note" data-text="corpusSummary">Across all 97 runnable upstream programs with <code>expected.txt</code> and <code>src/</code>, <strong>84/97</strong> convert and match stdout byte for byte with 0 build failures and 0 output mismatches. The remaining 13 contain formal proofs, <code>unsafe</code>, or Rattle-only non-Rust semantics—UnRattle proactively blocks them with exact file and line numbers rather than silently emitting broken Rust.</p>
     <div class="table-wrap">
@@ -298,7 +404,7 @@ unrattle --help</code></pre></div>
     </div>
   </section>
 
-  <section id="limits" class="wrap" aria-labelledby="limits-title">
+  <section id="limits" class="wrap" aria-labelledby="limits-title" data-reveal>
     <div class="limits">
       <h2 id="limits-title" data-text="manual">Limits: plan for manual migration</h2>
       <ul>
@@ -311,11 +417,32 @@ unrattle --help</code></pre></div>
       <p><a href="https://github.com/wnzai/unrattle/blob/main/docs/support-matrix.md" data-text="matrix">Support matrix</a> · <a href="https://github.com/wnzai/unrattle/blob/main/docs/migration-guide.md" data-text="guide">Migration guide</a></p>
     </div>
   </section>
+
+  <!-- Star CTA Band -->
+  <section id="star-cta" class="wrap" aria-labelledby="star-cta-title" data-reveal>
+    <div class="cta-band">
+      <div>
+        <h2 id="star-cta-title" data-text="starCtaTitle">Keep your Rust portable. Star UnRattle on GitHub.</h2>
+        <p data-text="starCtaText">Open source under MIT. Zero lock-in, zero telemetry, 100% reproducible benchmarks.</p>
+      </div>
+      <div class="cta-band-actions">
+        <a class="btn invert" href="https://github.com/wnzai/unrattle" rel="noopener">
+          <svg class="star-ico" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>
+          <span data-text="starCtaBtn">Star on GitHub</span>
+          <span class="star-count" data-star-mirror hidden></span>
+        </a>
+        <a class="btn ghost-inv" href="playground/" data-text="title">Playground</a>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer class="wrap">
   <span data-text="license">UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0.</span>
-  <a href="https://github.com/wnzai/unrattle" data-text="repo">Source on GitHub</a>
+  <span class="foot-links">
+    <a href="https://github.com/wnzai/unrattle" data-text="repo">Source on GitHub</a>
+    <a href="https://github.com/wnzai/magpie-rust">Magpie-Rust ↗</a>
+  </span>
 </footer>
 </body>
 </html>

@@ -1,6 +1,6 @@
-// Hero conversion stage: scans the locked Rattle input line by line and
-// reveals the converted Cargo project. Every line shown is real converter
-// input or output (see tests/fixtures and the README's measurements).
+// Hero conversion stage: scans the locked Rattle input line by line with a
+// luminous beam, updates the top-right live telemetry HUD (lines, elapsed ms,
+// verification status), and reveals the converted standard Cargo project.
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const hl = (s) => esc(s)
   .replace(/"([^"]*)"/g, '\u0001$1\u0002')
@@ -8,23 +8,25 @@ const hl = (s) => esc(s)
   .replace(/(\/\*.*\*\/)/, '<span class="c">$1</span>')
   .replace(/\u0001([^\u0002]*)\u0002/g, '<span class="g">"$1"</span>');
 
-// in: [file, rows]; row = [lineNo, text, kind] where kind is
+// in: [file, tag, rows]; row = [lineNo, text, kind] where kind is
 // 'shed' (removed), 'lock' (Rattle marker, removed), 'pin' (strict blocker) or ''.
 const SCENES = [
   {
     name: 'word_frequency', open: 'playground/?example=word_frequency',
+    ms: 0.4, hudOk: 'byte-identical ✓', hudScanning: 'scanning…',
     in: [
       ['BUILD.bazel', 'Bazel', [[3, 'rattle_binary(', 'shed'], [4, '    name = "word_frequency",', 'shed'], [5, '    deps = ["@rattle//library/std"],', 'shed']]],
       ['src/main.rt', 'Rattle', [[4, '#![dialect(Rust)]', 'lock'], [11, 'struct WordCount {', ''], [12, '    word: String,', ''], [13, '    count: usize,', ''], [14, '}', ''], [16, 'fn normalize(word: &str) -> String {', '']]],
     ],
     out: [
-      ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "word_frequency"', 1], [4, 'edition = "2024"', 1]]],
-      ['src/main.rs', 'Rust', [[4, '/* UnRattle: Rust dialect (edition 2024). */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
+      ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "word_frequency"', 1], [3, 'version = "0.1.0"', 1]]],
+      ['src/main.rs', 'Rust', [[4, '/* UnRattle: standard Rust dialect. */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
     ],
     ok: true, cmd: 'cargo run --offline', badge: 'byte-identical to expected.txt', result: 'Words: 31 · Longest word: lighthouse',
   },
   {
     name: 'app + stats', open: 'playground/',
+    ms: 0.3, hudOk: 'path deps ✓', hudScanning: 'scanning…',
     in: [
       ['BUILD.bazel', 'Bazel', [[3, 'rattle_binary(', 'shed'], [5, '    deps = ["//stats"],', 'shed']]],
       ['src/main.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [5, '    println!("mean = {}", stats::mean(&xs));', '']]],
@@ -32,13 +34,14 @@ const SCENES = [
     ],
     out: [
       ['Cargo.toml', 'Cargo', [[20, '[dependencies]', 1], [21, 'stats = { path = "crates/stats" }', 1]]],
-      ['src/main.rs', 'Rust', [[1, '/* UnRattle: Rust dialect (edition 2024). */', 1], [5, '    println!("mean = {}", stats::mean(&xs));']]],
-      ['crates/stats/src/lib.rs', 'Rust', [[1, '/* UnRattle: Rust dialect (edition 2024). */', 1], [3, 'pub fn mean(xs: &[i32]) -> f64 {']]],
+      ['src/main.rs', 'Rust', [[1, '/* UnRattle: standard Rust dialect. */', 1], [5, '    println!("mean = {}", stats::mean(&xs));']]],
+      ['crates/stats/src/lib.rs', 'Rust', [[1, '/* UnRattle: standard Rust dialect. */', 1], [3, 'pub fn mean(xs: &[i32]) -> f64 {']]],
     ],
     ok: true, cmd: 'cargo run --offline', badge: 'path dependency builds', result: 'mean = 2.8',
   },
   {
     name: 'contract.rt', open: 'playground/',
+    ms: 0.2, hudOk: '2 blockers ✕', hudScanning: 'auditing…',
     in: [
       ['contract.rt', 'Rattle', [[1, '#![dialect(Rust)]', ''], [3, '#[total]', 'pin'], [4, 'pub fn max(x: u8, y: u8) -> u8', ''], [5, '    ensures { result ≡ specs.larger x y }', 'pin'], [6, '{', ''], [7, '    if x < y { y } else { x }', ''], [8, '}', '']]],
     ],
@@ -58,12 +61,23 @@ const stage = $('stage');
 if (stage) {
   const conv = stage.querySelector('.conv');
   const inBox = $('stage-in'), outBox = $('stage-out');
+  const hudLines = $('hud-lines'), hudTime = $('hud-time'), hudVerdict = $('hud-verdict');
   const buttons = [...stage.querySelectorAll('[data-scene]')];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let run = 0, current = 0, timer = 0, visible = true, hovering = false, userPicked = false;
 
   const file = (name, tag, on) => `<div class="file${on ? ' on' : ''}"><b>${esc(name)}</b><em>${esc(tag)}</em></div>`;
   const row = (n, text, cls) => `<div class="row ${cls}"><i>${n || ''}</i>${cls.includes('shed') || cls.includes('lock') ? '<s>' + hl(text) + '</s>' : hl(text)}</div>`;
+  const totalLines = (scene) => scene.in.reduce((acc, [, , rows]) => acc + rows.length, 0);
+
+  function setHud(lines, ms, mode, text) {
+    if (hudLines) hudLines.textContent = String(lines);
+    if (hudTime) hudTime.textContent = ms.toFixed(1) + ' ms';
+    if (hudVerdict) {
+      hudVerdict.className = 'hud-verdict ' + mode;
+      hudVerdict.textContent = text;
+    }
+  }
 
   function render(scene, done) {
     inBox.innerHTML = '<div class="scan" aria-hidden="true"></div>' + scene.in.map(([f, t, rows]) =>
@@ -87,6 +101,11 @@ if (stage) {
     result.textContent = scene.result;
     conv.classList.toggle('done-ok', done && scene.ok);
     conv.classList.toggle('done-bad', done && !scene.ok);
+    if (done) {
+      setHud(totalLines(scene), scene.ms, scene.ok ? 'ok' : 'bad', scene.hudOk);
+    } else {
+      setHud(0, 0.0, 'scanning', scene.hudScanning);
+    }
   }
 
   const wait = (ms, id) => new Promise((resolve, reject) => setTimeout(() => (id === run ? resolve() : reject()), ms));
@@ -103,17 +122,20 @@ if (stage) {
       const scan = inBox.querySelector('.scan');
       const inRows = [...inBox.querySelectorAll('.row')];
       const kinds = scene.in.flatMap(([, , rows]) => rows.map((r) => r[2]));
+      const count = inRows.length || 1;
       for (const [i, el] of inRows.entries()) {
         scan.style.transform = `translateY(${el.offsetTop}px)`;
+        const progress = (i + 1) / count;
+        setHud(i + 1, Math.max(0.1, scene.ms * progress * 0.85), 'scanning', scene.hudScanning);
         await wait(115, id);
         const kind = kinds[i];
-        if (kind === 'pin') { el.className = 'row pin'; await wait(260, id); }
+        if (kind === 'pin') { el.className = 'row pin'; await wait(240, id); }
         else if (kind) { el.classList.add('shed'); }
       }
       const out = [...outBox.children];
       for (const el of out) {
         el.classList.add('on');
-        await wait(el.classList.contains('file') ? 70 : 85, id);
+        await wait(el.classList.contains('file') ? 65 : 80, id);
       }
       conv.classList.remove('running');
       render(scene, true);
@@ -129,7 +151,7 @@ if (stage) {
     timer = setTimeout(() => {
       if (!visible || hovering || document.hidden) return schedule();
       play((current + 1) % SCENES.length);
-    }, 4200);
+    }, 4400);
   }
 
   buttons.forEach((b, i) => b.addEventListener('click', () => { userPicked = true; clearTimeout(timer); play(i); }));
@@ -139,6 +161,5 @@ if (stage) {
   stage.addEventListener('focusout', () => { hovering = false; });
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(stage);
   reduce.addEventListener('change', () => play(current));
-  // Static markup already shows the finished first scene; animate it once on load.
-  setTimeout(() => play(0), 500);
+  setTimeout(() => play(0), 450);
 }

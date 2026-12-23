@@ -4,7 +4,33 @@ import './stage.js';
 
 const translations = {
   "zh-CN": {
-    "eyebrow": "v0.6.0 · 开源 · MIT",
+    "eyebrow": "v0.6.0 · 纯 Rust &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "行",
+    "hudExact": "逐字节一致 ✓",
+    "vsTitle": "Rattle 工具链 vs UnRattle",
+    "vsMeta": "实测数据 · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "需要安装的东西",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + Rattle 仓库 + C++/Rust 工具链",
+    "vsInstallNew": "浏览器零安装（WASM）· 或单文件离线 CLI",
+    "vsSizeK": "体积开销",
+    "vsSizeOld": "Bazel 二进制 + Rattle 源码 + 构建缓存",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsTimeK": "首转耗时",
+    "vsTimeOld": "配置环境 + Bazel 冷编译（数分钟）",
+    "vsTimeNew": "打开网页即转 · 690 个 crate（76,595 行）仅 3.92 s",
+    "bUpstream": "上游可运行程序 · <code>0</code> 编译失败 / <code>0</code> 输出偏差",
+    "bPin": "证明与 <code>unsafe</code> 精确到行号，绝不静默丢弃",
+    "pipeIn": "Rattle .rt 与 BUILD.bazel",
+    "pipeInSub": "文件 · 目录 · ZIP · GitHub 链接",
+    "pipeCore": "UnRattle 纯 Rust / WASM 内核",
+    "pipeCoreSub": "每千行 21 ms · 0 字节上传",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "可运行 ZIP + 精确到 file:line 的 MIGRATION.md",
+    "starCtaTitle": "让 Rust 代码自由可移植。去 GitHub 给 UnRattle 点个 Star。",
+    "starCtaText": "MIT 开源。零锁定、零遥测，所有基准数据 100% 可复现。",
+    "starCtaBtn": "去 GitHub 点 Star",
     "tagline": "拖入 Rattle → 导出标准 Rust → 随处发布。零 Bazel 锁定。",
     "copyCmd": "复制",
     "winTitle": "真实上游程序",
@@ -13,7 +39,7 @@ const translations = {
     "bBuild": "编译失败",
     "bOutput": "输出偏差",
     "bSpeed": "690 个 crate · 76,595 行",
-    "bLocal": "上传：纯本地 WebAssembly，gzip 315 KB",
+    "bLocal": "上传 · 270 KB gzip 纯本地 WebAssembly",
     "getTitle": "选择你的入口",
     "getWeb": "浏览器 · 零安装",
     "getWebText": "拖入 <code>.rt</code> 文件、文件夹、ZIP 或公开 GitHub 链接，全部在本地运行。",
@@ -110,7 +136,33 @@ const translations = {
     "repo": "GitHub 源码"
   },
   "zh-TW": {
-    "eyebrow": "v0.6.0 · 開源 · MIT",
+    "eyebrow": "v0.6.0 · 純 Rust &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "行",
+    "hudExact": "逐位元組一致 ✓",
+    "vsTitle": "Rattle 工具鏈 vs UnRattle",
+    "vsMeta": "實測數據 · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "需要安裝的項目",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + Rattle 儲存庫 + C++/Rust 工具鏈",
+    "vsInstallNew": "瀏覽器免安裝（WASM）· 或單檔離線 CLI",
+    "vsSizeK": "下載體積",
+    "vsSizeOld": "Bazel 執行檔 + Rattle 原始碼 + 建置快取",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsTimeK": "轉換耗時",
+    "vsTimeOld": "環境設定 + Bazel 冷建置（數分鐘）",
+    "vsTimeNew": "開啟分頁即轉 · 690 個 crate（76,595 行）僅 3.92 s",
+    "bUpstream": "上游可執行程式 · <code>0</code> 編譯失敗 / <code>0</code> 輸出偏差",
+    "bPin": "證明與 <code>unsafe</code> 精確到行號，絕不靜默丟棄",
+    "pipeIn": "Rattle .rt 與 BUILD.bazel",
+    "pipeInSub": "檔案 · 資料夾 · ZIP · GitHub 連結",
+    "pipeCore": "UnRattle 純 Rust / WASM 核心",
+    "pipeCoreSub": "每千行 21 ms · 0 位元組上傳",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "可執行 ZIP + 精確到 file:line 的 MIGRATION.md",
+    "starCtaTitle": "讓 Rust 程式碼保持可攜。在 GitHub 給 UnRattle 點顆 Star。",
+    "starCtaText": "MIT 開源。零鎖定、零遙測，所有基準數據 100% 可重現。",
+    "starCtaBtn": "在 GitHub 點 Star",
     "tagline": "拖入 Rattle → 匯出標準 Rust → 隨處發佈。零 Bazel 綁定。",
     "copyCmd": "複製",
     "winTitle": "真實上游程式",
@@ -119,7 +171,7 @@ const translations = {
     "bBuild": "編譯失敗",
     "bOutput": "輸出偏差",
     "bSpeed": "690 個 crate · 76,595 行",
-    "bLocal": "上傳：純本機 WebAssembly，gzip 315 KB",
+    "bLocal": "上傳 · 270 KB gzip 純本機 WebAssembly",
     "getTitle": "選擇你的入口",
     "getWeb": "瀏覽器 · 免安裝",
     "getWebText": "拖入 <code>.rt</code> 檔案、資料夾、ZIP 或公開 GitHub 連結，全部在本機執行。",
@@ -216,7 +268,33 @@ const translations = {
     "repo": "GitHub 原始碼"
   },
   "ja": {
-    "eyebrow": "v0.6.0 · オープンソース · MIT",
+    "eyebrow": "v0.6.0 · 純 Rust &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "行",
+    "hudExact": "バイト単位で一致 ✓",
+    "vsTitle": "Rattle ツールチェーン vs UnRattle",
+    "vsMeta": "実測値 · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "インストールが必要なもの",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + Rattle リポジトリ + C++/Rust ツールチェーン",
+    "vsInstallNew": "ブラウザーは導入不要（WASM）· または単一オフライン CLI",
+    "vsSizeK": "容量・フットプリント",
+    "vsSizeOld": "Bazel 本体 + Rattle ソース + ビルドキャッシュ",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsTimeK": "実行可能 Rust までの時間",
+    "vsTimeOld": "環境構築 + Bazel コールドビルド（数分）",
+    "vsTimeNew": "タブを開いて即変換 · 690 crate（76,595 行）を 3.92 s",
+    "bUpstream": "上流実行可能プログラム · ビルド失敗 <code>0</code> / 出力不一致 <code>0</code>",
+    "bPin": "証明と <code>unsafe</code> は行番号で特定・黙って破棄しない",
+    "pipeIn": "Rattle .rt と BUILD.bazel",
+    "pipeInSub": "ファイル · フォルダー · ZIP · GitHub URL",
+    "pipeCore": "UnRattle 純 Rust / WASM エンジン",
+    "pipeCoreSub": "1,000 行 21 ms · 送信 0 B",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "実行可能な ZIP + file:line 付き MIGRATION.md",
+    "starCtaTitle": "Rust をロックインから解放しよう。GitHub で Star を押して応援。",
+    "starCtaText": "MIT オープンソース。ロックインなし、テレメトリなし、実測値 100% 再現可能。",
+    "starCtaBtn": "GitHub で Star",
     "tagline": "Rattle を入れる → 標準 Rust を出力 → どこでも出荷。Bazel ロックインなし。",
     "copyCmd": "コピー",
     "winTitle": "実際の上流プログラム",
@@ -225,7 +303,7 @@ const translations = {
     "bBuild": "ビルド失敗",
     "bOutput": "出力の不一致",
     "bSpeed": "690 crate · 76,595 行",
-    "bLocal": "アップロード：ローカル WebAssembly、gzip 315 KB",
+    "bLocal": "アップロード · 270 KB gzip ローカル WebAssembly",
     "getTitle": "使い方を選ぶ",
     "getWeb": "ブラウザ · インストール不要",
     "getWebText": "<code>.rt</code> ファイル、フォルダー、ZIP、公開 GitHub URL をドロップ。すべてローカルで実行されます。",
@@ -322,7 +400,33 @@ const translations = {
     "repo": "GitHub のソース"
   },
   "ko": {
-    "eyebrow": "v0.6.0 · 오픈 소스 · MIT",
+    "eyebrow": "v0.6.0 · 순수 Rust &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "줄",
+    "hudExact": "바이트 단위 일치 ✓",
+    "vsTitle": "Rattle 툴체인 vs UnRattle",
+    "vsMeta": "실측 · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "설치가 필요한 항목",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + Rattle 저장소 + C++/Rust 툴체인",
+    "vsInstallNew": "브라우저 무설치(WASM) · 또는 오프라인 단일 CLI",
+    "vsSizeK": "다운로드 크기",
+    "vsSizeOld": "Bazel 바이너리 + Rattle 소스 + 빌드 캐시",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsTimeK": "변환 소요 시간",
+    "vsTimeOld": "환경 구성 + Bazel 콜드 빌드(수 분)",
+    "vsTimeNew": "탭에서 즉시 변환 · crate 690개(76,595줄) 3.92 s",
+    "bUpstream": "업스트림 실행 프로그램 · 빌드 실패 <code>0</code> / 출력 오차 <code>0</code>",
+    "bPin": "증명과 <code>unsafe</code>를 파일:줄 번호로 고정, 절대 누락 없음",
+    "pipeIn": "Rattle .rt &amp; BUILD.bazel",
+    "pipeInSub": "파일 · 폴더 · ZIP · GitHub URL",
+    "pipeCore": "UnRattle 순수 Rust / WASM 엔진",
+    "pipeCoreSub": "1,000줄당 21 ms · 업로드 0 B",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "실행 가능한 ZIP + file:line MIGRATION.md",
+    "starCtaTitle": "Rust 코드를 자유롭게 유지하세요. GitHub에서 Star를 눌러 주세요.",
+    "starCtaText": "MIT 오픈 소스. 종속성 없음, 텔레메트리 없음, 100% 재현 가능한 벤치마크.",
+    "starCtaBtn": "GitHub에서 Star",
     "tagline": "Rattle 넣기 → 표준 Rust 내보내기 → 어디서나 배포. Bazel 종속 없음.",
     "copyCmd": "복사",
     "winTitle": "실제 업스트림 프로그램",
@@ -331,7 +435,7 @@ const translations = {
     "bBuild": "빌드 실패",
     "bOutput": "출력 불일치",
     "bSpeed": "crate 690개 · 76,595줄",
-    "bLocal": "업로드: 로컬 WebAssembly, gzip 315 KB",
+    "bLocal": "업로드 · 270 KB gzip 로컬 WebAssembly",
     "getTitle": "시작 방법 선택",
     "getWeb": "브라우저 · 설치 불필요",
     "getWebText": "<code>.rt</code> 파일, 폴더, ZIP 또는 공개 GitHub URL을 끌어다 놓으세요. 모두 로컬에서 실행됩니다.",
@@ -428,7 +532,33 @@ const translations = {
     "repo": "GitHub 소스"
   },
   "es": {
-    "eyebrow": "v0.6.0 · código abierto · MIT",
+    "eyebrow": "v0.6.0 · Rust puro y WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "líneas",
+    "hudExact": "idéntico byte a byte ✓",
+    "vsTitle": "Toolchain de Rattle vs UnRattle",
+    "vsMeta": "Medido · v0.6.0 y anthropics/rattle@3237c14",
+    "vsInstallK": "Qué necesitas instalar",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + repositorio Rattle + toolchain C++/Rust",
+    "vsInstallNew": "Cero instalación (WASM en navegador) · o 1 CLI sin conexión",
+    "vsSizeK": "Tamaño de descarga",
+    "vsSizeOld": "Binario de Bazel + repositorio Rattle + caché de compilación",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB CLI macOS · 442 KB APK",
+    "vsTimeK": "Tiempo hasta Rust ejecutable",
+    "vsTimeOld": "Configuración + compilación en frío de Bazel (minutos)",
+    "vsTimeNew": "Al instante en pestaña · 3,92 s para 690 crates (76.595 líneas)",
+    "bUpstream": "programas upstream · <code>0</code> fallos de compilación / <code>0</code> desvíos",
+    "bPin": "pruebas y <code>unsafe</code> fijados a archivo:línea, nunca descartados",
+    "pipeIn": "Rattle .rt y BUILD.bazel",
+    "pipeInSub": "Archivo · Carpeta · ZIP · URL de GitHub",
+    "pipeCore": "Motor UnRattle Rust puro / WASM",
+    "pipeCoreSub": "21 ms / 1k líneas · 0 B subidos",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "ZIP ejecutable + MIGRATION.md con archivo:línea",
+    "starCtaTitle": "Mantén tu Rust portable. Dale una Star a UnRattle en GitHub.",
+    "starCtaText": "Código abierto MIT. Sin encierro, sin telemetría, mediciones 100 % reproducibles.",
+    "starCtaBtn": "Dar Star en GitHub",
     "tagline": "Suelta Rattle → Exporta Rust estándar → Publica en cualquier parte. Sin dependencia de Bazel.",
     "copyCmd": "Copiar",
     "winTitle": "programa real del proyecto original",
@@ -437,7 +567,7 @@ const translations = {
     "bBuild": "fallos de compilación",
     "bOutput": "diferencias de salida",
     "bSpeed": "690 crates · 76.595 líneas",
-    "bLocal": "subidos: WebAssembly local, 315 KB gzip",
+    "bLocal": "subidos · 270 KB gzip WebAssembly local",
     "getTitle": "Elige cómo empezar",
     "getWeb": "Navegador · sin instalar",
     "getWebText": "Suelta un archivo <code>.rt</code>, una carpeta, un ZIP o una URL pública de GitHub. Todo se ejecuta en local.",
@@ -534,7 +664,33 @@ const translations = {
     "repo": "Código en GitHub"
   },
   "de": {
-    "eyebrow": "v0.6.0 · Open Source · MIT",
+    "eyebrow": "v0.6.0 · Reines Rust &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "Zeilen",
+    "hudExact": "bytegleich ✓",
+    "vsTitle": "Rattle-Toolchain vs UnRattle",
+    "vsMeta": "Gemessen · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "Was installiert werden muss",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + Rattle-Checkout + C++/Rust-Toolchain",
+    "vsInstallNew": "Ohne Installation (Browser-WASM) · oder 1 Offline-CLI",
+    "vsSizeK": "Download-Größe",
+    "vsSizeOld": "Bazel-Binärdatei + Rattle-Repo + Build-Cache",
+    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS-CLI · 442 KB APK",
+    "vsTimeK": "Zeit bis lauffähiges Rust",
+    "vsTimeOld": "Setup + kalter Bazel-Build (Minuten)",
+    "vsTimeNew": "Sofort im Tab · 3,92 s für 690 Crates (76.595 Zeilen)",
+    "bUpstream": "Upstream-Programme · <code>0</code> Build- / <code>0</code> Ausgabefehler",
+    "bPin": "Beweise &amp; <code>unsafe</code> mit Datei:Zeile fixiert, nie still entfernt",
+    "pipeIn": "Rattle .rt &amp; BUILD.bazel",
+    "pipeInSub": "Datei · Ordner · ZIP · GitHub-URL",
+    "pipeCore": "UnRattle Pure-Rust-/WASM-Kern",
+    "pipeCoreSub": "21 ms / 1k Zeilen · 0 B Upload",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "Lauffähiges ZIP + file:line MIGRATION.md",
+    "starCtaTitle": "Halte dein Rust portabel. Gib UnRattle einen Star auf GitHub.",
+    "starCtaText": "MIT Open Source. Kein Lock-in, keine Telemetrie, 100 % reproduzierbare Messwerte.",
+    "starCtaBtn": "Auf GitHub mit Star markieren",
     "tagline": "Rattle rein → Standard-Rust raus → Überall ausliefern. Kein Bazel-Lock-in.",
     "copyCmd": "Kopieren",
     "winTitle": "echtes Upstream-Programm",
@@ -543,7 +699,7 @@ const translations = {
     "bBuild": "Build-Fehler",
     "bOutput": "Ausgabeabweichungen",
     "bSpeed": "690 Crates · 76.595 Zeilen",
-    "bLocal": "hochgeladen: lokales WebAssembly, 315 KB gzip",
+    "bLocal": "hochgeladen · 270 KB gzip lokales WebAssembly",
     "getTitle": "Einstieg wählen",
     "getWeb": "Browser · ohne Installation",
     "getWebText": "<code>.rt</code>-Datei, Ordner, ZIP oder öffentliche GitHub-URL ablegen. Alles läuft lokal.",
@@ -640,7 +796,33 @@ const translations = {
     "repo": "Quellcode auf GitHub"
   },
   "fr": {
-    "eyebrow": "v0.6.0 · open source · MIT",
+    "eyebrow": "v0.6.0 · Rust pur &amp; WASM · MIT",
+    "starLabel": "Star",
+    "hudLines": "lignes",
+    "hudExact": "identique octet par octet ✓",
+    "vsTitle": "Chaîne Rattle vs UnRattle",
+    "vsMeta": "Mesuré · v0.6.0 &amp; anthropics/rattle@3237c14",
+    "vsInstallK": "Ce qu’il faut installer",
+    "vsRattleTag": "Rattle / Bazel",
+    "vsInstallOld": "Bazel + dépôt Rattle + chaîne C++/Rust",
+    "vsInstallNew": "Zéro installation (WASM navigateur) · ou 1 binaire CLI hors ligne",
+    "vsSizeK": "Empreinte de téléchargement",
+    "vsSizeOld": "Binaire Bazel + dépôt Rattle + cache de compilation",
+    "vsSizeNew": "270 Ko gzip WASM · 596 Ko CLI macOS · 442 Ko APK",
+    "vsTimeK": "Temps jusqu’au Rust exécutable",
+    "vsTimeOld": "Configuration + compilation Bazel à froid (minutes)",
+    "vsTimeNew": "Instantané dans l’onglet · 3,92 s pour 690 crates (76 595 lignes)",
+    "bUpstream": "programmes amont · <code>0</code> échec de build / <code>0</code> écart",
+    "bPin": "preuves &amp; <code>unsafe</code> pointés par fichier:ligne, jamais perdus",
+    "pipeIn": "Rattle .rt &amp; BUILD.bazel",
+    "pipeInSub": "Fichier · Dossier · ZIP · URL GitHub",
+    "pipeCore": "Moteur UnRattle Rust pur / WASM",
+    "pipeCoreSub": "21 ms / 1k lignes · 0 o envoyé",
+    "pipeOut": "Cargo.toml + src/*.rs",
+    "pipeOutSub": "ZIP exécutable + MIGRATION.md fichier:ligne",
+    "starCtaTitle": "Gardez votre Rust portable. Mettez une Star à UnRattle sur GitHub.",
+    "starCtaText": "Open source MIT. Sans verrouillage, sans télémétrie, mesures 100 % reproductibles.",
+    "starCtaBtn": "Mettre une Star sur GitHub",
     "tagline": "Déposez du Rattle → Exportez du Rust standard → Déployez partout. Sans dépendance à Bazel.",
     "copyCmd": "Copier",
     "winTitle": "programme réel du dépôt d’origine",
@@ -649,7 +831,7 @@ const translations = {
     "bBuild": "échec de compilation",
     "bOutput": "écart de sortie",
     "bSpeed": "690 crates · 76 595 lignes",
-    "bLocal": "envoyé : WebAssembly local, 315 Ko gzip",
+    "bLocal": "envoyé · 270 Ko gzip WebAssembly local",
     "getTitle": "Choisissez votre point d’entrée",
     "getWeb": "Navigateur · sans installation",
     "getWebText": "Déposez un fichier <code>.rt</code>, un dossier, un ZIP ou une URL GitHub publique. Tout s’exécute en local.",
@@ -753,6 +935,79 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     try { await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent); button.textContent = '✓'; } catch { button.textContent = '×'; }
     setTimeout(() => { button.innerHTML = label; }, 1400);
   });
+}
+
+// Live GitHub Star count (cached in sessionStorage; silent fallback when offline)
+const starFormat = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n));
+function showStars(count) {
+  if (!Number.isFinite(count) || count < 0) return;
+  const formatted = starFormat(count);
+  for (const el of document.querySelectorAll('#gh-stars, [data-star-mirror]')) {
+    el.textContent = formatted;
+    el.hidden = false;
+  }
+}
+(async () => {
+  const key = 'unrattle-gh-stars';
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (cached && Date.now() - cached.t < 600000 && typeof cached.n === 'number') {
+      showStars(cached.n);
+      return;
+    }
+  } catch {}
+  try {
+    const res = await fetch('https://api.github.com/repos/wnzai/unrattle', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (typeof data.stargazers_count === 'number') {
+      showStars(data.stargazers_count);
+      try { sessionStorage.setItem(key, JSON.stringify({ n: data.stargazers_count, t: Date.now() })); } catch {}
+    }
+  } catch {}
+})();
+
+// Scroll-reveal entrance + rolling number counters (honors prefers-reduced-motion)
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reducedMotion && 'IntersectionObserver' in window) {
+  document.documentElement.classList.add('js-reveal');
+  const revealObs = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('in');
+      revealObs.unobserve(entry.target);
+    }
+  }, { rootMargin: '0px 0px -6% 0px', threshold: 0.05 });
+  for (const el of document.querySelectorAll('[data-reveal]')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.top < innerHeight * 0.96) el.classList.add('in');
+    else revealObs.observe(el);
+  }
+
+  const countObs = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const el = entry.target;
+      countObs.unobserve(el);
+      const target = Number(el.dataset.count);
+      const decimals = Number(el.dataset.decimals || 0);
+      const suffix = el.dataset.suffix || '';
+      if (!Number.isFinite(target)) continue;
+      const start = performance.now();
+      const duration = 680;
+      const tick = (now) => {
+        const p = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const val = target * eased;
+        el.textContent = (decimals ? val.toFixed(decimals) : Math.round(val)) + suffix;
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+  }, { threshold: 0.25 });
+  for (const el of document.querySelectorAll('[data-count]')) countObs.observe(el);
 }
 
 // The English markup also serves visitors without JavaScript.

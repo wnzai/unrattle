@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="t d">
 <title id="t">UnRattle: Rattle source in, portable Rust out</title>
-<desc id="d">Upstream Rattle word_frequency source next to the Rust that UnRattle generates. The only change is the dialect line. 76 of 97 upstream programs print identical output after conversion; conversion takes 10.7 ms per 1000 lines.</desc>
+<desc id="d">Upstream Rattle word_frequency source next to the Rust that UnRattle generates. The only change is the dialect line. 26/26 official first_programs and 84/97 upstream runnable programs print byte-identical output with 0 build failures; 690 crates convert in 3.92 s.</desc>
 <style>
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .sans{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
@@ -38,7 +38,7 @@
 <text x="66" y="476.0" class="mono" font-size="12.5" fill="#4a505b" opacity=".7">20</text><text x="94" y="476.0" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve">        .to_lowercase()</text>
 <text x="66" y="492.5" class="mono" font-size="12.5" fill="#4a505b" opacity=".7">21</text><text x="94" y="492.5" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve">}</text>
 <rect x="652" y="150" width="500" height="368" rx="12" fill="#ffffff" stroke="#e5e7eb"/>
-<text x="670" y="176" class="mono" font-size="13" fill="#4a505b">wf-rs/src/main.rs · Rust 2024</text>
+<text x="670" y="176" class="mono" font-size="13" fill="#4a505b">wf-rs/src/main.rs · Standard Rust</text>
 <line x1="652" y1="190" x2="1152" y2="190" stroke="#e5e7eb"/>
 <rect x="653" y="199.5" width="498" height="16.5" fill="#eaf1fe"/>
 <text x="670" y="212" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 4</text><text x="698" y="212" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve"><tspan class="cm">/* UnRattle: Rust dialect (edition 2024). */</tspan></text>
@@ -61,12 +61,12 @@
 <text x="670" y="492.5" class="mono" font-size="12.5" fill="#4a505b" opacity=".7">21</text><text x="698" y="492.5" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve">}</text>
 <circle cx="600" cy="334.0" r="34" fill="#f8fafc" stroke="#e5e7eb"/>
 <path d="M588 318.0 L606 334.0 L588 350.0" fill="none" stroke="#2563eb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="#2563eb">76/97</text>
-<text x="160" y="580" class="sans" font-size="15" fill="#17191d">upstream Rattle programs print</text>
-<text x="160" y="599" class="sans" font-size="15" fill="#17191d">byte-identical output after conversion</text>
-<text x="440" y="588" class="sans" font-size="30" font-weight="800" fill="#2563eb">10.7 ms</text>
-<text x="560" y="580" class="sans" font-size="15" fill="#17191d">per 1,000 lines converted</text>
-<text x="560" y="599" class="sans" font-size="15" fill="#17191d">(rattle/library/std, 76,975 lines)</text>
+<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="#059669">84/97</text>
+<text x="160" y="580" class="sans" font-size="15" fill="#17191d">upstream runnable programs print</text>
+<text x="160" y="599" class="sans" font-size="15" fill="#17191d">byte-identical output (26/26 official)</text>
+<text x="456" y="588" class="sans" font-size="30" font-weight="800" fill="#2563eb">3.92 s</text>
+<text x="568" y="580" class="sans" font-size="15" fill="#17191d">to convert 690 upstream crates</text>
+<text x="568" y="599" class="sans" font-size="15" fill="#17191d">(76,595 lines · 0 build failures)</text>
 <text x="1152" y="580" text-anchor="end" class="sans" font-size="15" fill="#4a505b">Highlighted: the only changed line.</text>
 <text x="1152" y="599" text-anchor="end" class="sans" font-size="15" fill="#4a505b">Proofs are reported, not carried over.</text>
 </svg>

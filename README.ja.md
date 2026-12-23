@@ -4,74 +4,43 @@
 
 <br />
 
-<a href="https://unrattle.online/?lang=ja"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+<a href="https://unrattle.online/?lang=ja">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
+    <img src="docs/assets/banner-light.svg" width="100%" alt="UnRattle — Rattle のロックインを破壊し、.rt と BUILD.bazel を標準 Rust Cargo プロジェクトへ数ミリ秒で変換" />
+  </picture>
+</a>
 
-# UnRattle
+<br />
 
-### **Anthropic の Rattle がコードを閉じ込める。UnRattle が殻を破って解き放つ — Bazel 不要、Rattle ツールチェーン不要、ブラウザーで数秒で `.rt` を標準 Cargo プロジェクトへ。**
+### **Anthropic の Rattle がコードを `.rt` と Bazel に閉じ込める。UnRattle が殻を破ってミリ秒で解き放つ —— Bazel 不要、ブラウザーでそのまま標準 Cargo プロジェクトへ。**
 
-**純 Rust 製 · インストール不要 · アップロード不要 — 公式 `first_programs` `26/26` がバイト単位で一致、上流の実行可能プログラム `84/97` でビルド失敗 `0`・出力不一致 `0`、`690` crate（`76,595` 行）を `3.92 s` で一括変換。**
+**純 Rust / WASM · インストール不要 · アップロード不要 — 公式 `first_programs` `26/26 (100%)` がバイト単位で一致、上流の実行可能プログラム `84/97` でビルド失敗 `0`・出力不一致 `0`、`690` crate（`76,595` 行）を `3.92 s` で一括変換。**
 
 `.rt` ファイル、フォルダー、ZIP、GitHub URL を渡すだけで標準 `Cargo.toml` + `src/*.rs` + `MIGRATION.md` を生成。形式的証明や `unsafe` は `file:line` で正確に特定し、黙って捨てません。
 
-**[▶ オンラインで試す（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 公式サイト](https://unrattle.online/?lang=ja)** &nbsp;·&nbsp; **[📦 v0.6.0 リリース](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+**[▶ ブラウザーで今すぐ試す（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 公式サイト](https://unrattle.online/?lang=ja)** &nbsp;·&nbsp; **[📦 v0.6.0 リリース](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)** &nbsp;·&nbsp; **[⚡ なぜ UnRattle か](#why-unrattle)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 ```
 
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-
-[クイックスタート](#クイックスタート) · [ブラウザーで試す](#ブラウザーで試す) · [測定結果](#測定結果) · [対応一覧](docs/support-matrix.md) · [移行ガイド](docs/migration-guide.md) · [Android APK](android/README.md) · [よくある質問](#よくある質問faq)
+[なぜ UnRattle か](#why-unrattle) · [クイックスタート](#クイックスタート) · [ブラウザーで試す](#ブラウザーで試す) · [測定結果](#測定結果) · [対応一覧](docs/support-matrix.md) · [移行ガイド](docs/migration-guide.md) · [Android APK](android/README.md) · [よくある質問](#よくある質問faq)
 
 <br />
-
-<sub><b>UnRattle が <code>.rt</code> + <code>BUILD.bazel</code> を剥がし、そのまま動く標準 Cargo プロジェクトへ変換する様子</b> — クリックして Playground で今すぐ試せます：</sub>
 
 <a href="https://unrattle.online/playground/?lang=ja&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 変換ステージ：BUILD.bazel 付きの Rattle .rt プロジェクトを 1 行ずつ走査し標準 Rust Cargo プロジェクトに変換。cargo run の出力はバイト単位で一致し、strict モードは証明ブロッカーを 3 行目と 5 行目で特定" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 変換ステージ：スキャン光帯が .rt と BUILD.bazel を 1 行ずつ標準 Rust Cargo.toml + src/*.rs に変換し、右上にリアルタイム計測と strict モードの file:line ブロックを表示" />
   </picture>
 </a>
 <br />
-<sub>公式サイトの変換ステージを録画：<b>Word Frequency</b> は <code>#![dialect(Rust)]</code> と <code>BUILD.bazel</code> を剥がしてバイト単位で同じ出力、<b>Nested Crate</b> は Cargo の path 依存に、<b>Proof Blocker</b> は strict モードで <code>contract.rt</code> の 3 行目と 5 行目を特定。クリックで Playground を試せます。</sub>
-
-<br /><br />
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="ロック：BUILD.bazel に縛られた Rattle .rt プロジェクト。解放：cargo run の出力がバイト単位で一致し、file:line のブロッカー報告が付く標準 Rust Cargo プロジェクト" />
-</picture>
+<sub><a href="https://unrattle.online/?lang=ja">unrattle.online</a> のライブ変換ステージ録画：<b>Word Frequency</b> は <code>#![dialect(Rust)]</code> と <code>BUILD.bazel</code> を剥がしてバイト単位で一致、<b>Nested Crate</b> は Cargo path 依存に、<b>Proof Blocker</b> は strict モードで <code>contract.rt</code> の 3・5 行目を特定。クリックで WASM 試用。</sub>
 
 </div>
-
-<table>
-  <thead>
-    <tr>
-      <th width="33%">😩 Rattle / Bazel に閉じ込められる</th>
-      <th width="33%">⚡ UnRattle でワンステップ</th>
-      <th width="33%">✅ 実測値と行単位のガードレール</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>試すだけで Bazel と Rattle ツールチェーンが必要</td>
-      <td>タブを開くだけ：ローカル WASM が <code>.rt</code>、フォルダー、ZIP、GitHub URL を変換</td>
-      <td><b>26/26 (100%)</b> 公式 <code>first_programs</code> がバイト単位で一致</td>
-    </tr>
-    <tr>
-      <td>コードが <code>.rt</code> 方言に縛られる</td>
-      <td>素の <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> をダウンロード</td>
-      <td>ビルド失敗 <b>0</b> · 出力の不一致 <b>0</b></td>
-    </tr>
-    <tr>
-      <td>手作業の書き換えに数時間から数日</td>
-      <td>オフライン単一バイナリで 690 crate を <b>3.92 s</b></td>
-      <td>ブロック箇所は <code>file:line</code> で特定、strict モードは何も書き出さない</td>
-    </tr>
-  </tbody>
-</table>
 
 ### 🤖 AI エージェントに一言でインストール
 
@@ -161,6 +130,25 @@ node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/
 python3 -m http.server 8770 --directory site &
 node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
 ```
+
+<a id="why-unrattle"></a>
+
+## なぜ UnRattle なのか？
+
+Anthropic の [`rattle`](https://github.com/anthropics/rattle) は `.rt` 方言と Bazel にコードを強く結び付けます。UnRattle はロックインなしの移行経路を提供し、バイト単位で検証済みの標準 Rust / Cargo プロジェクトへ変換します：
+
+| 比較項目 | Rattle / Bazel のまま | 手作業で書き換え | **UnRattle（WASM + CLI + Android）** |
+| --- | --- | --- | --- |
+| **導入が必要なもの** | Bazel + Rattle リポジトリ + C++/Rust ツールチェーン | エディター + 手動移植 | **ブラウザーは導入不要（WASM）** · または **単一オフライン CLI** |
+| **ダウンロード容量** | Bazel 本体 + Rattle 全ソース + ビルドキャッシュ | 対象外 | **270 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **変換速度** | 環境構築 + Bazel コールドビルド（数分） | 手作業で数時間〜数日 | **3.92 s** で **690 crate（76,595 行）** · WASM **21.0 ms / 1,000 行** |
+| **公式 `first_programs`** | Rattle 専用ツールチェーン | 手動で回帰テスト | **26/26 (100%)** 実行可能な標準 Rust へ直接変換・**バイト単位で一致** |
+| **上流実行可能コーパス** | Rattle 専用ツールチェーン | 見落としリスク | **84/97** バイト一致 · ビルド失敗 **0** · 出力不一致 **0** |
+| **証明と `unsafe` の扱い** | Rattle 内で検証 | 黙って欠落しやすい | **`file:line` で正確に特定** — strict モードは何も書き出さない |
+| **プライバシー・オフライン** | ローカルツールチェーン | ローカル | **送信 0 B** · 100% ローカル WASM・オフライン CLI・オフライン APK |
+| **ロックインと可搬性** | `.rt` + `BUILD.bazel` に固定 | 標準 Cargo 構成 | **標準 `Cargo.toml` + `src/*.rs` ZIP を即出力** — どこでも実行 |
+
+<sub>すべての数値は実測・再現可能：上流ベンチマークは 2026-12-22（<code>anthropics/rattle@3237c14</code>）にて <code>sh scripts/measure-upstream.sh</code> で計測、配布サイズは <code>gh release view v0.6.0</code>、WASM gzip サイズは <code>sh scripts/build-wasm.sh</code> で確認できます。</sub>
 
 <a id="quick-start"></a>
 
@@ -312,7 +300,7 @@ UnRattle は証明を黙って削ったり壊れた Rust を出力したりし�
 <details>
 <summary><strong>生成された Rust Cargo プロジェクトはオフライン環境でそのまま実行できますか？</strong></summary>
 
-はい。Bazel や Rattle ランタイムへの依存を含まない標準的な `Cargo.toml`（Rust edition 2024、オーバーフロー検査・panic abort 有効）と `src/*.rs` が出力されます。標準ライブラリ構成のプロジェクトは `cargo run --offline` でそのままビルド・実行できます。
+はい。Bazel や Rattle ランタイムへの依存を含まない標準的な `Cargo.toml`（オーバーフロー検査・panic abort 有効）と `src/*.rs` が出力されます。標準ライブラリ構成のプロジェクトは `cargo run --offline` でそのままビルド・実行できます。
 
 </details>
 
@@ -356,12 +344,19 @@ cargo fmt --check && cargo test --locked
 - 質問・議論：[GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
 - バグ報告・機能要望：[GitHub Issues](https://github.com/wnzai/unrattle/issues)
 
-## @wnzai のその他のプロジェクト
+## 関連プロジェクトと謝辞
 
-- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Claude Code / Codex / OpenCode 向けの超軽量ピュア Rust ローカルゲートウェイ（軽量な Magpie 代替、双方向プロトコルブリッジ＋予算ループ防止＋スマホからのワンタップ緊急停止）。
+### `@wnzai` のその他のプロジェクト
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Claude Code / Codex / OpenCode 向けの超軽量ピュア Rust ローカルゲートウェイ（双方向プロトコルブリッジ＋予算ループ防止＋スマホからのワンタップ緊急停止）。
 - **[Curtain](https://github.com/wnzai/curtain)** — コンピュータ操作エージェントが Mac の画面上で見ている内容を可視化・マスクするローカル監査＆保護レイヤー（Skydive / Claude Computer Use 対応）。
 - **[Parachute](https://github.com/wnzai/parachute)** — AI 送信前にプライバシーテキストやスクリーンショットをローカルで自動マスクし、Web ページの隠しプロンプトインジェクションを検出。
 - **[PortaPlug](https://github.com/wnzai/portaplug)** — OpenAI / Codex プラグインを Claude Code・Cursor・OpenCode へシームレスに変換して実行。
+
+### 謝辞（Upstream Acknowledgments）
+
+- **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — バイト単位検証および上流ベンチマークに使用した Rattle 言語・コンパイラ・Apache-2.0 公式サンプル（`tests/first_programs`）。
+- **Rust & WebAssembly エコシステム** — 同一の純 Rust クレートからオフライン CLI とローカル WASM を構築する `rustc`・`cargo`・`wasm-bindgen`。
 
 ## ⭐ Star History
 
@@ -376,3 +371,15 @@ cargo fmt --check && cargo test --locked
 ## ライセンス
 
 UnRattle は MIT ライセンス。上流のテストデータは Apache-2.0 を維持します。 [MIT](LICENSE) · [Apache-2.0](tests/fixtures/official/)
+
+---
+
+<div align="center">
+
+### ⭐ 役に立ったら Star をぜひ！
+
+**UnRattle で Bazel 環境構築の手間が省けたり、`.rt` コードを標準 Rust へ解放できたら、[wnzai/unrattle](https://github.com/wnzai/unrattle) に Star をいただけると励みになります！**
+
+[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
+
+</div>
