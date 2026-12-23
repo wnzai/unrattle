@@ -4,6 +4,19 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+### Added
+
+- **CLI GitHub repository & `/tree/<ref>/<subdir>` URL import**: `unrattle https://github.com/<owner>/<repo>` and `/tree/<ref>/<subdir>` URLs now download HTTPS-only ZIP archives from `codeload.github.com` using a pure-Rust zero-dependency ZIP/ZIP64 + RFC 1951 DEFLATE reader with strict size (256 MiB archive / 8 MiB per file / 128 MiB extracted), entry-count (100,000), CRC-32, and zip-slip / path-traversal checks. Automatically discovers all Rattle crates (`BUILD.bazel` with `rattle_binary` / `rattle_library` / `program_test` / `rattle_test`, or `src/main.rt` / `src/lib.rt`), safely resolves in-archive relative symlinks, batch-converts eligible crates, and prints a per-crate summary (`ok` / `blocked file:line`). Verified live on `anthropics/rattle`: **26/26** `first_programs` (`26/26 cargo check OK`) and **84/97** runnable `expected.txt` programs.
+- **Playground multi-crate `/tree/<ref>/<subdir>` discovery**: browser GitHub import (`api.github.com` + `raw.githubusercontent.com`, noting `codeload.github.com` CORS limits) now automatically discovers multiple Rattle crates inside imported `/tree/` subdirectories, folders, and ZIPs with a per-crate selector showing pass/blocker `file:line` status, and clearly states supported URL formats in all 8 languages.
+- **Friendly missing-Rust / rustup guidance for `--run` and `--check`**: probes `cargo --version` before invoking Cargo; when no working Rust toolchain or default rustup toolchain is configured, preserves the converted project and prints actionable setup instructions (`curl https://sh.rustup.rs -sSf | sh` or `rustup default stable`, followed by `cd <out> && cargo run`) instead of leaking raw rustup errors.
+- **Community health files**: added `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/bug_report.yml` (requiring `unrattle --version` and failing `.rt` snippet or URL), `.github/ISSUE_TEMPLATE/feature_request.yml`, and `.github/PULL_REQUEST_TEMPLATE.md`.
+
+### Changed
+
+- **8-language READMEs & website hero**: retained the anti-lock-in hook while grounding the second sentence in immediate practical use, added a copyable real `unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run` command above the fold, removed calendar date strings from READMEs/site, and added an explicit non-affiliation disclaimer with Anthropic in footers.
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

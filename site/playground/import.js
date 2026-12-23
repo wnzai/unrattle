@@ -1,28 +1,131 @@
 export const sample = 'https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
 import { MiB as limit, relevant, safePath, bounded, unzip } from './archive.js';
 export { safePath };
+
+function buildBazelHasRattleRule(text) {
+  if (!text) return false;
+  for (const line of text.split('\n')) {
+    const code = line.split('#')[0];
+    if (/(?:^|[^\w])(rattle_binary|rattle_library|program_test|rattle_test)\s*\(/.test(code)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function discoverCrates(files, rootBuild) {
+  const paths = Object.keys(files).sort();
+  const rootHasEntry = [
+    'src/main.rt', 'src/lib.rt', 'src/main.rs', 'src/lib.rs',
+    'main.rt', 'lib.rt', 'main.rs', 'lib.rs',
+  ].some(p => Object.prototype.hasOwnProperty.call(files, p));
+  if (rootHasEntry || buildBazelHasRattleRule(rootBuild)) return null;
+
+  const dirsWithSources = new Set();
+  const crateDirs = new Set();
+  for (const p of paths) {
+    if (/\.(rt|rs)$/.test(p)) {
+      const srcIdx = p.lastIndexOf('/src/');
+      if (srcIdx !== -1) dirsWithSources.add(p.slice(0, srcIdx));
+      else if (p.includes('/')) dirsWithSources.add(p.slice(0, p.lastIndexOf('/')));
+      else dirsWithSources.add('');
+    }
+    if (p.endsWith('/src/main.rt') || p.endsWith('/src/lib.rt')) {
+      crateDirs.add(p.slice(0, p.lastIndexOf('/src/')));
+    }
+  }
+  for (const p of paths) {
+    if (!p.endsWith('/BUILD.bazel')) continue;
+    const dir = p.slice(0, -'/BUILD.bazel'.length);
+    if (!crateDirs.has(dir) && dirsWithSources.has(dir) && buildBazelHasRattleRule(files[p])) {
+      crateDirs.add(dir);
+    }
+  }
+  if (!crateDirs.size) return null;
+
+  const sortedDirs = [...crateDirs].sort();
+  const crates = [];
+  for (const dir of sortedDirs) {
+    const prefix = dir + '/';
+    const directNestedLibs = new Set();
+    for (const p of paths) {
+      if (!p.startsWith(prefix)) continue;
+      const rel = p.slice(prefix.length);
+      const parts = rel.split('/');
+      if (parts.length === 3 && parts[1] === 'src' && (parts[2] === 'lib.rt' || parts[2] === 'lib.rs')) {
+        directNestedLibs.add(parts[0]);
+      }
+    }
+    const subFiles = Object.create(null);
+    let subBuild = null;
+    for (const p of paths) {
+      if (!p.startsWith(prefix)) continue;
+      const rel = p.slice(prefix.length);
+      let inOther = false;
+      let cursor = rel;
+      while (cursor.includes('/')) {
+        const parent = cursor.slice(0, cursor.lastIndexOf('/'));
+        const candidate = dir + '/' + parent;
+        if (candidate !== dir && crateDirs.has(candidate)) {
+          const firstSeg = parent.split('/')[0];
+          if (!(parent === firstSeg && directNestedLibs.has(firstSeg))) {
+            inOther = true;
+            break;
+          }
+        }
+        cursor = parent;
+      }
+      if (inOther) continue;
+      if (rel === 'BUILD.bazel') subBuild = files[p];
+      else subFiles[rel] = files[p];
+    }
+    const names = Object.keys(subFiles).sort();
+    if (!names.length) continue;
+    const current = names.find(p => /^(src\/)?(main|lib)\.(rt|rs)$/.test(p)) || names[0];
+    crates.push({
+      id: dir,
+      name: dir.split('/').at(-1),
+      files: subFiles,
+      current,
+      directory: true,
+      build: subBuild,
+    });
+  }
+  return crates.length ? crates : null;
+}
+
 export async function github(value, signal, progress = () => {}) {
   const url = value.trim().split('#')[0].replace(/\/$/, '');
   const match = /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/([\w./-]+)$/.exec(url);
-  if (!match || url.length > 2048 || !safePath(match[2])) throw Error();
-  const [owner, repo, ...rest] = match[2].split('/');
-  if (!repo) throw Error();
+  if (!match || url.length > 2048 || !safePath(match[2])) {
+    throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
+  }
+  const [owner, rawRepo, ...rest] = match[2].split('/');
+  const repo = rawRepo?.replace(/\.git$/, '');
+  if (!repo) throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
   const raw = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/';
   const timeout = AbortSignal.timeout(60000);
   async function get(target, max) {
-    const response = await fetch(target, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+    const response = await fetch(target, {
+      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    });
+    if (response.status === 403) throw Error('GitHub API rate limit (HTTP 403); retry later or use the CLI');
     if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
     return bounded(response.body, max, signal);
   }
   if (match[1] !== 'github.com' || rest[0] === 'blob') {
     if (match[1] === 'github.com') rest.shift();
-    if (rest.length < 2 || !rest.at(-1).endsWith('.rt')) throw Error();
+    if (rest.length < 2 || !rest.at(-1).endsWith('.rt')) {
+      throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
+    }
     const name = rest.at(-1);
     return local([[name, new File([await get(raw + rest.join('/'), limit)], name)]], signal);
   }
   const [kind, ref, ...dir] = rest;
-  if (kind && (kind !== 'tree' || !ref)) throw Error();
+  if (kind && (kind !== 'tree' || !ref)) {
+    throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
+  }
   const api = 'https://api.github.com/repos/' + owner + '/' + repo;
   let remaining = 16 * limit;
   async function json(path) {
@@ -39,26 +142,37 @@ export async function github(value, signal, progress = () => {}) {
     if (!sha) throw Error('Directory missing');
   }
   const tree = await json('/git/trees/' + sha + '?recursive=1');
-  if (tree.truncated || !/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('Incomplete Git tree');
+  if (tree.truncated) {
+    throw Error('Repo tree too large for browser API; paste a /tree/<ref>/<subdir> link or use the CLI');
+  }
+  if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('Incomplete Git tree');
 
   const selected = [];
   let total = 0;
+  let sawSymlink = false;
   for (const entry of tree.tree) {
     const path = entry.path;
     if (!safePath(path)) throw Error('Select a smaller, regular source tree');
     if (!relevant(path) || entry.type === 'tree') continue;
+    if (entry.mode === '120000') {
+      sawSymlink = true;
+      continue;
+    }
     if (!['100644', '100755'].includes(entry.mode) ||
         !Number.isSafeInteger(entry.size) || entry.size < 0 ||
         selected.length >= 256 || (total += entry.size) > limit) {
-      throw Error('Select a smaller, regular source tree');
+      throw Error('Select a smaller, regular source tree (or paste a /tree/<ref>/<subdir> link / use the CLI)');
     }
     selected.push([path, entry.size]);
+  }
+  if (!selected.length && sawSymlink) {
+    throw Error('Select a smaller, regular source tree');
   }
   const items = [];
   for (const [path, size] of selected) {
     progress(items.length, selected.length);
     const bytes = await get(raw + commit.sha + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'), size);
-    if (bytes.length !== size) throw Error("Incomplete source");
+    if (bytes.length !== size) throw Error('Incomplete source');
     items.push([(dir.at(-1) || repo) + '/' + path, new File([bytes], path)]);
   }
   return local(items, signal);
@@ -70,7 +184,7 @@ export async function local(items, signal) {
   const seen = new Set();
   const directory = items.length > 1 || items[0]?.[0].includes('/');
   const root = items[0]?.[0].split('/')[0];
-  const prefix = directory && root !== "src" && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
+  const prefix = directory && root !== 'src' && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
   const files = Object.create(null);
   let total = 0, count = 0, build = null;
   for (const [full, file] of items) {
@@ -89,9 +203,13 @@ export async function local(items, signal) {
   }
   const names = Object.keys(files).sort();
   if (!names.length) throw Error();
+  const crates = directory ? discoverCrates(files, build) : null;
+  if (crates) {
+    return { ...crates[0], crates };
+  }
   const name = prefix ? root : directory ? 'project' : root.replace(/\.[^.]+$/, '');
   const current = names.find(p => /^(src\/)?(main|lib)\.(rt|rs)$/.test(p)) || names[0];
-  return { files, current, directory, name, build };
+  return { files, current, directory, name, build, crates: null };
 }
 
 export async function dropped(transfer, signal) {

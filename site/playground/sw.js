@@ -1,4 +1,4 @@
-const cacheName = 'unrattle-playground-0.6.0-1';
+const cacheName = 'unrattle-playground-0.6.1-1';
 const shell = ['./', './index.html', './manifest.webmanifest', './logo-mark.svg',
   '../favicon.ico', '../language.js', './playground.css', './playground.js', './messages.js',
   './examples.js', './import.js', './archive.js', './zip.js', './pkg/unrattle_wasm.js', './pkg/unrattle_wasm_bg.wasm', './pkg/word_frequency-rs.zip'];

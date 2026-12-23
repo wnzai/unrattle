@@ -77,7 +77,8 @@ main{flex:1;min-width:0}
 .pane-head h2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mut);opacity:.55}
 .source .pane-head h2::before{background:#8e8e9e}
 .output .pane-head h2::before{background:var(--acc)}
-#generated,#file{max-width:100%;font-size:.8rem;padding:.3rem .5rem;border-radius:7px}
+.source-selects{display:flex;gap:.35rem;flex-wrap:wrap;max-width:100%}
+#generated,#file,#crate{max-width:100%;font-size:.8rem;padding:.3rem .5rem;border-radius:7px}
 .actions{display:flex;gap:.35rem;flex-wrap:wrap}
 .actions button{font-size:.8rem;padding:.32rem .7rem;border-radius:7px}
 .editor{flex:1;display:flex;min-height:0;overflow:auto;background:var(--code);font:13px/22px var(--mono);tab-size:4}

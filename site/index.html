@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Anthropic's Rattle locks code into the .rt dialect and Bazel. UnRattle strips the lock and returns a standard Rust Cargo project that compiles and runs anywhere, with every edit and blocker recorded to file:line in MIGRATION.md.">
+<meta name="description" content="Rattle locks code in. UnRattle breaks it out. Want to run Anthropic Rattle's example code without installing Bazel? Paste a GitHub URL and get a standard Rust project ready for cargo run in 3 seconds.">
 <meta name="color-scheme" content="dark light">
 <title>UnRattle · Rattle locks code in. UnRattle breaks it out.</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://unrattle.online/">
 <meta property="og:title" content="UnRattle · Break out of Rattle lock-in">
 <meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 84/97 upstream · 0 build failures · 0 output mismatches · 3.92 s across 690 crates.">
-<meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=060">
+<meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=061">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
 <script type="module" src="home.js"></script>
@@ -50,22 +50,27 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="kicker" data-text="eyebrow">v0.6.0 · Pure Rust &amp; WASM · MIT</p>
+      <p class="kicker" data-text="eyebrow">v0.6.1 · Pure Rust &amp; WASM · MIT</p>
       <h1 id="hero-title" data-first="heading">Rattle locks code in. UnRattle breaks it out.</h1>
-      <p class="lede" data-first="intro">Anthropic’s Rattle locks your code into the .rt dialect and the Bazel toolchain. UnRattle is built against that lock-in: in milliseconds it strips the shell and hands back a standard Rust Cargo project that compiles and runs anywhere. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.</p>
+      <p class="lede" data-first="intro">Want to run Anthropic Rattle’s example code without installing Bazel? Paste a GitHub URL and get a standard Rust project ready for cargo run in 3 seconds — local WebAssembly, zero upload, 26/26 official first_programs byte-identical.</p>
       <div class="cta">
         <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Run word_frequency</a>
         <a class="btn ghost" href="playground/" data-first="own">Open your own project</a>
       </div>
       <div class="install" role="group" aria-label="Install command">
         <span class="p" aria-hidden="true">$</span>
-        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0</code>
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1</code>
         <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
+      </div>
+      <div class="install install-try" role="group" aria-label="Try command">
+        <span class="p" aria-hidden="true">$</span>
+        <code id="try-cmd">unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run</code>
+        <button type="button" class="copy" data-copy="try-cmd" data-text="copyCmd">Copy</button>
       </div>
       <div class="hero-links">
         <a href="#evidence" data-text="seeBench">See measurements</a>
         <a href="#why" data-text="whyTitle">Why UnRattle</a>
-        <a href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
+        <a href="https://github.com/wnzai/unrattle/blob/v0.6.1/android/README.md" data-text="getApkLink">Android APK ↗</a>
       </div>
     </div>
 
@@ -120,7 +125,7 @@
     <div class="vs-box">
       <div class="vs-head">
         <h2 id="vs-title" data-text="vsTitle">Rattle toolchain vs UnRattle</h2>
-        <span class="vs-meta" data-text="vsMeta">Measured · v0.6.0 &amp; anthropics/rattle@3237c14</span>
+        <span class="vs-meta" data-text="vsMeta">Measured · v0.6.1 &amp; anthropics/rattle@3237c14</span>
       </div>
       <div class="vs-grid">
         <div class="vs-col">
@@ -223,7 +228,7 @@
             <h3 data-text="getApk">Android · offline APK</h3>
             <p data-text="getApkText">Release-signed APK for Android 8+. Same converter, no network needed.</p>
           </div>
-          <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md" data-text="getApkLink">Android APK ↗</a>
+          <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.1/android/README.md" data-text="getApkLink">Android APK ↗</a>
         </div>
       </div>
     </div>
@@ -352,11 +357,10 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title" data-reveal>
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.0">CLI v0.6.0 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.0/android/README.md">Android 8+ · release APK · 442 KB ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.1">CLI v0.6.1 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.1/android/README.md">Android 8+ · release APK · 442 KB ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
-    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
-<span class="p">$ </span>unrattle new hello
-<span class="p">$ </span>unrattle hello --run</code></pre></div>
+    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1
+<span class="p">$ </span>unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
     <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">
       <picture>
@@ -392,7 +396,7 @@ unrattle --help</code></pre></div>
     <p class="note" data-text="corpusSummary">Across all 97 runnable upstream programs with <code>expected.txt</code> and <code>src/</code>, <strong>84/97</strong> convert and match stdout byte for byte with 0 build failures and 0 output mismatches. The remaining 13 contain formal proofs, <code>unsafe</code>, or Rattle-only non-Rust semantics—UnRattle proactively blocks them with exact file and line numbers rather than silently emitting broken Rust.</p>
     <div class="table-wrap">
       <table>
-        <caption class="note" data-text="measure">Measured 2026-12-22 on <code>anthropics/rattle@3237c14</code>. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
+        <caption class="note" data-text="measure">Measured on <code>anthropics/rattle@3237c14</code>. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
         <thead><tr><th scope="col" data-text="corpus">Upstream runnable programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
         <tbody>
           <tr><td>84</td><td data-text="equal">Convert to standard Rust, build cleanly, and match upstream <code>expected.txt</code> byte for byte</td></tr>
@@ -438,7 +442,7 @@ unrattle --help</code></pre></div>
 </main>
 
 <footer class="wrap">
-  <span data-text="license">UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0.</span>
+  <span data-text="license">UnRattle · MIT licensed. Upstream fixtures keep Apache-2.0. Independent open-source project; not affiliated with or endorsed by Anthropic.</span>
   <span class="foot-links">
     <a href="https://github.com/wnzai/unrattle" data-text="repo">Source on GitHub</a>
     <a href="https://github.com/wnzai/magpie-rust">Magpie-Rust ↗</a>

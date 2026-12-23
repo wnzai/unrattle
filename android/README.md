@@ -1,6 +1,6 @@
-# Android APK · v0.6.0
+# Android APK · v0.6.1
 
-Official release APKs (`unrattle-android-v0.6.0-vc600-release.apk` and its `.sha256` checksum) are published on [GitHub Releases](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) and signed offline with a dedicated long-term release key so future versions upgrade cleanly in place — see [SIGNING.md](SIGNING.md) for the pinned public certificate fingerprint, offline signing workflow, migration from test APKs, and keystore recovery. CI continues to build a separate disposable **unrattle-android-test-apk** (`unrattle-test.apk`, fresh key per build) from [CI runs](https://github.com/wnzai/unrattle/actions/workflows/ci.yml) for automated verification only.
+Official release APKs (`unrattle-android-v0.6.1-vc601-release.apk` and its `.sha256` checksum) are published on [GitHub Releases](https://github.com/wnzai/unrattle/releases/tag/v0.6.1) and signed offline with a dedicated long-term release key so future versions upgrade cleanly in place — see [SIGNING.md](SIGNING.md) for the pinned public certificate fingerprint, offline signing workflow, migration from test APKs, and keystore recovery. CI continues to build a separate disposable **unrattle-android-test-apk** (`unrattle-test.apk`, fresh key per build) from [CI runs](https://github.com/wnzai/unrattle/actions/workflows/ci.yml) for automated verification only.
 
 Install on a device with Android 8+ and an up-to-date Android System WebView (Chromium 114+ recommended for deflated ZIPs). WebView 91 lacks required WASM support. If switching from a disposable `unrattle-test.apk` to an official release APK, export any open work and uninstall the test build first.
 

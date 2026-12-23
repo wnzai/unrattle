@@ -15,6 +15,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
+  crates: null, crateIndex: 0, batchSummary: '',
   mode: 'strict', tab: 'rust', result: null,
 };
 const t = () => TEXT[state.lang];
@@ -111,7 +112,9 @@ function convert() {
   const problems = state.result.entries.filter((e) => e.label === 'rejected');
   const status = $('status');
   const heading = state.mode === 'audit' ? t().audit : state.result.write ? t().ok : format(t().blocked, [problems.length]);
-  status.textContent = [heading, format(t().summary, state.result.counts)].join(' ');
+  const parts = [heading, format(t().summary, state.result.counts)];
+  if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
+  status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
   $('problems').innerHTML = problems.map((e) =>
     `<li data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
@@ -222,9 +225,57 @@ function loadFiles(files, current) {
   fileSelect.hidden = Object.keys(state.files).length < 2;
   $('input').value = state.files[current];
 }
+function fillCrates() {
+  const select = $('crate');
+  if (!state.crates || state.crates.length < 2) {
+    select.hidden = true;
+    select.innerHTML = '';
+    state.batchSummary = '';
+    return;
+  }
+  let okCount = 0;
+  select.innerHTML = '';
+  state.crates.forEach((crate, idx) => {
+    let label = crate.id;
+    if (wasm) {
+      try {
+        const res = JSON.parse(wasm.migrate(Object.entries(crate.files).flat(), true, crate.name, crate.build ?? undefined, state.mode));
+        const rejected = res.entries.find((e) => e.label === 'rejected');
+        if (res.write && !rejected) {
+          okCount++;
+          label = `✓ ${crate.id}`;
+        } else {
+          const loc = rejected ? `${rejected.file}:${rejected.line ?? 1}` : 'blocked';
+          label = `✗ ${crate.id} (${loc})`;
+        }
+      } catch {}
+    }
+    select.append(new Option(label, String(idx)));
+  });
+  select.value = String(state.crateIndex);
+  select.hidden = false;
+  state.batchSummary = `${okCount}/${state.crates.length} crates`;
+}
+function selectCrate(index) {
+  if (!state.crates || !state.crates[index]) return;
+  state.crateIndex = index;
+  const c = state.crates[index];
+  state.files = { ...c.files };
+  state.current = c.current;
+  state.directory = c.directory;
+  state.build = c.build;
+  state.name = c.name;
+  loadFiles(c.files, c.current);
+  $('generated').value = '';
+  convert();
+}
 function loadExample(id) {
   const ex = EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0];
   state.example = ex.id;
+  state.crates = null;
+  state.crateIndex = 0;
+  state.batchSummary = '';
+  fillCrates();
   state.directory = ex.directory;
   state.build = ex.build;
   state.name = ex.name;
@@ -263,7 +314,8 @@ function enableImports() {
       });
       if (id !== request) return;
       history.replaceState(null, '', location.pathname + location.search);
-      Object.assign(state, data, { example: null });
+      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '' });
+      fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
       $('generated').value = '';
@@ -324,14 +376,16 @@ async function main() {
 
   enableImports();
   $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname + location.search); loadExample(e.target.value); } });
+  $('crate').addEventListener('change', (e) => { selectCrate(Number(e.target.value)); });
   $('file').addEventListener('change', (e) => { state.current = e.target.value; $('input').value = state.files[state.current]; convert(); });
   let pending = 0;
   $('input').addEventListener('input', (e) => {
     state.files[state.current] = e.target.value;
+    if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].files[state.current] = e.target.value;
     cancelAnimationFrame(pending);
     pending = requestAnimationFrame(convert);
   });
-  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; convert(); }));
+  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; fillCrates(); convert(); }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;

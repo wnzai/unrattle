@@ -64,3 +64,31 @@ for (const invalid of [
   globalThis.fetch = async () => new Response(JSON.stringify(replies.shift()));
   await assert.rejects(github('https://github.com/a/b'), /regular source tree/);
 }
+
+// /tree/<ref>/<subdir> with multiple Rattle crates discovers all crates
+const alphaBuild = 'rattle_binary(name = "alpha")\n';
+const alphaMain = '#![dialect(Rust)]\nfn main(){}\n';
+const betaLib = '#![dialect(Rust)]\npub fn f(){}\n';
+const multiTree = [
+  { sha, commit: { tree: { sha: 'rootsha' } } },
+  { tree: [{ path: 'examples', type: 'tree', sha: 'exsha' }] },
+  {
+    tree: [
+      { path: 'alpha/BUILD.bazel', type: 'blob', mode: '100644', size: alphaBuild.length },
+      { path: 'alpha/src/main.rt', type: 'blob', mode: '100644', size: alphaMain.length },
+      { path: 'beta/src/lib.rt', type: 'blob', mode: '100644', size: betaLib.length },
+    ],
+  },
+  alphaBuild,
+  alphaMain,
+  betaLib,
+];
+globalThis.fetch = async () => {
+  const data = multiTree.shift();
+  return new Response(typeof data === 'string' ? data : JSON.stringify(data));
+};
+const batch = await github('https://github.com/a/b/tree/main/examples');
+assert.equal(batch.crates.length, 2);
+assert.equal(batch.crates[0].id, 'alpha');
+assert.equal(batch.crates[1].id, 'beta');
+assert.equal(batch.name, 'alpha');

@@ -13,7 +13,9 @@
 
 <br />
 
-### **Anthropic의 Rattle이 코드를 `.rt`와 Bazel 안에 가둔다. UnRattle이 밀리초 만에 껍데기를 깨고 풀어 준다 —— Bazel 없이, 브라우저에서 바로 표준 Cargo 프로젝트로.**
+### **Anthropic의 Rattle이 코드를 `.rt`와 Bazel 안에 가둔다. UnRattle이 밀리초 만에 껍데기를 깨고 풀어 준다.**
+
+**Bazel을 설치하지 않고 Anthropic Rattle 예제 코드를 실행하고 싶으신가요? GitHub 링크를 붙여 넣으면 3초 만에 `cargo run` 가능한 표준 Rust 프로젝트를 얻을 수 있습니다.**
 
 **순수 Rust / WASM · 설치 불필요 · 업로드 없음 — 공식 `first_programs` `26/26 (100%)` 바이트 단위 일치, 업스트림 실행 프로그램 `84/97` 빌드 실패 `0`·출력 불일치 `0`, crate `690`개(`76,595`줄)를 `3.92 s` 만에 일괄 변환.**
 
@@ -21,10 +23,11 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.0 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
+**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.1 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.1)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1
+unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
 [왜 UnRattle인가](#why-unrattle) · [빠른 시작](#빠른-시작) · [온라인 실습](#온라인-실습) · [측정 결과](#측정-결과) · [지원 목록](docs/support-matrix.md) · [마이그레이션 가이드](docs/migration-guide.md) · [Android APK](android/README.md) · [자주 묻는 질문](#자주-묻는-질문-faq)
@@ -76,7 +79,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="배포된 UnRattle Playground에서 contract.rt 3번 줄 (#[total])과 5번 줄 (ensures) 차단 항목 강조" />
   </picture>
   <br />
-  <sub>배포된 v0.6.0 Playground의 <code>rejected/contract</code>(엄격 모드): 3번 줄과 5번 줄을 차단 위치로 강조하며 파일을 생성하지 않습니다.</sub>
+  <sub>배포된 v0.6.1 Playground의 <code>rejected/contract</code>(엄격 모드): 3번 줄과 5번 줄을 차단 위치로 강조하며 파일을 생성하지 않습니다.</sub>
 </div>
 
 ```text
@@ -86,9 +89,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.1) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.0
+## `unrattle <target>` · v0.6.1
 
 `--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
 
@@ -101,7 +104,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 > **신뢰하는 코드만 검사하고 실행하세요. Cargo는 샌드박스 없이 오프라인으로 실행됩니다.** 로컬 파일은 브라우저 안에서만 처리됩니다. GitHub에서 가져올 때만 api.github.com + raw.githubusercontent.com에 연결합니다.
 
-- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- CLI · `curl` · HTTPS · `github.com/<owner>/<repo>` / `/tree/<ref>/<dir>` (`codeload.github.com` ZIP, ≤ 256 MiB) · `blob`/`raw` `.rt` (≤ 1 MiB)
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
 - `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
 - [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
@@ -112,7 +115,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 왼쪽 Rattle 코드를 편집하면 오른쪽 Rust, `MIGRATION.md`, `Cargo.toml`이 갱신되고 거부된 줄이 강조됩니다. CLI와 같은 `unrattle::project::migrate`(`wasm/`)를 사용합니다. 세 모드에서 예제 12개, 원본 `first_programs` 6개, 거부 사례 4개를 실행하고 URL 프래그먼트로 코드를 공유할 수 있습니다. 8개 언어를 지원하며 브라우저 언어와 시스템 테마를 따릅니다. 메뉴나 `?lang=ko`로 선택한 언어를 기억합니다.
 
-**2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
+**Apple M5 · Chrome (headless) · WebAssembly**
 
 - macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
@@ -148,7 +151,7 @@ Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt`
 | **프라이버시·오프라인** | 로컬 툴체인 | 로컬 | **업로드 0 B** · 100% 로컬 WASM, 오프라인 CLI 및 오프라인 APK |
 | **종속성 및 이식성** | `.rt` + `BUILD.bazel` 고정 | 표준 Cargo 구성 | **표준 `Cargo.toml` + `src/*.rs` ZIP 원클릭 내보내기** — 어디서나 실행 |
 
-<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는 2026-12-22(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.0</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
+<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.1</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
 
 <a id="quick-start"></a>
 
@@ -161,7 +164,7 @@ Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt`
 변환기는 별도 의존성이 없는 단일 실행 파일입니다. Linux x86_64 및 Apple Silicon Mac에서는 아래 스크립트가 SHA-256을 확인하고 `~/.local/bin`에 설치합니다.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -170,7 +173,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.0에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.1에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
@@ -252,7 +255,7 @@ cargo test --offline --locked -- --nocapture
 
 ## 측정 결과
 
-2026-12-22 · Apple M5 · release · [anthropics/rattle](https://github.com/anthropics/rattle) · `3237c1496bb7566637d2bacf51c67d8c984d4e56`
+Apple M5 · release · [anthropics/rattle](https://github.com/anthropics/rattle) · `3237c1496bb7566637d2bacf51c67d8c984d4e56`
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
@@ -381,5 +384,8 @@ UnRattle은 MIT 라이선스이며 원본 테스트 데이터에는 Apache-2.0�
 **UnRattle이 Bazel 설치 시간을 아껴 주거나 `.rt` 코드를 자유로운 표준 Rust로 옮겨 주었다면, [wnzai/unrattle](https://github.com/wnzai/unrattle)에 Star를 남겨 주세요!**
 
 [![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
+
+
+<sub>독립 오픈 소스 프로젝트이며 Anthropic과 제휴하거나 소속되어 있지 않습니다.</sub>
 
 </div>

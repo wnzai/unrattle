@@ -141,10 +141,17 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          Raises upstream Rattle conversion coverage on \`anthropics/rattle@3237c14\` to **84/97 (86%)** runnable programs matching stdout byte-for-byte with **0** Cargo build failures and **0** output differences (13 blocked with actionable located diagnostics; 201/690 strict crate conversions). Adds support for local \`#[path]\` / \`#[cfg_attr(..., path = ...)]\` modules in \`.rs\` files (including local non-\`.rs\` files under full safety checks), eligible \`fn main() -> u8\` lowering to \`std::process::ExitCode\`, compatible \`BUILD.bazel\` \`crate_edition\` carry-over, self-contained local nested library crates as Cargo path dependencies (\`crates/<name>/\`), submodule \`.rt\` \`#![dialect(Rust)]\` inheritance, rule-aware \`BUILD.bazel\` \`errors_test\` filtering, and early \`async\` \`Send\` / Rattle syntax diagnostics.
+          Fixes real-world CLI and Playground onboarding issues from v0.6.0:
 
-          Create a sample crate with **unrattle new hello**, then convert and run it with **unrattle hello --run**. Use **--check** for a compile check.
-          Convert a local file, a directory or a public GitHub .rt URL. URL imports require curl. Only check or run trusted code.
+          - **GitHub repository & \`/tree/<ref>/<subdir>\` URLs in CLI**: \`unrattle https://github.com/<owner>/<repo>\` and \`/tree/<ref>/<subdir>\` now fetch HTTPS-only ZIPs from \`codeload.github.com\` via a pure-Rust ZIP/ZIP64 + DEFLATE reader (size, entry-count, CRC-32, and zip-slip checks), auto-discover all Rattle crates (\`rattle_binary\` / \`rattle_library\` / \`program_test\` / \`rattle_test\` or \`src/main.rt\` / \`src/lib.rt\`), batch-convert them, and print per-crate pass or \`file:line\` blocker summaries (**26/26** \`first_programs\`, **84/97** upstream runnable programs).
+          - **Friendly Rust toolchain check on \`--run\` / \`--check\`**: detects missing \`cargo\` or unconfigured \`rustup\` default toolchains before invoking Cargo, keeping the converted project and printing clear \`rustup\` installation/default instructions instead of raw \`rustup\` errors.
+          - **Playground multi-crate \`/tree/\` import & clarity**: discovers multiple Rattle crates in imported GitHub \`/tree/\` subdirectories with per-crate status selection and documents browser URL scope across all 8 languages.
+          - **Docs & community health**: synced 8-language READMEs and website above-the-fold copy with a copyable real \`anthropics/rattle\` \`--run\` command, non-affiliation footer disclaimer, and added \`CODE_OF_CONDUCT.md\`, issue forms, and PR template.
+
+          Try a real upstream example directly from GitHub:
+          \`unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run\`
+          Or create a local sample crate with **unrattle new hello**, then run **unrattle hello --run**. Use **--check** for a compile check.
+          Convert a local file, a directory, or a public HTTPS GitHub repository, \`/tree/<ref>/<dir>\`, or blob/raw \`.rt\` URL. URL imports require curl. Only check or run trusted code.
           Try the [WebAssembly Playground](https://unrattle.online/playground/) (GitHub Pages mirror: [wnzai.github.io/unrattle/playground](https://wnzai.github.io/unrattle/playground/)) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
           See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) and [migration guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/migration-guide.md) for measurements, unsupported categories, and recovery paths.
 
@@ -158,7 +165,7 @@ jobs:
 
           ### Android release APK
 
-          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc600-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
+          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc601-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
 
           ### Install from source with Cargo
 

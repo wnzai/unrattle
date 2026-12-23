@@ -13,7 +13,9 @@
 
 <br />
 
-### **Rattle d’Anthropic enferme votre code derrière `.rt` et Bazel. UnRattle fait sauter le verrou en quelques millisecondes — vers Cargo standard, directement dans votre navigateur.**
+### **Rattle d’Anthropic enferme votre code derrière `.rt` et Bazel. UnRattle fait sauter le verrou en quelques millisecondes.**
+
+**Envie d’exécuter les exemples d’Anthropic Rattle sans installer Bazel ? Collez un lien GitHub et obtenez en 3 secondes un projet Rust standard prêt pour `cargo run`.**
 
 **Rust pur / WASM · Zéro installation · Zéro envoi — `26/26 (100 %)` `first_programs` officiels identiques octet par octet, `84/97` programmes exécutables upstream avec `0` échec de compilation et `0` écart de sortie, `690` crates (`76 595` lignes) en `3,92 s`.**
 
@@ -21,10 +23,11 @@ Déposez un fichier `.rt`, un dossier, un ZIP ou une URL GitHub pour exporter `C
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ Ouvrir le Playground navigateur](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Site officiel](https://unrattle.online/?lang=fr)** &nbsp;·&nbsp; **[📦 Version v0.6.0](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)** &nbsp;·&nbsp; **[⚡ Pourquoi UnRattle](#why-unrattle)**
+**[▶ Ouvrir le Playground navigateur](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Site officiel](https://unrattle.online/?lang=fr)** &nbsp;·&nbsp; **[📦 Version v0.6.1](https://github.com/wnzai/unrattle/releases/tag/v0.6.1)** &nbsp;·&nbsp; **[⚡ Pourquoi UnRattle](#why-unrattle)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1
+unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
 [Pourquoi UnRattle](#why-unrattle) · [Démarrage rapide](#démarrage-rapide) · [Éditeur en ligne](#éditeur-en-ligne) · [Résultats](#résultats-des-mesures) · [Tableau de compatibilité](docs/support-matrix.md) · [Guide de migration](docs/migration-guide.md) · [APK Android](android/README.md) · [FAQ](#foire-aux-questions-faq)
@@ -76,7 +79,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="Playground UnRattle mettant en évidence la ligne 3 (#[total]) et la ligne 5 (ensures) de contract.rt comme blocages" />
   </picture>
   <br />
-  <sub>Playground v0.6.0 en ligne sur <code>rejected/contract</code> (mode strict) : les lignes 3 et 5 sont signalées comme blocages et aucun fichier n’est écrit.</sub>
+  <sub>Playground v0.6.1 en ligne sur <code>rejected/contract</code> (mode strict) : les lignes 3 et 5 sont signalées comme blocages et aucun fichier n’est écrit.</sub>
 </div>
 
 ```text
@@ -86,9 +89,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Les preuves ne sont pas transférées.** Le Rust généré ne porte aucune garantie formelle de Rattle. Les fichiers AnTT, la syntaxe ghost, les attributs de vérification et les preuves complexes exigent une migration manuelle ; UnRattle signale les blocages reconnus avec le fichier, la ligne et le motif sans les traduire ni les ignorer silencieusement.
 
-**[v0.6.0 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.0) · [Site officiel](https://unrattle.online/?lang=fr) ([Miroir GitHub Pages](https://wnzai.github.io/unrattle/?lang=fr)) · [Import dépôt / ZIP](docs/repository-import.md) · [APK Android (signature officielle)](android/README.md) · [Démarrage rapide](#démarrage-rapide) · [Installation](docs/installation.md) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#résultats-des-mesures) · [Démo hors ligne](demo/index.html) · [Journal des modifications](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.1 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.1) · [Site officiel](https://unrattle.online/?lang=fr) ([Miroir GitHub Pages](https://wnzai.github.io/unrattle/?lang=fr)) · [Import dépôt / ZIP](docs/repository-import.md) · [APK Android (signature officielle)](android/README.md) · [Démarrage rapide](#démarrage-rapide) · [Installation](docs/installation.md) · [Tableau de compatibilité](docs/support-matrix.md) · [Résultats des mesures](#résultats-des-mesures) · [Démo hors ligne](demo/index.html) · [Journal des modifications](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.0
+## `unrattle <target>` · v0.6.1
 
 Sans `--out`, un dossier est créé à côté de l’entrée (`hello` → `hello-rs`, `foo.rt` → `foo-rs`) ou dans le répertoire courant pour une URL. S’il existe, choisissez un autre chemin avec `--out`. Après conversion, `--check` vérifie la compilation et `--run` lance le programme. Si Cargo échoue, le projet est conservé et le code de sortie vaut 1. Ces options sont incompatibles avec `--audit`.
 
@@ -101,7 +104,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 > **Vérifiez et exécutez uniquement du code de confiance. Cargo fonctionne hors ligne sans bac à sable.** Les fichiers locaux restent dans le navigateur. Seuls les imports GitHub contactent api.github.com + raw.githubusercontent.com.
 
-- CLI · `curl` · HTTPS · `github.com/…/blob/…/*.rt` / `raw.githubusercontent.com/…/*.rt` · 1 MiB · 15 s
+- CLI · `curl` · HTTPS · `github.com/<owner>/<repo>` / `/tree/<ref>/<dir>` (`codeload.github.com` ZIP, ≤ 256 MiB) · `blob`/`raw` `.rt` (≤ 1 MiB)
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
 - `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
 - [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
@@ -112,7 +115,7 @@ L’[éditeur en ligne](https://unrattle.online/playground/?lang=fr) exécute le
 
 Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` et `Cargo.toml`. Les lignes refusées sont surlignées. L’éditeur utilise `unrattle::project::migrate` de la CLI (`wasm/`). Essayez les trois modes avec 12 exemples, 6 programmes de `first_programs` et 4 cas de refus. Partagez le code dans le fragment de l’URL. L’interface propose huit langues, suit la langue du navigateur et le thème du système et mémorise le choix du menu ou de `?lang=fr`.
 
-**2026-12-22 · Apple M5 · Chrome (headless) · WebAssembly**
+**Apple M5 · Chrome (headless) · WebAssembly**
 
 - macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
@@ -148,7 +151,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | **Confidentialité & hors ligne** | Chaîne locale | Local | **0 octet envoyé** · 100 % WASM local, CLI et APK hors ligne |
 | **Verrouillage & portabilité** | Lié à `.rt` + `BUILD.bazel` | Cargo standard | **ZIP standard `Cargo.toml` + `src/*.rs` en un clic** — tourne partout |
 
-<sub>Tous les chiffres sont réels et reproductibles : mesures amont du 2026-12-22 sur <code>anthropics/rattle@3237c14</code> via <code>sh scripts/measure-upstream.sh</code> ; tailles de release via <code>gh release view v0.6.0</code> ; taille WASM gzip via <code>sh scripts/build-wasm.sh</code>.</sub>
+<sub>Tous les chiffres sont réels et reproductibles : mesures amont sur <code>anthropics/rattle@3237c14</code> via <code>sh scripts/measure-upstream.sh</code> ; tailles de release via <code>gh release view v0.6.1</code> ; taille WASM gzip via <code>sh scripts/build-wasm.sh</code>.</sub>
 
 <a id="quick-start"></a>
 
@@ -161,7 +164,7 @@ Pour compiler le projet généré, il faut `cargo` et Rust 1.88 ou ultérieur. [
 Le convertisseur est un binaire autonome sans dépendance supplémentaire. Sous Linux x86_64 et macOS avec Apple Silicon, le script vérifie la somme SHA-256 et installe le binaire dans `~/.local/bin`.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.1/scripts/install.sh | sh -s -- v0.6.1
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -170,7 +173,7 @@ Consultez le [guide d’installation](docs/installation.md) pour Windows et la v
 
 **2. `unrattle new`**
 
-Créez un exemple ou utilisez votre propre crate avec `src/main.rt` ou `src/lib.rt`. La version v0.6.0 inclut `unrattle new` et des correctifs de migration. [Depuis les sources](docs/installation.md#install-from-source)
+Créez un exemple ou utilisez votre propre crate avec `src/main.rt` ou `src/lib.rt`. La version v0.6.1 inclut `unrattle new` et des correctifs de migration. [Depuis les sources](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
@@ -252,7 +255,7 @@ cargo test --offline --locked -- --nocapture
 
 ## Résultats des mesures
 
-2026-12-22 · Apple M5 · release · [anthropics/rattle](https://github.com/anthropics/rattle) · `3237c1496bb7566637d2bacf51c67d8c984d4e56`
+Apple M5 · release · [anthropics/rattle](https://github.com/anthropics/rattle) · `3237c1496bb7566637d2bacf51c67d8c984d4e56`
 
 `rattle/tests` + `rattle/examples` · `src/main.*` / `src/lib.*`
 
@@ -381,5 +384,8 @@ UnRattle est sous licence MIT. Les données de test d’origine restent sous Apa
 **Si UnRattle vous a évité d’installer Bazel ou a libéré votre code `.rt`, pensez à mettre une Star sur [wnzai/unrattle](https://github.com/wnzai/unrattle) !**
 
 [![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
+
+
+<sub>Projet open source indépendant ; sans affiliation ni approbation d’Anthropic.</sub>
 
 </div>

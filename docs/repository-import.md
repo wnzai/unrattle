@@ -1,4 +1,4 @@
-# Repository import · v0.6.0
+# Repository import · v0.6.1
 
 Open the [Playground](https://unrattle.online/playground/) (GitHub Pages mirror: [wnzai.github.io/unrattle/playground](https://wnzai.github.io/unrattle/playground/)). On Android use the browser's Install app or Add to Home screen action. Allow the first online visit to finish caching, then reload offline. Storage eviction or clearing site data requires another online visit. Only the Playground shell, examples and converter are cached. Save your ZIP before leaving. The home page and GitHub imports require connectivity.
 
@@ -12,7 +12,7 @@ node playground/pack.mjs ./source.zip converted.zip
 node playground/pack.mjs https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency words.zip
 ```
 
-From a checkout build with `sh scripts/build-wasm.sh` first and use `site/playground/pack.mjs`. The native CLI retains its single-file URL and local directory interface. The kit refuses existing output files. A blocked conversion exits nonzero with a report-only ZIP. Input failures also exit nonzero. Extract successful results into a new directory, review MIGRATION.md and all generated sources, then use `cargo run --offline` for trusted binaries or `cargo check --offline` for libraries. Conversion checks syntax. It cannot guarantee compilation, infer arbitrary dependencies or transfer proofs. Cargo runs without isolation.
+From a checkout build with `sh scripts/build-wasm.sh` first and use `site/playground/pack.mjs`. The native CLI also accepts public HTTPS GitHub repository URLs (`https://github.com/<owner>/<repo>`) and `/tree/<ref>/<subdir>` URLs via `codeload.github.com` ZIP archives (up to 256 MiB, with zip-slip and entry-count limits), automatically discovering and batch-converting Rattle crates alongside its single-file `.rt` URL and local directory interface. The kit refuses existing output files. A blocked conversion exits nonzero with a report-only ZIP. Input failures also exit nonzero. Extract successful results into a new directory, review MIGRATION.md and all generated sources, then use `cargo run --offline` for trusted binaries or `cargo check --offline` for libraries. Conversion checks syntax. It cannot guarantee compilation, infer arbitrary dependencies or transfer proofs. Cargo runs without isolation.
 
 ## Scope and limits
 

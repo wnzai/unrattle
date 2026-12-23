@@ -1029,3 +1029,33 @@ fn local_nested_library_crate_converts_and_blocks_on_subcrate_issues() {
         "{stderr}"
     );
 }
+
+#[test]
+fn missing_cargo_prints_friendly_hint_and_preserves_converted_project() {
+    let tmp = Scratch::new();
+    let out = tmp.0.join("word_freq-rs");
+    let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            fixture("official/first_programs/word_frequency")
+                .to_str()
+                .unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--run",
+        ])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(1));
+    assert!(out.join("Cargo.toml").is_file());
+    assert!(out.join("src/main.rs").is_file());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("Conversion complete")
+            && stderr.contains("curl https://sh.rustup.rs -sSf | sh")
+            && stderr.contains("rustup default stable")
+            && stderr.contains("cargo run")
+            && !stderr.contains("rustup could not choose"),
+        "{stderr}"
+    );
+}
