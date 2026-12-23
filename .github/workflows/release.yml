@@ -141,12 +141,12 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          Fixes real-world CLI and Playground onboarding issues from v0.6.0:
+          Fixes slow GitHub subdirectory imports from v0.6.1 (downloading a ~150 MB full-repo codeload ZIP took ~55.8 s for a single subdirectory):
 
-          - **GitHub repository & \`/tree/<ref>/<subdir>\` URLs in CLI**: \`unrattle https://github.com/<owner>/<repo>\` and \`/tree/<ref>/<subdir>\` now fetch HTTPS-only ZIPs from \`codeload.github.com\` via a pure-Rust ZIP/ZIP64 + DEFLATE reader (size, entry-count, CRC-32, and zip-slip checks), auto-discover all Rattle crates (\`rattle_binary\` / \`rattle_library\` / \`program_test\` / \`rattle_test\` or \`src/main.rt\` / \`src/lib.rt\`), batch-convert them, and print per-crate pass or \`file:line\` blocker summaries (**26/26** \`first_programs\`, **84/97** upstream runnable programs).
-          - **Friendly Rust toolchain check on \`--run\` / \`--check\`**: detects missing \`cargo\` or unconfigured \`rustup\` default toolchains before invoking Cargo, keeping the converted project and printing clear \`rustup\` installation/default instructions instead of raw \`rustup\` errors.
-          - **Playground multi-crate \`/tree/\` import & clarity**: discovers multiple Rattle crates in imported GitHub \`/tree/\` subdirectories with per-crate status selection and documents browser URL scope across all 8 languages.
-          - **Docs & community health**: synced 8-language READMEs and website above-the-fold copy with a copyable real \`anthropics/rattle\` \`--run\` command, non-affiliation footer disclaimer, and added \`CODE_OF_CONDUCT.md\`, issue forms, and PR template.
+          - **Fast per-file `/tree/<ref>/<subdir>` & `/blob/` CLI import**: uses a single GitHub Git Trees API request (`/repos/{o}/{r}/git/trees/{ref}:{subdir}?recursive=1`) plus concurrent `raw.githubusercontent.com` downloads for `.rt`/`.rs`, `BUILD.bazel`, Cargo manifests, and test data (capped by file count and total size; skips `.antt` payload downloads; resolves safe in-repo relative symlinks). Honors `GITHUB_TOKEN` when set and gives a clear 60/hr anonymous rate-limit hint when throttled. Cuts `anthropics/rattle` `word_frequency` download + conversion time from **55.8 s** down to **0.78 s** median (**2.16 s** cold, excluding Cargo compilation; **1.77 s** end-to-end with `--run`).
+          - **Repository root codeload ZIP progress & size hint**: only repository root URLs (`https://github.com/<owner>/<repo>` or `/tree/<ref>`) download a codeload ZIP archive, now displaying an approximate repository size hint before starting (suggesting a `/tree/<ref>/<subdir>` URL) and live MB download progress.
+          - **Single-request concurrent Playground `/tree/` import**: browser GitHub import now uses a single Git Trees API call (`git/trees/{ref}:{subdir}?recursive=1`) with concurrent `raw.githubusercontent.com` fetches and friendly 403/429 rate-limit messages.
+          - **Truthful 8-language timing copy**: updated all 8 READMEs and website hero copy to separate millisecond local conversion from ~1–2 s GitHub subdirectory download + conversion.
 
           Try a real upstream example directly from GitHub:
           \`unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run\`
@@ -165,7 +165,7 @@ jobs:
 
           ### Android release APK
 
-          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc601-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
+          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc602-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
 
           ### Install from source with Cargo
 

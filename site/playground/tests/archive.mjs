@@ -33,19 +33,23 @@ await assert.rejects(read(valid.slice(0,-1)));
 await assert.rejects(read(new Uint8Array(16 * MiB + 1)));
 await assert.rejects(bounded(new Blob(['xx']).stream(), 1));
 await assert.rejects(github('https://github.com.example/a/b'));
-const sha = 'a'.repeat(40);
-const responses = [{ sha, commit: { tree: { sha } } }, {
-  tree: [{ path: 'src/main.rs', type: 'blob', mode: '100644', size: 12 }],
-}, 'fn main() {}'];
+const seenUrls = [];
+const routes = new Map([
+  ['https://api.github.com/repos/a/b/git/trees/HEAD?recursive=1', JSON.stringify({
+    tree: [{ path: 'src/main.rs', type: 'blob', mode: '100644', size: 12 }],
+    truncated: false,
+  })],
+  ['https://raw.githubusercontent.com/a/b/HEAD/src/main.rs', 'fn main() {}'],
+]);
 globalThis.fetch = async (url, options) => {
   assert.equal(options.redirect, 'error');
   assert.equal(options.credentials, 'omit');
-  if (responses.length === 1) assert.equal(url, 'https://raw.githubusercontent.com/a/b/' + sha + '/src/main.rs');
-  const data = responses.shift();
-  return new Response(typeof data === 'string' ? data : JSON.stringify(data));
+  seenUrls.push(url);
+  assert.ok(routes.has(url), 'unexpected url: ' + url);
+  return new Response(routes.get(url));
 };
 assert.equal((await github('https://github.com/a/b')).current, 'src/main.rs');
-assert.equal(responses.length, 0);
+assert.equal(seenUrls.length, 2);
 
 const controller = new AbortController();
 controller.abort();
@@ -53,41 +57,46 @@ await assert.rejects(local([['main.rs', new File([''], 'main.rs')]], controller.
 globalThis.fetch = async () => new Response(new Uint8Array(8 * MiB + 1));
 await assert.rejects(github('https://github.com/a/b'), /Size limit/);
 
+globalThis.fetch = async () => new Response('rate limit', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+await assert.rejects(github('https://github.com/a/b/tree/main/sub'), /60\/hr anonymous/);
+
 await assert.rejects(read(zip([['main.rt', 'x'.repeat(MiB)], ['lib.rt', 'x']])));
 await assert.rejects(read(zip(Array.from({ length: 257 }, (_, i) => [i + '.rt', '']))));
 for (const invalid of [
   { path: '../bad.rt' }, { mode: '120000' }, { size: MiB + 1 },
 ]) {
-  const replies = [{ sha, commit: { tree: { sha } } }, {
+  globalThis.fetch = async () => new Response(JSON.stringify({
     tree: [{ path: 'main.rt', mode: '100644', type: 'blob', size: 1, ...invalid }],
-  }];
-  globalThis.fetch = async () => new Response(JSON.stringify(replies.shift()));
+    truncated: false,
+  }));
   await assert.rejects(github('https://github.com/a/b'), /regular source tree/);
 }
 
-// /tree/<ref>/<subdir> with multiple Rattle crates discovers all crates
+// /tree/<ref>/<subdir> uses a single git trees API request and fetches files concurrently
 const alphaBuild = 'rattle_binary(name = "alpha")\n';
 const alphaMain = '#![dialect(Rust)]\nfn main(){}\n';
 const betaLib = '#![dialect(Rust)]\npub fn f(){}\n';
-const multiTree = [
-  { sha, commit: { tree: { sha: 'rootsha' } } },
-  { tree: [{ path: 'examples', type: 'tree', sha: 'exsha' }] },
-  {
+let apiCalls = 0;
+const multiRoutes = new Map([
+  ['https://api.github.com/repos/a/b/git/trees/main%3Aexamples?recursive=1', JSON.stringify({
     tree: [
       { path: 'alpha/BUILD.bazel', type: 'blob', mode: '100644', size: alphaBuild.length },
       { path: 'alpha/src/main.rt', type: 'blob', mode: '100644', size: alphaMain.length },
       { path: 'beta/src/lib.rt', type: 'blob', mode: '100644', size: betaLib.length },
     ],
-  },
-  alphaBuild,
-  alphaMain,
-  betaLib,
-];
-globalThis.fetch = async () => {
-  const data = multiTree.shift();
-  return new Response(typeof data === 'string' ? data : JSON.stringify(data));
+    truncated: false,
+  })],
+  ['https://raw.githubusercontent.com/a/b/main/examples/alpha/BUILD.bazel', alphaBuild],
+  ['https://raw.githubusercontent.com/a/b/main/examples/alpha/src/main.rt', alphaMain],
+  ['https://raw.githubusercontent.com/a/b/main/examples/beta/src/lib.rt', betaLib],
+]);
+globalThis.fetch = async (url) => {
+  if (url.startsWith('https://api.github.com/')) apiCalls++;
+  assert.ok(multiRoutes.has(url), 'unexpected url: ' + url);
+  return new Response(multiRoutes.get(url));
 };
 const batch = await github('https://github.com/a/b/tree/main/examples');
+assert.equal(apiCalls, 1);
 assert.equal(batch.crates.length, 2);
 assert.equal(batch.crates[0].id, 'alpha');
 assert.equal(batch.crates[1].id, 'beta');

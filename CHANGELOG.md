@@ -4,6 +4,15 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-23
+
+### Changed
+
+- **Fast per-file CLI `/tree/<ref>/<subdir>` & `/blob/` GitHub imports**: instead of downloading an entire repository codeload ZIP (~150 MB, ~55.8 s on `anthropics/rattle`), `/tree/<ref>/<subdir>` URLs now issue a single GitHub Git Trees API request (`/repos/{o}/{r}/git/trees/{ref}:{subdir}?recursive=1`) and concurrently fetch only needed `.rt`/`.rs`, `BUILD.bazel`, Cargo manifests, and test data from `raw.githubusercontent.com` (capped at 500 files / 1 MiB per file / 16 MiB total, skipping `.antt` payload downloads while keeping path-based proof blocking and safe relative symlink resolution). Honors `GITHUB_TOKEN` when set and provides a friendly hint when anonymous requests hit GitHub's 60/hr rate limit. Measured on `anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency`: **0.78 s** median (**2.16 s** cold) download + conversion without Cargo compile (**1.77 s** end-to-end with `--run`, stdout byte-identical), down from **55.8 s** in v0.6.1.
+- **Repository root codeload ZIP size hint & progress**: full-repository ZIP downloads (`https://github.com/<owner>/<repo>` or `/tree/<ref>`) now query repository metadata best-effort to print an approximate size hint before downloading (suggesting a `/tree/<ref>/<subdir>` URL) and report live MB progress on stderr.
+- **Playground single-request concurrent `/tree/` import**: browser GitHub import (`site/playground/import.js`) now resolves `/tree/<ref>/<subdir>` in a single `git/trees/{ref}:{subdir}?recursive=1` API request (down from 6 serial API requests) and fetches raw files concurrently with clear 403/429 rate-limit messages.
+- **Truthful timing copy across 8 languages**: replaced "in 3 seconds" claims across all 8 READMEs and website hero copy with truthful millisecond conversion + ~1–2 s GitHub subdirectory download measurements.
+
 ## [0.6.1] - 2026-12-23
 
 ### Added
