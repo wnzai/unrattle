@@ -1,39 +1,32 @@
 <div align="center">
 
-<a href="https://unrattle.online/?lang=es"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
-
-<h1>UnRattle</h1>
-
-<h3>Rattle encierra tu código. UnRattle lo libera.</h3>
-
-<p><b>Antiencierro por diseño: entra <code>.rt</code> + <code>BUILD.bazel</code>, sale Rust estándar + <code>Cargo.toml</code>.</b></p>
-
-<p>Anthropic lanzó Rattle y encerró el código en el dialecto <code>.rt</code> y la cadena de herramientas de Bazel. UnRattle existe para romper ese encierro. Escrito en Rust puro, quita la cáscara de Rattle en milisegundos y devuelve un proyecto Cargo de Rust estándar que compila y se ejecuta en cualquier parte, sin Rattle y sin Bazel. Funciona en el navegador, sin instalar y sin subir nada, y <b>los 26/26 <code>first_programs</code> oficiales coinciden byte a byte</b>.</p>
-
-<table>
-  <tr>
-    <td align="center"><b><code>26/26</code></b><br /><sub>ejemplos oficiales, byte a byte</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>fallos de compilación</sub></td>
-    <td align="center"><b><code>0</code></b><br /><sub>diferencias de salida</sub></td>
-    <td align="center"><b><code>3.92 s</code></b><br /><sub>690 crates, 76.595 líneas</sub></td>
-  </tr>
-</table>
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
-```
-
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
-[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
-
-### **[▶ Ejecútalo en el navegador](https://unrattle.online/playground/?lang=es&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=es)**
-
-<a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Deutsch](README.de.md) · [Français](README.fr.md)
 
 <br />
+
+<a href="https://unrattle.online/?lang=es"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+
+# UnRattle
+
+### **Rattle de Anthropic encierra tu código. UnRattle lo libera — sin Bazel, sin cadena Rattle, convierte proyectos `.rt` en Cargo estándar en segundos desde tu navegador.**
+
+**Rust puro · Sin instalación · Sin subir código — `26/26` `first_programs` oficiales idénticos byte a byte, `84/97` programas ejecutables upstream con `0` fallos de compilación y `0` diferencias de salida, `690` crates (`76.595` líneas) en `3,92 s`.**
+
+Arrastra un archivo `.rt`, carpeta, ZIP o URL de GitHub para obtener `Cargo.toml` + `src/*.rs` + `MIGRATION.md` estándar; las pruebas formales y `unsafe` se marcan con `archivo:línea` exacto, nunca se descartan en silencio.
+
+**[▶ Probar en línea (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Sitio oficial](https://unrattle.online/?lang=es)** &nbsp;·&nbsp; **[📦 Lanzamiento v0.6.0](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
+```
+
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+[Inicio rápido](#inicio-rápido) · [Editor en línea](#editor-en-línea) · [Resultados](#resultados-de-las-pruebas) · [Matriz de compatibilidad](docs/support-matrix.md) · [Guía de migración](docs/migration-guide.md) · [APK Android](android/README.md) · [FAQ](#preguntas-frecuentes-faq)
+
+<br />
+
+<sub><b>Mira a UnRattle quitar <code>.rt</code> + <code>BUILD.bazel</code> y generar un proyecto Cargo estándar listo para ejecutar</b> — haz clic en la vista previa para probarlo en el Playground:</sub>
 
 <a href="https://unrattle.online/playground/?lang=es&example=word_frequency">
   <picture>
