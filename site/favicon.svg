@@ -3,8 +3,8 @@
   <!-- Tile keeps the mark legible on light and dark backgrounds. -->
   <rect x="1" y="1" width="62" height="62" rx="13" fill="#17191d" stroke="#3a3f4a" stroke-width="2"/>
   <!-- Two rattle segments (the Rattle source), smallest at the tip. -->
-  <rect x="7" y="22" width="10" height="20" rx="5" fill="#efe3cf"/>
-  <rect x="20" y="15" width="12" height="34" rx="6" fill="#efe3cf"/>
-  <!-- The rust-orange chevron: the converted, forward-moving output. -->
-  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#e8692c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="7" y="22" width="10" height="20" rx="5" fill="#e6e6ec"/>
+  <rect x="20" y="15" width="12" height="34" rx="6" fill="#e6e6ec"/>
+  <!-- The electric-blue chevron: the converted, forward-moving output. -->
+  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

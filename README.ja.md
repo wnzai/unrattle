@@ -4,11 +4,11 @@
 
 <h1>UnRattle</h1>
 
-<h3>Rattle を入れて、Rust を出す。</h3>
+<h3>Rattle はコードを閉じ込める。UnRattle は解き放つ。</h3>
 
-**Rattle を落とす → 標準 Rust を出力 → どこでも出荷。Bazel ロックインなし。**
+<p><b>反ロックインが設計思想：<code>.rt</code> + <code>BUILD.bazel</code> を入れて、標準 Rust + <code>Cargo.toml</code> を出す。</b></p>
 
-<p>Anthropic が Rattle を出した。だから純 Rust でロックインなしの脱出ハッチを作った。プロジェクトを落とすか GitHub リンクを貼るだけで、動く標準 Rust の Cargo プロジェクトがミリ秒で出てくる。ブラウザで開けばすぐ動き、インストールもアップロードも不要。<b>公式 <code>first_programs</code> 26/26 がバイト単位で完全一致</b>。</p>
+<p>Anthropic は Rattle を出し、コードを <code>.rt</code> 方言と Bazel ツールチェーンに閉じ込めた。UnRattle はそのロックインを壊すための道具だ。純 Rust 製で、ミリ秒で Rattle の殻を剥がし、どこでもビルドして動く標準 Rust の Cargo プロジェクトに戻す。Rattle も Bazel も要らない。ブラウザで開けばすぐ動き、インストールもアップロードも不要。<b>公式 <code>first_programs</code> 26/26 がバイト単位で一致</b>。</p>
 
 <table>
   <tr>
@@ -23,11 +23,11 @@
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
 ```
 
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
-[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
+[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
 
 ### **[▶ ブラウザで今すぐ実行](https://unrattle.online/playground/?lang=ja&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=ja)**
 
@@ -38,17 +38,17 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 <a href="https://unrattle.online/playground/?lang=ja&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground のローカル WebAssembly 実動作録画：word_frequency の標準 Rust 変換、Cargo.toml と MIGRATION.md の確認、行単位の契約ブロック検出、Cargo ZIP ダウンロード" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 変換ステージ：BUILD.bazel 付きの Rattle .rt プロジェクトを 1 行ずつ走査し標準 Rust Cargo プロジェクトに変換。cargo run の出力はバイト単位で一致し、strict モードは証明ブロッカーを 3 行目と 5 行目で特定" />
   </picture>
 </a>
 <br />
-<sub>ローカル WebAssembly による実際の変換録画：<code>word_frequency</code> のリアルタイム変換（Rust / <code>Cargo.toml</code> / <code>MIGRATION.md</code> / Cargo ZIP）と <code>rejected/contract</code> の行単位ブロック検出。コードは一切送信されません。クリックして今すぐ試せます。</sub>
+<sub>公式サイトの変換ステージを録画：<b>Word Frequency</b> は <code>#![dialect(Rust)]</code> と <code>BUILD.bazel</code> を剥がしてバイト単位で同じ出力、<b>Nested Crate</b> は Cargo の path 依存に、<b>Proof Blocker</b> は strict モードで <code>contract.rt</code> の 3 行目と 5 行目を特定。クリックで Playground を試せます。</sub>
 
 <br /><br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="左：Bazel に縛られた Rattle .rt プロジェクト。右：file:line のブロック報告付き標準 Rust Cargo プロジェクト" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="ロック：BUILD.bazel に縛られた Rattle .rt プロジェクト。解放：cargo run の出力がバイト単位で一致し、file:line のブロッカー報告が付く標準 Rust Cargo プロジェクト" />
 </picture>
 
 </div>

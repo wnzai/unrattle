@@ -4,11 +4,11 @@
 
 <h1>UnRattle</h1>
 
-<h3>Rattle 进，Rust 出。</h3>
+<h3>Rattle 锁住代码，UnRattle 破壳放生。</h3>
 
-**拖入 Rattle → 导出标准 Rust → 随处发布。零 Bazel 锁定。**
+<p><b>生来反锁定：<code>.rt</code> + <code>BUILD.bazel</code> 进，纯标准 Rust + <code>Cargo.toml</code> 出。</b></p>
 
-<p>Anthropic 发布了 Rattle，我们用纯 Rust 造好了零锁定逃生舱：拖入项目或粘贴 GitHub 链接，毫秒级导出可运行的标准 Rust Cargo 工程。浏览器里点开即跑，零安装零上传，<b>26/26 官方 <code>first_programs</code> 100% 逐字节通关</b>！</p>
+<p>Anthropic 推出 Rattle，把代码锁进 <code>.rt</code> 方言与 Bazel 工具链。UnRattle 专治锁定：纯 Rust 编写，毫秒级破壳剥离，直接还原成可编译、可随处运行的纯标准 Rust Cargo 工程，不再需要 Rattle，也不再需要 Bazel。浏览器里点开即跑，零安装零上传，<b>26/26 官方 <code>first_programs</code> 逐字节一致</b>。</p>
 
 <table>
   <tr>
@@ -23,11 +23,11 @@
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
 ```
 
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
-[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
+[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
 
 ### **[▶ 浏览器里直接跑](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=zh-CN)**
 
@@ -38,17 +38,17 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 <a href="https://unrattle.online/playground/?lang=zh-CN&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground 本地 WebAssembly 交互实录：将 word_frequency 实时转为标准 Rust、查看 Cargo.toml 与 MIGRATION.md、逐行拦截契约阻塞并下载 Cargo ZIP" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 转换舞台：带 BUILD.bazel 的 Rattle .rt 项目被逐行扫描，蜕变为标准 Rust Cargo 工程；cargo run 输出逐字节一致；严格模式把证明阻塞项钉在第 3、5 行" />
   </picture>
 </a>
 <br />
-<sub>真实本地 WebAssembly 交互实录：实时将 <code>word_frequency</code> 转为标准 Rust（含 <code>Cargo.toml</code>、<code>MIGRATION.md</code> 与 Cargo ZIP 下载），并在 <code>rejected/contract</code> 中逐行拦截阻塞项。代码零上传，点击立即体验。</sub>
+<sub>录自官网首屏转换舞台：<b>Word Frequency</b> 剥掉 <code>#![dialect(Rust)]</code> 与 <code>BUILD.bazel</code> 后逐字节一致运行，<b>Nested Crate</b> 变成 Cargo path 依赖，<b>Proof Blocker</b> 在严格模式下精确钉住 <code>contract.rt</code> 第 3、5 行。点击进入 Playground 亲手试。</sub>
 
 <br /><br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="左：被 Bazel 锁定的 Rattle .rt 项目；右：带文件:行号阻塞报告的标准 Rust Cargo 项目" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="锁定：绑在 BUILD.bazel 上的 Rattle .rt 项目。解放：标准 Rust Cargo 工程，cargo run 输出逐字节一致，阻塞项精确到文件:行号" />
 </picture>
 
 </div>

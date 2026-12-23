@@ -4,11 +4,11 @@
 
 <h1>UnRattle</h1>
 
-<h3>Entra Rattle. Sale Rust.</h3>
+<h3>Rattle encierra tu código. UnRattle lo libera.</h3>
 
-**Suelta Rattle → Exporta Rust estándar → Publica donde quieras. Sin ataduras a Bazel.**
+<p><b>Antiencierro por diseño: entra <code>.rt</code> + <code>BUILD.bazel</code>, sale Rust estándar + <code>Cargo.toml</code>.</b></p>
 
-<p>Anthropic lanzó Rattle. Nosotros construimos en Rust puro la escotilla de escape sin ataduras: suelta un proyecto o pega un enlace de GitHub y obtén en milisegundos un proyecto Cargo de Rust estándar que se ejecuta. Funciona en el navegador, sin instalar y sin subir nada, y <b>los 26/26 <code>first_programs</code> oficiales pasan byte a byte</b>.</p>
+<p>Anthropic lanzó Rattle y encerró el código en el dialecto <code>.rt</code> y la cadena de herramientas de Bazel. UnRattle existe para romper ese encierro. Escrito en Rust puro, quita la cáscara de Rattle en milisegundos y devuelve un proyecto Cargo de Rust estándar que compila y se ejecuta en cualquier parte, sin Rattle y sin Bazel. Funciona en el navegador, sin instalar y sin subir nada, y <b>los 26/26 <code>first_programs</code> oficiales coinciden byte a byte</b>.</p>
 
 <table>
   <tr>
@@ -23,11 +23,11 @@
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
 ```
 
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
-[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
+[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
 
 ### **[▶ Ejecútalo en el navegador](https://unrattle.online/playground/?lang=es&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=es)**
 
@@ -38,17 +38,17 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 <a href="https://unrattle.online/playground/?lang=es&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="Grabación real del Playground de UnRattle en WebAssembly local: conversión de word_frequency a Rust estándar, vista de Cargo.toml y MIGRATION.md, bloqueo línea por línea de contratos y descarga del ZIP de Cargo" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="Escenario de conversión de UnRattle: un proyecto Rattle .rt con BUILD.bazel se escanea línea a línea y se convierte en un proyecto Cargo de Rust estándar; la salida de cargo run es idéntica byte a byte; el modo estricto fija los bloqueos de pruebas en las líneas 3 y 5" />
   </picture>
 </a>
 <br />
-<sub>Grabación real en WebAssembly local: conversión en tiempo real de <code>word_frequency</code> (Rust, <code>Cargo.toml</code>, <code>MIGRATION.md</code> y Cargo ZIP) junto con bloqueo línea por línea en <code>rejected/contract</code>. No se sube nada: haz clic para probarlo en vivo.</sub>
+<sub>Grabado del escenario de conversión de la web: <b>Word Frequency</b> se deshace de <code>#![dialect(Rust)]</code> y <code>BUILD.bazel</code> y se ejecuta idéntico byte a byte, <b>Nested Crate</b> se convierte en una dependencia path de Cargo y <b>Proof Blocker</b> fija las líneas 3 y 5 de <code>contract.rt</code> en modo estricto. Haz clic para probarlo en el Playground.</sub>
 
 <br /><br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="Antes: un proyecto Rattle .rt atado a Bazel. Después: un proyecto Cargo de Rust estándar con bloqueos archivo:línea" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="Encerrado: un proyecto Rattle .rt atado a BUILD.bazel. Liberado: un proyecto Cargo de Rust estándar con salida de cargo run idéntica byte a byte y bloqueos por file:line" />
 </picture>
 
 </div>

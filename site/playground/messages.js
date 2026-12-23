@@ -396,8 +396,8 @@ export const TEXT = {
 
 export const FIRST = {
   en: {
-    heading: "Rattle in. Rust out.",
-    intro: "Anthropic shipped Rattle; UnRattle is the escape hatch. Drop a .rt project or paste a GitHub link and get a runnable standard Rust Cargo project in your browser. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.",
+    heading: "Rattle locks code in. UnRattle breaks it out.",
+    intro: "Anthropic's Rattle locks your code into the .rt dialect and the Bazel toolchain. UnRattle is built against that lock-in: in milliseconds it strips the shell and hands back a standard Rust Cargo project that compiles and runs anywhere. Local WebAssembly, nothing uploaded, 26/26 official first_programs byte-identical.",
     run: 'Run word_frequency', own: 'Open your own project',
     source: 'Read the original Rattle source.', rust: 'See the generated Rust.', report: 'Review what the converter changed.',
     cargo: 'Download Cargo ZIP', zip: 'Download the sample Cargo ZIP',
@@ -405,8 +405,8 @@ export const FIRST = {
     retry: 'Retry conversion',
   },
   'zh-CN': {
-    heading: "Rattle 进，Rust 出。",
-    intro: "Anthropic 发布了 Rattle，UnRattle 就是零锁定逃生舱。拖入 .rt 项目或粘贴 GitHub 链接，浏览器里直接导出可运行的标准 Rust Cargo 工程。本地 WebAssembly，零安装零上传，26/26 官方入门示例逐字节通关。",
+    heading: "Rattle 锁住代码，UnRattle 破壳放生。",
+    intro: "Anthropic 推出 Rattle，把代码锁进 .rt 方言与 Bazel 工具链。UnRattle 专治锁定：毫秒级破壳剥离，直接还原成可编译、可随处运行的纯标准 Rust Cargo 工程。本地 WebAssembly，零上传，26/26 官方入门示例逐字节一致。",
     run: '运行 word_frequency', own: '打开自己的项目',
     source: '阅读原始 Rattle 源码。', rust: '查看生成的 Rust。', report: '核对转换改了哪些地方。',
     cargo: '下载 Cargo ZIP', zip: '下载示例 Cargo ZIP',
@@ -414,8 +414,8 @@ export const FIRST = {
     retry: '重试转换',
   },
   'zh-TW': {
-    heading: "Rattle 進，Rust 出。",
-    intro: "Anthropic 發布了 Rattle，UnRattle 就是零綁定逃生艙。拖入 .rt 專案或貼上 GitHub 連結，瀏覽器裡直接匯出可執行的標準 Rust Cargo 專案。本機 WebAssembly，免安裝零上傳，26/26 官方入門範例逐位元組通關。",
+    heading: "Rattle 鎖住程式碼，UnRattle 破殼放生。",
+    intro: "Anthropic 推出 Rattle，把程式碼鎖進 .rt 方言與 Bazel 工具鏈。UnRattle 專治綁定：毫秒級破殼剝離，直接還原成可編譯、可隨處執行的純標準 Rust Cargo 專案。本機 WebAssembly，零上傳，26/26 官方入門範例逐位元組一致。",
     run: '執行 word_frequency', own: '開啟自己的專案',
     source: '閱讀原始 Rattle 原始碼。', rust: '查看產生的 Rust。', report: '檢視轉換改了哪些地方。',
     cargo: '下載 Cargo ZIP', zip: '下載範例 Cargo ZIP',
@@ -423,8 +423,8 @@ export const FIRST = {
     retry: '重試轉換',
   },
   ja: {
-    heading: "Rattle を入れて、Rust を出す。",
-    intro: "Anthropic が Rattle を出した。UnRattle はロックインなしの脱出ハッチだ。.rt プロジェクトを落とすか GitHub リンクを貼るだけで、動く標準 Rust の Cargo プロジェクトがブラウザで手に入る。ローカル WebAssembly、アップロードなし、公式 first_programs 26/26 がバイト単位で一致。",
+    heading: "Rattle はコードを閉じ込める。UnRattle は解き放つ。",
+    intro: "Anthropic の Rattle は、コードを .rt 方言と Bazel ツールチェーンに閉じ込める。UnRattle はそのロックインを壊すための道具だ。ミリ秒で殻を剥がし、どこでもビルドして動く標準 Rust の Cargo プロジェクトに戻す。ローカル WebAssembly、アップロードなし、公式 first_programs 26/26 がバイト単位で一致。",
     run: 'word_frequency を変換', own: '自分のプロジェクトを開く',
     source: '元の Rattle ソースを読む。', rust: '生成された Rust を見る。', report: '変換内容を確認する。',
     cargo: 'Cargo ZIP をダウンロード', zip: 'サンプルの Cargo ZIP をダウンロード',
@@ -432,8 +432,8 @@ export const FIRST = {
     retry: '変換を再試行',
   },
   ko: {
-    heading: "Rattle을 넣고, Rust를 꺼낸다.",
-    intro: "Anthropic이 Rattle을 냈다. UnRattle은 종속 없는 탈출구다. .rt 프로젝트를 넣거나 GitHub 링크를 붙이면 브라우저에서 바로 실행되는 표준 Rust Cargo 프로젝트가 나온다. 로컬 WebAssembly, 업로드 없음, 공식 first_programs 26/26 바이트 단위 일치.",
+    heading: "Rattle은 코드를 가둔다. UnRattle은 풀어 준다.",
+    intro: "Anthropic의 Rattle은 코드를 .rt 방언과 Bazel 툴체인에 가둔다. UnRattle은 그 종속을 깨기 위해 만들었다. 밀리초 만에 껍데기를 벗겨 어디서나 컴파일되고 실행되는 표준 Rust Cargo 프로젝트로 되돌린다. 로컬 WebAssembly, 업로드 없음, 공식 first_programs 26/26 바이트 단위 일치.",
     run: 'word_frequency 실행', own: '내 프로젝트 열기',
     source: '원본 Rattle 소스를 읽어 보세요.', rust: '생성된 Rust를 확인하세요.', report: '변환 과정에서 바뀐 내용을 검토하세요.',
     cargo: 'Cargo ZIP 다운로드', zip: '예제 Cargo ZIP 다운로드',
@@ -441,8 +441,8 @@ export const FIRST = {
     retry: '변환 다시 시도',
   },
   es: {
-    heading: "Entra Rattle. Sale Rust.",
-    intro: "Anthropic publicó Rattle; UnRattle es la vía de escape. Suelta un proyecto .rt o pega un enlace de GitHub y obtén en el navegador un proyecto Cargo de Rust estándar que se ejecuta. WebAssembly local, cero subidas, 26/26 first_programs oficiales idénticos byte a byte.",
+    heading: "Rattle encierra tu código. UnRattle lo libera.",
+    intro: "Rattle, de Anthropic, encierra tu código en el dialecto .rt y la cadena de herramientas de Bazel. UnRattle existe para romper ese encierro: en milisegundos quita la cáscara y devuelve un proyecto Cargo de Rust estándar que compila y se ejecuta en cualquier parte. WebAssembly local, cero subidas, 26/26 first_programs oficiales idénticos byte a byte.",
     run: 'Ejecutar word_frequency', own: 'Abre tu propio proyecto',
     source: 'Lee el código Rattle original.', rust: 'Consulta el Rust generado.', report: 'Revisa los cambios de la conversión.',
     cargo: 'Descargar ZIP de Cargo', zip: 'Descargar el ZIP de Cargo del ejemplo',
@@ -450,8 +450,8 @@ export const FIRST = {
     retry: 'Reintentar la conversión',
   },
   de: {
-    heading: "Rattle rein. Rust raus.",
-    intro: "Anthropic hat Rattle veröffentlicht; UnRattle ist der Notausgang. .rt-Projekt ablegen oder GitHub-Link einfügen und im Browser ein lauffähiges Standard-Rust-Cargo-Projekt erhalten. Lokales WebAssembly, kein Upload, 26/26 offizielle first_programs bytegleich.",
+    heading: "Rattle sperrt Code ein. UnRattle bricht ihn raus.",
+    intro: "Anthropics Rattle sperrt deinen Code in den .rt-Dialekt und die Bazel-Toolchain. UnRattle ist gegen diesen Lock-in gebaut: In Millisekunden entfernt es die Hülle und liefert ein Standard-Rust-Cargo-Projekt, das überall kompiliert und läuft. Lokales WebAssembly, kein Upload, 26/26 offizielle first_programs bytegleich.",
     run: 'word_frequency starten', own: 'Eigenes Projekt öffnen',
     source: 'Lies den ursprünglichen Rattle-Code.', rust: 'Sieh dir den erzeugten Rust-Code an.', report: 'Prüfe die Änderungen der Konvertierung.',
     cargo: 'Cargo-ZIP herunterladen', zip: 'Cargo-ZIP des Beispiels herunterladen',
@@ -459,8 +459,8 @@ export const FIRST = {
     retry: 'Konvertierung erneut versuchen',
   },
   fr: {
-    heading: "Rattle entre. Rust sort.",
-    intro: "Anthropic a sorti Rattle ; UnRattle est la sortie de secours. Déposez un projet .rt ou collez un lien GitHub et obtenez dans le navigateur un projet Cargo en Rust standard qui s’exécute. WebAssembly local, rien n’est envoyé, 26/26 first_programs officiels identiques octet par octet.",
+    heading: "Rattle enferme votre code. UnRattle le libère.",
+    intro: "Rattle, d’Anthropic, enferme votre code dans le dialecte .rt et la chaîne d’outils Bazel. UnRattle est conçu contre ce verrouillage : en quelques millisecondes, il retire la coque et rend un projet Cargo en Rust standard qui compile et s’exécute partout. WebAssembly local, rien n’est envoyé, 26/26 first_programs officiels identiques octet par octet.",
     run: 'Lancer word_frequency', own: 'Ouvrir votre projet',
     source: 'Lisez le code Rattle d’origine.', rust: 'Consultez le Rust généré.', report: 'Vérifiez les changements apportés.',
     cargo: 'Télécharger le ZIP Cargo', zip: 'Télécharger le ZIP Cargo de l’exemple',

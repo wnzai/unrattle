@@ -4,11 +4,11 @@
 
 <h1>UnRattle</h1>
 
-<h3>Rattle을 넣고, Rust를 꺼낸다.</h3>
+<h3>Rattle은 코드를 가둔다. UnRattle은 풀어 준다.</h3>
 
-**Rattle 넣기 → 표준 Rust 내보내기 → 어디서나 배포. Bazel 종속 없음.**
+<p><b>처음부터 반종속: <code>.rt</code> + <code>BUILD.bazel</code>을 넣으면 표준 Rust + <code>Cargo.toml</code>이 나온다.</b></p>
 
-<p>Anthropic이 Rattle을 냈다. 그래서 순수 Rust로 종속 없는 탈출구를 만들었다. 프로젝트를 끌어다 놓거나 GitHub 링크를 붙이면 실행되는 표준 Rust Cargo 프로젝트가 밀리초 만에 나온다. 브라우저에서 열면 바로 돌아가고, 설치도 업로드도 없다. <b>공식 <code>first_programs</code> 26/26 바이트 단위 완벽 통과</b>.</p>
+<p>Anthropic은 Rattle을 내놓으며 코드를 <code>.rt</code> 방언과 Bazel 툴체인에 가뒀다. UnRattle은 그 종속을 깨기 위해 만들었다. 순수 Rust로 작성했고, 밀리초 만에 Rattle 껍데기를 벗겨 어디서나 컴파일되고 실행되는 표준 Rust Cargo 프로젝트로 되돌린다. Rattle도 Bazel도 필요 없다. 브라우저에서 열면 바로 돌아가고 설치도 업로드도 없다. <b>공식 <code>first_programs</code> 26/26 바이트 단위 일치</b>.</p>
 
 <table>
   <tr>
@@ -23,11 +23,11 @@
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install.sh | sh
 ```
 
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=e85d26&labelColor=14110e)](https://github.com/wnzai/unrattle/stargazers)
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=14110e&labelColor=14110e)](https://github.com/wnzai/unrattle/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=14110e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/built_with-Rust-e85d26?style=for-the-badge&logo=rust&logoColor=white&labelColor=14110e)](src)
-[![License](https://img.shields.io/badge/license-MIT-2f8a55?style=for-the-badge&labelColor=14110e)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&logo=github&color=2563eb&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/stargazers)
+[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=0a0a0a&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0a0a0a)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/built_with-Rust-2563eb?style=for-the-badge&logo=rust&logoColor=white&labelColor=0a0a0a)](src)
+[![License](https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
 
 ### **[▶ 브라우저에서 바로 실행](https://unrattle.online/playground/?lang=ko&example=word_frequency)** &nbsp;·&nbsp; **[🌐 unrattle.online](https://unrattle.online/?lang=ko)**
 
@@ -38,17 +38,17 @@ curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/main/scripts/install
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle Playground 로컬 WebAssembly 실시간 녹화: word_frequency 표준 Rust 변환, Cargo.toml 및 MIGRATION.md 확인, 줄 단위 계약 차단 감지, Cargo ZIP 다운로드" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 변환 스테이지: BUILD.bazel이 있는 Rattle .rt 프로젝트를 한 줄씩 스캔해 표준 Rust Cargo 프로젝트로 변환하고, cargo run 출력이 바이트 단위로 일치하며, strict 모드가 증명 차단 항목을 3행과 5행에 고정" />
   </picture>
 </a>
 <br />
-<sub>실제 로컬 WebAssembly 변환 녹화: <code>word_frequency</code> 실시간 표준 Rust 변환(<code>Cargo.toml</code>, <code>MIGRATION.md</code>, Cargo ZIP 포함)과 <code>rejected/contract</code> 줄 단위 차단 감지. 코드는 전송되지 않습니다. 클릭해 바로 체험해 보세요.</sub>
+<sub>공식 사이트 첫 화면의 변환 스테이지 녹화: <b>Word Frequency</b>는 <code>#![dialect(Rust)]</code>와 <code>BUILD.bazel</code>을 벗기고 바이트 단위로 같은 출력을 내고, <b>Nested Crate</b>는 Cargo path 의존성이 되며, <b>Proof Blocker</b>는 strict 모드에서 <code>contract.rt</code> 3행과 5행을 정확히 짚는다. 클릭하면 Playground에서 직접 해 볼 수 있다.</sub>
 
 <br /><br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="왼쪽: Bazel에 묶인 Rattle .rt 프로젝트. 오른쪽: file:line 차단 보고가 있는 표준 Rust Cargo 프로젝트" />
+  <img src="docs/assets/showcase-light.svg" width="960" alt="종속: BUILD.bazel에 묶인 Rattle .rt 프로젝트. 해방: cargo run 출력이 바이트 단위로 일치하고 file:line 차단 보고가 붙은 표준 Rust Cargo 프로젝트" />
 </picture>
 
 </div>
