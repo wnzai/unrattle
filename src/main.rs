@@ -577,7 +577,13 @@ fn build_crate_input_from_archive<R: Read + Seek>(
         if !is_source {
             continue;
         }
-        let text = read_archive_utf8(archive, idx);
+        let text = if extension(rel_path) == Some("antt") {
+            // `project::migrate` reports AnTT proof files by path without reading
+            // their contents; avoid decompressing large proof trees from ZIP archives.
+            Ok(String::new())
+        } else {
+            read_archive_utf8(archive, idx)
+        };
         files.push(SourceFile {
             path: PathBuf::from(rel),
             text,
@@ -1264,5 +1270,42 @@ mod archive_tests {
         );
         assert!(resolve_in_archive_symlink("a/b.rt", "../../../etc/passwd").is_none());
         assert!(resolve_in_archive_symlink("a/b.rt", "/etc/passwd").is_none());
+    }
+
+    #[test]
+    fn batch_archive_skips_decompressing_antt_payloads() {
+        let big_proof = vec![b'x'; 1024];
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "rattle-main/proofed/src/main.rt",
+                b"#![dialect(Rust)]\nfn main(){}\n",
+            ),
+            ("rattle-main/proofed/proofs/Big.antt", &big_proof),
+            (
+                "rattle-main/clean/src/main.rt",
+                b"#![dialect(Rust)]\nfn main(){}\n",
+            ),
+        ]);
+        let mut archive = ZipArchive::open(
+            Cursor::new(zip_bytes),
+            Limits {
+                max_entries: 100,
+                max_file_bytes: 512,
+                max_total_bytes: 512,
+            },
+        )
+        .unwrap();
+        let tmp = TempDirGuard::new("unrattle-antt-skip-test").unwrap();
+        let out = tmp.0.join("out");
+        let ok = migrate_archive(&mut archive, None, "rattle", &out, Mode::Strict, None).unwrap();
+        assert!(ok);
+        assert!(out.join("clean/Cargo.toml").is_file());
+        assert!(!out.join("proofed").exists());
+        let summary = fs::read_to_string(out.join("MIGRATION-SUMMARY.md")).unwrap();
+        assert!(summary.contains("proofs/Big.antt:1"), "{summary}");
+        assert!(
+            summary.contains("1/2 crate(s) converted (1 blocked)"),
+            "{summary}"
+        );
     }
 }
