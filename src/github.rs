@@ -233,7 +233,7 @@ pub(crate) fn fetch_archive(
             "--connect-timeout",
             "10",
             "--max-time",
-            "180",
+            "300",
             "--max-filesize",
             &max_str,
             "--write-out",
