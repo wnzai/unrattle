@@ -110,7 +110,10 @@ export async function github(value, signal, progress = () => {}) {
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
-    if (response.status === 403) throw Error('GitHub API rate limit (HTTP 403); retry later or use the CLI');
+    if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
+      throw Error('GitHub API rate limit exceeded (60/hr anonymous); wait for reset or use the CLI with GITHUB_TOKEN');
+    }
+    if (response.status === 403) throw Error('GitHub API rate limit or access denied (HTTP 403); retry later or use the CLI with GITHUB_TOKEN');
     if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
     return bounded(response.body, max, signal);
   }
@@ -126,34 +129,29 @@ export async function github(value, signal, progress = () => {}) {
   if (kind && (kind !== 'tree' || !ref)) {
     throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
   }
-  const api = 'https://api.github.com/repos/' + owner + '/' + repo;
-  let remaining = 16 * limit;
-  async function json(path) {
-    const bytes = await get(api + path, Math.min(remaining, 8 * limit));
-    remaining -= bytes.length;
-    return JSON.parse(new TextDecoder().decode(bytes));
-  }
-  const commit = await json('/commits/' + (ref || 'HEAD'));
   if (dir.length > 12) throw Error('Path too deep');
-  let sha = commit.commit.tree.sha;
-  for (const part of dir) {
-    const level = await json('/git/trees/' + sha);
-    sha = level.tree.find(e => e.type === 'tree' && e.path === part)?.sha;
-    if (!sha) throw Error('Directory missing');
-  }
-  const tree = await json('/git/trees/' + sha + '?recursive=1');
+  const effectiveRef = ref || 'HEAD';
+  const api = 'https://api.github.com/repos/' + owner + '/' + repo;
+  const treeSpec = dir.length ? effectiveRef + ':' + dir.join('/') : effectiveRef;
+  const treeBytes = await get(api + '/git/trees/' + encodeURIComponent(treeSpec) + '?recursive=1', 8 * limit);
+  const tree = JSON.parse(new TextDecoder().decode(treeBytes));
   if (tree.truncated) {
     throw Error('Repo tree too large for browser API; paste a /tree/<ref>/<subdir> link or use the CLI');
   }
-  if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw Error('Incomplete Git tree');
+  if (!Array.isArray(tree.tree)) throw Error('Incomplete Git tree');
 
   const selected = [];
+  const items = [];
   let total = 0;
   let sawSymlink = false;
   for (const entry of tree.tree) {
     const path = entry.path;
     if (!safePath(path)) throw Error('Select a smaller, regular source tree');
     if (!relevant(path) || entry.type === 'tree') continue;
+    if (path.endsWith('.antt')) {
+      items.push([(dir.at(-1) || repo) + '/' + path, new File([], path)]);
+      continue;
+    }
     if (entry.mode === '120000') {
       sawSymlink = true;
       continue;
@@ -165,16 +163,29 @@ export async function github(value, signal, progress = () => {}) {
     }
     selected.push([path, entry.size]);
   }
-  if (!selected.length && sawSymlink) {
+  if (!selected.length && !items.length && sawSymlink) {
     throw Error('Select a smaller, regular source tree');
   }
-  const items = [];
-  for (const [path, size] of selected) {
-    progress(items.length, selected.length);
-    const bytes = await get(raw + commit.sha + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'), size);
-    if (bytes.length !== size) throw Error('Incomplete source');
-    items.push([(dir.at(-1) || repo) + '/' + path, new File([bytes], path)]);
+  const concurrency = Math.min(6, Math.max(1, selected.length));
+  const fetched = new Array(selected.length);
+  let next = 0;
+  let done = 0;
+  progress(0, selected.length);
+  async function worker() {
+    while (next < selected.length) {
+      const idx = next++;
+      const [path, size] = selected[idx];
+      const bytes = await get(
+        raw + encodeURIComponent(effectiveRef) + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'),
+        size,
+      );
+      if (bytes.length !== size) throw Error('Incomplete source');
+      fetched[idx] = [(dir.at(-1) || repo) + '/' + path, new File([bytes], path)];
+      progress(++done, selected.length);
+    }
   }
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  items.push(...fetched);
   return local(items, signal);
 }
 

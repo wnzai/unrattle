@@ -34,8 +34,10 @@ Commands:
 Convert options:
   --check      Run cargo check offline after conversion.
   --run        Run cargo run offline. Only use trusted code, including URLs.
-  GitHub       Public HTTPS repo, /tree/<ref>/<dir> (codeload ZIP, max 256 MiB),
-               or blob/raw .rt URLs (max 1 MiB). Requires curl.
+  GitHub       Public HTTPS /tree/<ref>/<dir> and blob/raw .rt URLs fetch only needed
+               files via GitHub API + raw.githubusercontent.com (set GITHUB_TOKEN to
+               raise the 60/hr anonymous limit). Repository root URLs download a
+               codeload ZIP (max 256 MiB). Requires curl.
   --out <dir>  Defaults to a new sibling <name>-rs or ./<stem>-rs for URLs.
                An explicit path must be new or empty and outside the input. Existing files are never overwritten.
   --checked    Lower simple `requires`/`ensures` equality contracts to runtime assertions.
@@ -330,28 +332,44 @@ fn migrate(
         .map(github::parse)
         .transpose()?;
 
-    if let Some(github::Target::Archive {
+    if let Some(github::Target::Tree {
+        owner,
+        repo,
+        git_ref,
         subdir,
+        default_name,
+    }) = remote
+    {
+        let out = match output {
+            Some(out) => {
+                ensure_empty_or_new_out(&out)?;
+                out
+            }
+            None => default_out_for_name(&default_name)?,
+        };
+        let tree = github::download_tree(&owner, &repo, &git_ref, &subdir)?;
+        return migrate_fetched_tree(tree, &default_name, &out, mode, action);
+    }
+
+    if let Some(github::Target::Archive {
+        owner,
+        repo,
         zip_url,
         default_name,
         ..
     }) = remote
     {
         let out = match output {
-            Some(out) => out,
+            Some(out) => {
+                ensure_empty_or_new_out(&out)?;
+                out
+            }
             None => default_out_for_name(&default_name)?,
         };
-        let temp = github::download_archive(&zip_url)?;
+        let temp = github::download_archive_for_repo(&owner, &repo, &zip_url)?;
         let file = temp.open()?;
         let mut archive = ZipArchive::open(file, Limits::default()).map_err(Failure)?;
-        return migrate_archive(
-            &mut archive,
-            subdir.as_deref(),
-            &default_name,
-            &out,
-            mode,
-            action,
-        );
+        return migrate_archive(&mut archive, None, &default_name, &out, mode, action);
     }
 
     let (source, remote_file_url) = match &remote {
@@ -359,7 +377,7 @@ fn migrate(
             (Path::new(filename.as_str()), Some(url.as_str()))
         }
         None => (input, None),
-        Some(github::Target::Archive { .. }) => unreachable!(),
+        Some(github::Target::Archive { .. } | github::Target::Tree { .. }) => unreachable!(),
     };
     let out = if let Some(out) = output {
         out
@@ -455,11 +473,59 @@ fn migrate_single_input(
     Ok(ok)
 }
 
-// ---------- GitHub ZIP archive crate discovery & batch conversion ----------
+// ---------- Remote GitHub tree / ZIP archive crate discovery & batch conversion ----------
+
+trait SourceTree {
+    fn paths(&self) -> Vec<String>;
+    fn contains(&self, path: &str) -> bool;
+    fn read_utf8(&mut self, path: &str) -> Result<String, String>;
+}
+
+struct ZipSource<'a, R: Read + Seek> {
+    archive: &'a mut ZipArchive<R>,
+    index_map: BTreeMap<String, usize>,
+}
+
+impl<R: Read + Seek> SourceTree for ZipSource<'_, R> {
+    fn paths(&self) -> Vec<String> {
+        self.index_map.keys().cloned().collect()
+    }
+
+    fn contains(&self, path: &str) -> bool {
+        self.index_map.contains_key(path)
+    }
+
+    fn read_utf8(&mut self, path: &str) -> Result<String, String> {
+        let Some(&idx) = self.index_map.get(path) else {
+            return Err("file not found in archive".to_owned());
+        };
+        read_archive_utf8(self.archive, idx)
+    }
+}
+
+struct MemorySource {
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl SourceTree for MemorySource {
+    fn paths(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
+    fn contains(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
+    fn read_utf8(&mut self, path: &str) -> Result<String, String> {
+        let Some(bytes) = self.files.get(path) else {
+            return Err("file not found in downloaded tree".to_owned());
+        };
+        String::from_utf8(bytes.clone()).map_err(|_| "file is not valid UTF-8".to_owned())
+    }
+}
 
 fn has_hidden_or_target(rel: &str) -> bool {
-    rel.split('/')
-        .any(|seg| seg.starts_with('.') || seg == "target")
+    github::has_hidden_or_target(rel)
 }
 
 fn build_bazel_has_rattle_rule(text: &str) -> bool {
@@ -510,9 +576,9 @@ fn read_archive_utf8<R: Read + Seek>(
     String::from_utf8(bytes).map_err(|_| "file is not valid UTF-8".to_owned())
 }
 
-fn build_crate_input_from_archive<R: Read + Seek>(
-    archive: &mut ZipArchive<R>,
-    index_map: &BTreeMap<String, usize>,
+fn build_crate_input_from_source<S: SourceTree>(
+    source: &mut S,
+    all_paths: &[String],
     crate_dir: &str,
     package: String,
     other_crates: &BTreeSet<String>,
@@ -526,7 +592,7 @@ fn build_crate_input_from_archive<R: Read + Seek>(
     // Direct nested library crates (`<child>/src/lib.{rt,rs}`) are included so
     // `project::migrate` can lower them into Cargo path dependencies.
     let mut direct_nested_libs: BTreeSet<String> = BTreeSet::new();
-    for path in index_map.keys() {
+    for path in all_paths {
         let Some(rel) = path.strip_prefix(&prefix) else {
             continue;
         };
@@ -540,7 +606,7 @@ fn build_crate_input_from_archive<R: Read + Seek>(
     let mut files: Vec<SourceFile> = Vec::new();
     let mut included_paths: BTreeSet<String> = BTreeSet::new();
 
-    for (full_path, &idx) in index_map {
+    for full_path in all_paths {
         let Some(rel) = full_path.strip_prefix(&prefix) else {
             continue;
         };
@@ -568,7 +634,7 @@ fn build_crate_input_from_archive<R: Read + Seek>(
         }
 
         if rel == "BUILD.bazel" {
-            build_bazel = read_archive_utf8(archive, idx).ok();
+            build_bazel = source.read_utf8(full_path).ok();
             continue;
         }
         let rel_path = Path::new(rel);
@@ -582,7 +648,7 @@ fn build_crate_input_from_archive<R: Read + Seek>(
             // their contents; avoid decompressing large proof trees from ZIP archives.
             Ok(String::new())
         } else {
-            read_archive_utf8(archive, idx)
+            source.read_utf8(full_path)
         };
         files.push(SourceFile {
             path: PathBuf::from(rel),
@@ -605,8 +671,8 @@ fn build_crate_input_from_archive<R: Read + Seek>(
                 continue;
             }
             let full = format!("{prefix}{rel_str}");
-            if let Some(&idx) = index_map.get(&full) {
-                let text = read_archive_utf8(archive, idx);
+            if source.contains(&full) {
+                let text = source.read_utf8(&full);
                 files.push(SourceFile { path: rel, text });
                 included_paths.insert(rel_str);
                 added = true;
@@ -694,32 +760,21 @@ fn first_blocker_summary(migration: &project::Migration) -> String {
 }
 
 fn resolve_in_archive_symlink(link_path: &str, target: &str) -> Option<String> {
-    if target.is_empty()
-        || target.len() > 512
-        || target.starts_with('/')
-        || target.contains('\\')
-        || target.contains(':')
-        || target.bytes().any(|b| b < 0x20 || b == 0x7f)
-    {
-        return None;
+    github::resolve_relative_symlink(link_path, target)
+}
+
+pub(crate) fn migrate_fetched_tree(
+    tree: github::FetchedTree,
+    default_name: &str,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+) -> Result<bool, Failure> {
+    if tree.files.is_empty() {
+        return Err(Failure("no source files found in GitHub directory".into()));
     }
-    let mut parts: Vec<&str> = link_path
-        .rsplit_once('/')
-        .map(|(dir, _)| dir.split('/').filter(|s| !s.is_empty()).collect())
-        .unwrap_or_default();
-    for seg in target.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            other => parts.push(other),
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    Some(parts.join("/"))
+    let mut source = MemorySource { files: tree.files };
+    migrate_source_tree(&mut source, default_name, out, mode, action)
 }
 
 pub(crate) fn migrate_archive<R: Read + Seek>(
@@ -797,6 +852,19 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
         return Err(Failure("no source files found in GitHub archive".into()));
     }
 
+    let mut source = ZipSource { archive, index_map };
+    migrate_source_tree(&mut source, default_name, out, mode, action)
+}
+
+fn migrate_source_tree<S: SourceTree>(
+    source: &mut S,
+    default_name: &str,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+) -> Result<bool, Failure> {
+    let all_paths = source.paths();
+
     // Check whether the requested root directory is itself a single crate.
     let root_has_conventional = [
         "src/main.rt",
@@ -809,15 +877,16 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
         "lib.rs",
     ]
     .iter()
-    .any(|p| index_map.contains_key(*p));
+    .any(|p| source.contains(p));
 
-    let root_has_bazel_rule = index_map
-        .get("BUILD.bazel")
-        .and_then(|&idx| read_archive_utf8(archive, idx).ok())
+    let root_has_bazel_rule = source
+        .contains("BUILD.bazel")
+        .then(|| source.read_utf8("BUILD.bazel").ok())
+        .flatten()
         .is_some_and(|text| build_bazel_has_rattle_rule(&text));
 
-    let top_level_sources: Vec<&String> = index_map
-        .keys()
+    let top_level_sources: Vec<&String> = all_paths
+        .iter()
         .filter(|p| {
             !p.contains('/') && matches!(extension(Path::new(p.as_str())), Some("rt" | "rs"))
         })
@@ -826,8 +895,8 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
     // Discover Rattle crate directories across the tree.
     let mut crate_dirs: BTreeSet<String> = BTreeSet::new();
     let mut dirs_with_sources: BTreeSet<String> = BTreeSet::new();
-    let mut bazel_entries: Vec<(String, usize)> = Vec::new();
-    for (path, &idx) in &index_map {
+    let mut bazel_entries: Vec<(String, String)> = Vec::new();
+    for path in &all_paths {
         if matches!(extension(Path::new(path.as_str())), Some("rt" | "rs")) {
             if let Some((parent, _)) = path.rsplit_once("/src/") {
                 dirs_with_sources.insert(parent.to_owned());
@@ -848,16 +917,16 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
             crate_dirs.insert(dir.to_owned());
         }
         if path == "BUILD.bazel" {
-            bazel_entries.push((String::new(), idx));
+            bazel_entries.push((String::new(), path.clone()));
         } else if let Some(dir) = path.strip_suffix("/BUILD.bazel") {
-            bazel_entries.push((dir.to_owned(), idx));
+            bazel_entries.push((dir.to_owned(), path.clone()));
         }
     }
-    for (dir, idx) in bazel_entries {
+    for (dir, bazel_path) in bazel_entries {
         if crate_dirs.contains(&dir) || !dirs_with_sources.contains(&dir) {
             continue;
         }
-        if let Ok(text) = read_archive_utf8(archive, idx)
+        if let Ok(text) = source.read_utf8(&bazel_path)
             && build_bazel_has_rattle_rule(&text)
         {
             crate_dirs.insert(dir);
@@ -871,7 +940,7 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
     if root_is_single_crate {
         let package = project::package_name(Some(default_name));
         let empty = BTreeSet::new();
-        let data = build_crate_input_from_archive(archive, &index_map, "", package, &empty)?;
+        let data = build_crate_input_from_source(source, &all_paths, "", package, &empty)?;
         return migrate_single_input(data, out, mode, action);
     }
 
@@ -884,7 +953,7 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
     }
     if crate_dirs.is_empty() {
         return Err(Failure(
-            "no Rattle crates found in GitHub archive (expected BUILD.bazel with rattle_binary/rattle_library or src/main.rt / src/lib.rt)"
+            "no Rattle crates found in GitHub source (expected BUILD.bazel with rattle_binary/rattle_library or src/main.rt / src/lib.rt)"
                 .into(),
         ));
     }
@@ -925,7 +994,7 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
         let pkg_hint = crate_dir.rsplit('/').next().unwrap_or(default_name);
         let package = project::package_name(Some(pkg_hint));
         let data =
-            build_crate_input_from_archive(archive, &index_map, crate_dir, package, &crate_dirs)?;
+            build_crate_input_from_source(source, &all_paths, crate_dir, package, &crate_dirs)?;
         let migration = project::migrate(data, mode);
 
         if migration.write {
@@ -1303,6 +1372,63 @@ mod archive_tests {
         assert!(!out.join("proofed").exists());
         let summary = fs::read_to_string(out.join("MIGRATION-SUMMARY.md")).unwrap();
         assert!(summary.contains("proofs/Big.antt:1"), "{summary}");
+        assert!(
+            summary.contains("1/2 crate(s) converted (1 blocked)"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn fetched_tree_converts_single_and_multi_crate_directories() {
+        let mut single_files = BTreeMap::new();
+        single_files.insert(
+            "BUILD.bazel".to_owned(),
+            b"program_test(name = \"wf\", deps = [\"//library/std\"])\n".to_vec(),
+        );
+        single_files.insert(
+            "src/main.rt".to_owned(),
+            b"#![dialect(Rust)]\nfn main() { println!(\"fast\"); }\n".to_vec(),
+        );
+        single_files.insert("expected.txt".to_owned(), b"fast\n".to_vec());
+        let tmp = TempDirGuard::new("unrattle-tree-single").unwrap();
+        let out = tmp.0.join("wf-rs");
+        let ok = migrate_fetched_tree(
+            github::FetchedTree {
+                files: single_files,
+            },
+            "wf",
+            &out,
+            Mode::Strict,
+            None,
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(out.join("Cargo.toml").is_file());
+        assert!(out.join("src/main.rs").is_file());
+
+        let mut multi_files = BTreeMap::new();
+        multi_files.insert(
+            "alpha/src/main.rt".to_owned(),
+            b"#![dialect(Rust)]\nfn main() {}\n".to_vec(),
+        );
+        multi_files.insert(
+            "beta/src/main.rt".to_owned(),
+            b"#![dialect(Rust)]\nfn main() {}\n".to_vec(),
+        );
+        multi_files.insert("beta/proofs/P.antt".to_owned(), Vec::new());
+        let out_multi = tmp.0.join("multi-rs");
+        let ok = migrate_fetched_tree(
+            github::FetchedTree { files: multi_files },
+            "examples",
+            &out_multi,
+            Mode::Strict,
+            None,
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(out_multi.join("alpha/Cargo.toml").is_file());
+        assert!(!out_multi.join("beta").exists());
+        let summary = fs::read_to_string(out_multi.join("MIGRATION-SUMMARY.md")).unwrap();
         assert!(
             summary.contains("1/2 crate(s) converted (1 blocked)"),
             "{summary}"

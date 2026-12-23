@@ -4,12 +4,12 @@ import './stage.js';
 
 const translations = {
   "zh-CN": {
-    "eyebrow": "v0.6.1 · 纯 Rust &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · 纯 Rust &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "行",
     "hudExact": "逐字节一致 ✓",
     "vsTitle": "Rattle 工具链 vs UnRattle",
-    "vsMeta": "实测数据 · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "实测数据 · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "需要安装的东西",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + Rattle 仓库 + C++/Rust 工具链",
@@ -136,12 +136,12 @@ const translations = {
     "repo": "GitHub 源码"
   },
   "zh-TW": {
-    "eyebrow": "v0.6.1 · 純 Rust &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · 純 Rust &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "行",
     "hudExact": "逐位元組一致 ✓",
     "vsTitle": "Rattle 工具鏈 vs UnRattle",
-    "vsMeta": "實測數據 · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "實測數據 · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "需要安裝的項目",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + Rattle 儲存庫 + C++/Rust 工具鏈",
@@ -268,12 +268,12 @@ const translations = {
     "repo": "GitHub 原始碼"
   },
   "ja": {
-    "eyebrow": "v0.6.1 · 純 Rust &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · 純 Rust &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "行",
     "hudExact": "バイト単位で一致 ✓",
     "vsTitle": "Rattle ツールチェーン vs UnRattle",
-    "vsMeta": "実測値 · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "実測値 · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "インストールが必要なもの",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + Rattle リポジトリ + C++/Rust ツールチェーン",
@@ -400,12 +400,12 @@ const translations = {
     "repo": "GitHub のソース"
   },
   "ko": {
-    "eyebrow": "v0.6.1 · 순수 Rust &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · 순수 Rust &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "줄",
     "hudExact": "바이트 단위 일치 ✓",
     "vsTitle": "Rattle 툴체인 vs UnRattle",
-    "vsMeta": "실측 · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "실측 · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "설치가 필요한 항목",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + Rattle 저장소 + C++/Rust 툴체인",
@@ -532,12 +532,12 @@ const translations = {
     "repo": "GitHub 소스"
   },
   "es": {
-    "eyebrow": "v0.6.1 · Rust puro y WASM · MIT",
+    "eyebrow": "v0.6.2 · Rust puro y WASM · MIT",
     "starLabel": "Star",
     "hudLines": "líneas",
     "hudExact": "idéntico byte a byte ✓",
     "vsTitle": "Toolchain de Rattle vs UnRattle",
-    "vsMeta": "Medido · v0.6.1 y anthropics/rattle@3237c14",
+    "vsMeta": "Medido · v0.6.2 y anthropics/rattle@3237c14",
     "vsInstallK": "Qué necesitas instalar",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + repositorio Rattle + toolchain C++/Rust",
@@ -664,12 +664,12 @@ const translations = {
     "repo": "Código en GitHub"
   },
   "de": {
-    "eyebrow": "v0.6.1 · Reines Rust &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · Reines Rust &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "Zeilen",
     "hudExact": "bytegleich ✓",
     "vsTitle": "Rattle-Toolchain vs UnRattle",
-    "vsMeta": "Gemessen · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "Gemessen · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "Was installiert werden muss",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + Rattle-Checkout + C++/Rust-Toolchain",
@@ -796,12 +796,12 @@ const translations = {
     "repo": "Quellcode auf GitHub"
   },
   "fr": {
-    "eyebrow": "v0.6.1 · Rust pur &amp; WASM · MIT",
+    "eyebrow": "v0.6.2 · Rust pur &amp; WASM · MIT",
     "starLabel": "Star",
     "hudLines": "lignes",
     "hudExact": "identique octet par octet ✓",
     "vsTitle": "Chaîne Rattle vs UnRattle",
-    "vsMeta": "Mesuré · v0.6.1 &amp; anthropics/rattle@3237c14",
+    "vsMeta": "Mesuré · v0.6.2 &amp; anthropics/rattle@3237c14",
     "vsInstallK": "Ce qu’il faut installer",
     "vsRattleTag": "Rattle / Bazel",
     "vsInstallOld": "Bazel + dépôt Rattle + chaîne C++/Rust",
