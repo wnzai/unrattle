@@ -11,7 +11,7 @@ text{font:13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-spac
 <circle cx="22" cy="22" r="6" fill="#ff5f57"/><circle cx="42" cy="22" r="6" fill="#febc2e"/><circle cx="62" cy="22" r="6" fill="#28c840"/>
 <text x="500" y="27" text-anchor="middle" class="title">unrattle — recorded session</text>
 <line x1="0" y1="44" x2="1000" y2="44" stroke="#2c323d"/>
-<text x="24" y="81" class="title"># 1. UnRattle  /  Rattle → Rust 2024</text>
+<text x="24" y="81" class="title"># 1. UnRattle  /  Rattle → Standard Rust Cargo</text>
 <text x="24" y="100" class="cmd"><tspan class="p">$ </tspan>unrattle new hello &amp;&amp; unrattle hello --run</text>
 <text x="24" y="119" class="out">Wrote an example Rattle crate to hello/src/. Next:</text>
 <text x="24" y="138" class="out">  unrattle convert hello --out hello-rs</text>

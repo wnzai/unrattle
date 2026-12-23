@@ -1,59 +1,72 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="t d">
-<title id="t">UnRattle: Rattle .rt to Rust 2024 Cargo project</title>
-<desc id="d">UnRattle flat mark, real word_frequency .rt to .rs conversion snippet with Cargo ZIP export, 76/97 upstream programs matching stdout, and note that proofs do not carry over.</desc>
+<title id="t">UnRattle: Break out of Rattle lock-in to standard Rust Cargo projects</title>
+<desc id="d">UnRattle flat mark, real word_frequency .rt to .rs conversion snippet with Cargo ZIP export, 26/26 official first_programs byte-identical, 84/97 upstream runnable programs with 0 failures, and 690 crates converted in 3.92 s.</desc>
+<defs>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+    <circle cx="1.5" cy="1.5" r="1" fill="#ffffff" fill-opacity="0.06"/>
+  </pattern>
+  <radialGradient id="glow" cx="78%" cy="22%" r="48%">
+    <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.22"/>
+    <stop offset="100%" stop-color="#0b0b0e" stop-opacity="0"/>
+  </radialGradient>
+</defs>
 <style>
-.sans{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.sans{font-family:ui-sans-serif,system-ui,-apple-system,"SF Pro Display","Inter","Segoe UI",Helvetica,Arial,sans-serif}
+.mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
 </style>
-<rect width="1280" height="640" fill="#0f1115"/>
+<rect width="1280" height="640" fill="#0b0b0e"/>
+<rect width="1280" height="640" fill="url(#dots)"/>
+<rect width="1280" height="640" fill="url(#glow)"/>
 
-<!-- Header: existing flat mark + wordmark + version -->
+<!-- Header: flat mark + wordmark + pill -->
 <g transform="translate(72 56) scale(1.375)">
-  <rect x="1" y="1" width="62" height="62" rx="13" fill="#17191d" stroke="#3a3f4a" stroke-width="2"/>
-  <rect x="7" y="22" width="10" height="20" rx="5" fill="#e6e6ec"/>
-  <rect x="20" y="15" width="12" height="34" rx="6" fill="#e6e6ec"/>
-  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="#141419" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="2"/>
+  <rect x="7" y="22" width="10" height="20" rx="5" fill="#f4f4f8"/>
+  <rect x="20" y="15" width="12" height="34" rx="6" fill="#f4f4f8"/>
+  <path d="M38 15 L54 32 L38 49" fill="none" stroke="#60a5fa" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
-<text x="184" y="122" class="sans" font-size="68" font-weight="800" letter-spacing="-1.5" fill="#e6e6ec"><tspan fill="#60a5fa">Un</tspan>Rattle</text>
-<text x="72" y="184" class="sans" font-size="30" font-weight="600" fill="#e8ebf1">Convert Rattle <tspan class="mono" font-size="27" fill="#e6e6ec">.rt</tspan> into a runnable Rust 2024 Cargo project.</text>
+<text x="184" y="122" class="sans" font-size="68" font-weight="800" letter-spacing="-2.4" fill="#f4f4f8"><tspan fill="#60a5fa">Un</tspan>Rattle</text>
+<text x="72" y="186" class="sans" font-size="30" font-weight="650" letter-spacing="-0.6" fill="#e6e6ec">Rattle locks code in. UnRattle breaks it out — standard Rust Cargo in milliseconds.</text>
 
-<!-- Cargo ZIP pill (orange reserved for primary output action) -->
-<rect x="1008" y="72" width="200" height="52" rx="26" fill="#60a5fa"/>
-<text x="1108" y="106" text-anchor="middle" class="sans" font-size="23" font-weight="700" fill="#101216">Cargo ZIP ↓</text>
+<rect x="976" y="72" width="232" height="52" rx="26" fill="#f4f4f8"/>
+<text x="1092" y="106" text-anchor="middle" class="sans" font-size="22" font-weight="700" fill="#0b0b0e">Try Live WASM →</text>
 
-<!-- Real word_frequency .rt -> .rs side-by-side panels -->
-<!-- Left panel: Rattle .rt -->
-<rect x="72" y="226" width="540" height="252" rx="14" fill="#171a21" stroke="#2c323d" stroke-width="1.5"/>
-<rect x="72" y="226" width="540" height="48" rx="14" fill="#13161c"/>
-<line x1="72" y1="274" x2="612" y2="274" stroke="#2c323d" stroke-width="1.5"/>
-<text x="96" y="257" class="mono" font-size="19" font-weight="600" fill="#e8ebf1">word_frequency/src/main.rt</text>
-<text x="588" y="257" text-anchor="end" class="sans" font-size="17" fill="#8f98a8">Rattle</text>
+<!-- Side-by-side conversion panels -->
+<rect x="72" y="226" width="540" height="252" rx="16" fill="#141419" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5"/>
+<rect x="72" y="226" width="540" height="48" rx="16" fill="#101015"/>
+<line x1="72" y1="274" x2="612" y2="274" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>
+<text x="96" y="257" class="mono" font-size="18.5" font-weight="600" fill="#e6e6ec">word_frequency/src/main.rt</text>
+<text x="588" y="257" text-anchor="end" class="sans" font-size="16" fill="#8e8e9e">Locked · Rattle</text>
 
-<text x="96" y="318" class="mono" font-size="20" fill="#93c5fd">#![dialect(Rust)]</text>
-<text x="96" y="362" class="mono" font-size="20" fill="#a9b1bf">#[derive(Debug)]</text>
-<text x="96" y="394" class="mono" font-size="20" fill="#e8ebf1"><tspan fill="#93c5fd">struct</tspan> WordCount {</text>
-<text x="120" y="426" class="mono" font-size="20" fill="#d8dde7">word: String, count: usize,</text>
-<text x="96" y="458" class="mono" font-size="20" fill="#e8ebf1">}</text>
+<text x="96" y="318" class="mono" font-size="20" fill="#f87171">#![dialect(Rust)]</text>
+<line x1="96" y1="311" x2="300" y2="311" stroke="#f87171" stroke-opacity="0.55" stroke-width="1.5"/>
+<text x="96" y="362" class="mono" font-size="20" fill="#a1a1aa">#[derive(Debug)]</text>
+<text x="96" y="394" class="mono" font-size="20" fill="#f4f4f8"><tspan fill="#c4b5fd">struct</tspan> WordCount {</text>
+<text x="120" y="426" class="mono" font-size="20" fill="#d4d4de">word: String, count: usize,</text>
+<text x="96" y="458" class="mono" font-size="20" fill="#f4f4f8">}</text>
 
-<!-- Center thin chevron -->
-<path d="M629 338 L647 352 L629 366" fill="none" stroke="#60a5fa" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- Center bridge -->
+<circle cx="640" cy="352" r="24" fill="#141419" stroke="#60a5fa" stroke-width="2"/>
+<text x="640" y="359" text-anchor="middle" class="mono" font-size="17" font-weight="700" fill="#60a5fa">rs</text>
 
-<!-- Right panel: Rust 2024 .rs -->
-<rect x="668" y="226" width="540" height="252" rx="14" fill="#171a21" stroke="#2c323d" stroke-width="1.5"/>
-<rect x="668" y="226" width="540" height="48" rx="14" fill="#13161c"/>
-<line x1="668" y1="274" x2="1208" y2="274" stroke="#2c323d" stroke-width="1.5"/>
-<text x="692" y="257" class="mono" font-size="19" font-weight="600" fill="#e8ebf1">src/main.rs</text>
-<text x="1184" y="257" text-anchor="end" class="sans" font-size="17" fill="#34d399">Rust 2024 · Cargo.toml</text>
+<rect x="668" y="226" width="540" height="252" rx="16" fill="#141419" stroke="#3b82f6" stroke-opacity="0.35" stroke-width="1.5"/>
+<rect x="668" y="226" width="540" height="48" rx="16" fill="#101015"/>
+<line x1="668" y1="274" x2="1208" y2="274" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>
+<text x="692" y="257" class="mono" font-size="18.5" font-weight="600" fill="#f4f4f8">src/main.rs</text>
+<text x="1184" y="257" text-anchor="end" class="sans" font-size="16" font-weight="600" fill="#34d399">Standard Rust · Cargo.toml</text>
 
-<text x="692" y="318" class="mono" font-size="19" fill="#8f98a8">/* UnRattle: Rust dialect (2024). */</text>
-<text x="692" y="362" class="mono" font-size="20" fill="#a9b1bf">#[derive(Debug)]</text>
-<text x="692" y="394" class="mono" font-size="20" fill="#e8ebf1"><tspan fill="#93c5fd">struct</tspan> WordCount {</text>
-<text x="716" y="426" class="mono" font-size="20" fill="#d8dde7">word: String, count: usize,</text>
-<text x="692" y="458" class="mono" font-size="20" fill="#e8ebf1">}</text>
+<rect x="684" y="294" width="508" height="34" rx="6" fill="#3b82f6" fill-opacity="0.1"/>
+<text x="692" y="318" class="mono" font-size="19" fill="#8e8e9e">/* UnRattle: standard Rust Cargo. */</text>
+<text x="692" y="362" class="mono" font-size="20" fill="#a1a1aa">#[derive(Debug)]</text>
+<text x="692" y="394" class="mono" font-size="20" fill="#f4f4f8"><tspan fill="#c4b5fd">struct</tspan> WordCount {</text>
+<text x="716" y="426" class="mono" font-size="20" fill="#d4d4de">word: String, count: usize,</text>
+<text x="692" y="458" class="mono" font-size="20" fill="#f4f4f8">}</text>
 
-<!-- Footer divider & measured boundary -->
-<line x1="72" y1="518" x2="1208" y2="518" stroke="#2c323d" stroke-width="1.5"/>
-<text x="72" y="574" class="sans" font-size="38" font-weight="800" fill="#60a5fa">76/97</text>
-<text x="196" y="572" class="sans" font-size="24" fill="#e8ebf1">upstream programs match stdout</text>
-<text x="1208" y="572" text-anchor="end" class="sans" font-size="22" fill="#a9b1bf">CLI + WebAssembly · Proofs do not carry over</text>
+<!-- Footer divider & verified numbers -->
+<line x1="72" y1="518" x2="1208" y2="518" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1.5"/>
+<text x="72" y="574" class="sans" font-size="36" font-weight="800" fill="#34d399">26/26</text>
+<text x="182" y="572" class="sans" font-size="22" fill="#e6e6ec">official byte-identical</text>
+<text x="456" y="574" class="sans" font-size="36" font-weight="800" fill="#60a5fa">84/97</text>
+<text x="566" y="572" class="sans" font-size="22" fill="#e6e6ec">upstream · 0 fail</text>
+<text x="1208" y="572" text-anchor="end" class="sans" font-size="21" fill="#8e8e9e">690 crates in 3.92 s · Pure Rust / WASM</text>
 </svg>

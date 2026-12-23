@@ -4,74 +4,43 @@
 
 <br />
 
-<a href="https://unrattle.online/?lang=fr"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+<a href="https://unrattle.online/?lang=fr">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
+    <img src="docs/assets/banner-light.svg" width="100%" alt="UnRattle — Brisez le verrouillage Rattle et convertissez .rt + BUILD.bazel en projet Cargo Rust standard en quelques millisecondes" />
+  </picture>
+</a>
 
-# UnRattle
+<br />
 
-### **Rattle d’Anthropic enferme votre code. UnRattle le libère — sans Bazel, sans chaîne Rattle, transformez un projet `.rt` en Cargo standard en quelques secondes dans votre navigateur.**
+### **Rattle d’Anthropic enferme votre code derrière `.rt` et Bazel. UnRattle fait sauter le verrou en quelques millisecondes — vers Cargo standard, directement dans votre navigateur.**
 
-**Rust pur · Zéro installation · Zéro envoi — `26/26` `first_programs` officiels identiques octet par octet, `84/97` programmes exécutables upstream avec `0` échec de compilation et `0` écart de sortie, `690` crates (`76 595` lignes) en `3,92 s`.**
+**Rust pur / WASM · Zéro installation · Zéro envoi — `26/26 (100 %)` `first_programs` officiels identiques octet par octet, `84/97` programmes exécutables upstream avec `0` échec de compilation et `0` écart de sortie, `690` crates (`76 595` lignes) en `3,92 s`.**
 
 Déposez un fichier `.rt`, un dossier, un ZIP ou une URL GitHub pour exporter `Cargo.toml` + `src/*.rs` + `MIGRATION.md` standard — les preuves formelles et `unsafe` sont signalés par `fichier:ligne` exact, jamais supprimés en silence.
 
-**[▶ Essayer en ligne (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Site officiel](https://unrattle.online/?lang=fr)** &nbsp;·&nbsp; **[📦 Version v0.6.0](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+**[▶ Ouvrir le Playground navigateur](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Site officiel](https://unrattle.online/?lang=fr)** &nbsp;·&nbsp; **[📦 Version v0.6.0](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)** &nbsp;·&nbsp; **[⚡ Pourquoi UnRattle](#why-unrattle)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 ```
 
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-
-[Démarrage rapide](#démarrage-rapide) · [Éditeur en ligne](#éditeur-en-ligne) · [Résultats](#résultats-des-mesures) · [Tableau de compatibilité](docs/support-matrix.md) · [Guide de migration](docs/migration-guide.md) · [APK Android](android/README.md) · [FAQ](#foire-aux-questions-faq)
+[Pourquoi UnRattle](#why-unrattle) · [Démarrage rapide](#démarrage-rapide) · [Éditeur en ligne](#éditeur-en-ligne) · [Résultats](#résultats-des-mesures) · [Tableau de compatibilité](docs/support-matrix.md) · [Guide de migration](docs/migration-guide.md) · [APK Android](android/README.md) · [FAQ](#foire-aux-questions-faq)
 
 <br />
-
-<sub><b>Voyez UnRattle retirer <code>.rt</code> + <code>BUILD.bazel</code> pour produire un projet Cargo standard exécutable</b> — cliquez sur l’aperçu pour l’essayer dans le Playground :</sub>
 
 <a href="https://unrattle.online/playground/?lang=fr&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="Scène de conversion UnRattle : un projet Rattle .rt avec BUILD.bazel est analysé ligne par ligne et devient un projet Cargo en Rust standard ; la sortie de cargo run est identique octet par octet ; le mode strict épingle les blocages de preuve aux lignes 3 et 5" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="Scène de conversion en direct d’UnRattle : faisceau lumineux transformant .rt et BUILD.bazel en Cargo.toml + src/*.rs avec compteur temps réel et blocages exacts fichier:ligne en mode strict" />
   </picture>
 </a>
 <br />
-<sub>Enregistré depuis la scène de conversion du site : <b>Word Frequency</b> se débarrasse de <code>#![dialect(Rust)]</code> et de <code>BUILD.bazel</code> et s’exécute à l’octet près, <b>Nested Crate</b> devient une dépendance path Cargo, et <b>Proof Blocker</b> épingle les lignes 3 et 5 de <code>contract.rt</code> en mode strict. Cliquez pour l’essayer dans le Playground.</sub>
-
-<br /><br />
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="Verrouillé : un projet Rattle .rt lié à BUILD.bazel. Libéré : un projet Cargo en Rust standard avec une sortie cargo run identique octet par octet et des blocages file:line" />
-</picture>
+<sub>Enregistré depuis <a href="https://unrattle.online/?lang=fr">unrattle.online</a> : <b>Word Frequency</b> retire <code>#![dialect(Rust)]</code> et <code>BUILD.bazel</code> à l’octet près, <b>Nested Crate</b> devient une dépendance path Cargo, et <b>Proof Blocker</b> épingle les lignes 3 et 5 de <code>contract.rt</code>. Cliquez pour essayer en WebAssembly.</sub>
 
 </div>
-
-<table>
-  <thead>
-    <tr>
-      <th width="33%">😩 Coincé dans Rattle / Bazel</th>
-      <th width="33%">⚡ Une étape avec UnRattle</th>
-      <th width="33%">✅ Mesuré, avec garde-fous par ligne</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Il faut Bazel et la chaîne Rattle rien que pour essayer</td>
-      <td>Un onglet suffit : le WASM local convertit <code>.rt</code>, dossiers, ZIP et URL GitHub</td>
-      <td><b>26/26 (100 %)</b> <code>first_programs</code> officiels identiques octet par octet</td>
-    </tr>
-    <tr>
-      <td>Code enfermé dans le dialecte <code>.rt</code></td>
-      <td>Téléchargez un <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> standard</td>
-      <td><b>0</b> échec de compilation · <b>0</b> écart de sortie</td>
-    </tr>
-    <tr>
-      <td>Réécrire à la main prend des heures, voire des jours</td>
-      <td><b>3,92 s</b> pour 690 crates avec un seul binaire hors ligne</td>
-      <td>Blocages signalés par <code>fichier:ligne</code> ; le mode strict n’écrit rien</td>
-    </tr>
-  </tbody>
-</table>
 
 ### 🤖 Installation en une phrase pour votre agent IA
 
@@ -161,6 +130,25 @@ node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/
 python3 -m http.server 8770 --directory site &
 node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
 ```
+
+<a id="why-unrattle"></a>
+
+## Pourquoi choisir UnRattle ?
+
+[`anthropics/rattle`](https://github.com/anthropics/rattle) lie votre code au dialecte `.rt` et à Bazel. UnRattle offre une porte de sortie sans enfermement vers Rust standard et Cargo — vérifiée octet par octet :
+
+| Critère | Rester sur Rattle / Bazel | Réécriture manuelle | **UnRattle (WASM + CLI + Android)** |
+| --- | --- | --- | --- |
+| **Ce qu’il faut installer** | Bazel + dépôt Rattle + chaîne C++/Rust | Éditeur + portage manuel | **Rien dans le navigateur (WASM)** · ou **1 CLI hors ligne** |
+| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **270 Ko** WASM gzip · **596 Ko** CLI macOS · **689 Ko** CLI Linux · **442 Ko** APK |
+| **Vitesse de conversion** | Installation + build Bazel à froid (minutes) | Heures ou jours à la main | **3,92 s** pour **690 crates (76 595 lignes)** · WASM **21,0 ms / 1k lignes** |
+| **`first_programs` officiels** | Chaîne Rattle uniquement | Tests manuels | **26/26 (100 %)** vers Rust exécutable, **identique octet par octet** |
+| **Corpus amont exécutable** | Chaîne Rattle uniquement | Risque d’omissions | **84/97** octet par octet · **0** échec de build · **0** divergence |
+| **Preuves & `unsafe`** | Vérifié dans Rattle | Facile à perdre en silence | **Diagnostic exact `fichier:ligne`** — le mode strict n’écrit rien |
+| **Confidentialité & hors ligne** | Chaîne locale | Local | **0 octet envoyé** · 100 % WASM local, CLI et APK hors ligne |
+| **Verrouillage & portabilité** | Lié à `.rt` + `BUILD.bazel` | Cargo standard | **ZIP standard `Cargo.toml` + `src/*.rs` en un clic** — tourne partout |
+
+<sub>Tous les chiffres sont réels et reproductibles : mesures amont du 2026-12-22 sur <code>anthropics/rattle@3237c14</code> via <code>sh scripts/measure-upstream.sh</code> ; tailles de release via <code>gh release view v0.6.0</code> ; taille WASM gzip via <code>sh scripts/build-wasm.sh</code>.</sub>
 
 <a id="quick-start"></a>
 
@@ -312,7 +300,7 @@ UnRattle ne supprime jamais de preuves en silence et n’écrit pas de Rust banc
 <details>
 <summary><strong>Le projet Rust Cargo généré peut-il être compilé et exécuté totalement hors ligne ?</strong></summary>
 
-Oui. UnRattle produit un `Cargo.toml` standard et autonome (Rust édition 2024, contrôles de débordement et `panic = "abort"` activés) ainsi que `src/*.rs`, sans dépendance à Bazel ni au runtime Rattle. Les projets reposant sur la bibliothèque standard se compilent et s’exécutent directement via `cargo run --offline`.
+Oui. UnRattle produit un `Cargo.toml` standard et autonome (contrôles de débordement et `panic = "abort"` activés) ainsi que `src/*.rs`, sans dépendance à Bazel ni au runtime Rattle. Les projets reposant sur la bibliothèque standard se compilent et s’exécutent directement via `cargo run --offline`.
 
 </details>
 
@@ -356,12 +344,19 @@ cargo fmt --check && cargo test --locked
 - Questions et idées : [GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
 - Signalements de bugs et suggestions : [GitHub Issues](https://github.com/wnzai/unrattle/issues)
 
-## Autres projets par @wnzai
+## Projets associés et remerciements
 
-- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Passerelle locale ultralégère en Rust pur pour Claude Code / Codex / OpenCode (alternative légère à Magpie avec pont de protocoles bidirectionnel, protection anti-boucle de budget et coupe-circuit mobile en un geste).
+### Autres projets par `@wnzai`
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Passerelle locale ultralégère en Rust pur pour Claude Code / Codex / OpenCode (pont de protocoles bidirectionnel, protection anti-boucle de budget et coupe-circuit mobile en un geste).
 - **[Curtain](https://github.com/wnzai/curtain)** — Visualisez et masquez ce que les agents de contrôle d’ordinateur voient sur votre écran Mac (couche locale d’audit et de masquage pour Skydive / Claude Computer Use).
 - **[Parachute](https://github.com/wnzai/parachute)** — Masque automatiquement en local les textes sensibles et captures d’écran avant leur envoi à une IA, et détecte les instructions cachées sur les pages web.
 - **[PortaPlug](https://github.com/wnzai/portaplug)** — Convertissez et exécutez sans friction les plugins OpenAI/Codex dans Claude Code, Cursor et OpenCode.
+
+### Remerciements amont
+
+- **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — Langage, compilateur et corpus officiel Apache-2.0 (`tests/first_programs`) utilisés pour la vérification octet par octet.
+- **Écosystème Rust & WebAssembly** — `rustc`, `cargo` et `wasm-bindgen`, qui font tourner CLI hors ligne et WASM local identiques à partir d’un seul crate en Rust pur.
 
 ## ⭐ Star History
 
@@ -376,3 +371,15 @@ cargo fmt --check && cargo test --locked
 ## Licence
 
 UnRattle est sous licence MIT. Les données de test d’origine restent sous Apache-2.0. [MIT](LICENSE) · [Apache-2.0](tests/fixtures/official/)
+
+---
+
+<div align="center">
+
+### ⭐ UnRattle vous a été utile ?
+
+**Si UnRattle vous a évité d’installer Bazel ou a libéré votre code `.rt`, pensez à mettre une Star sur [wnzai/unrattle](https://github.com/wnzai/unrattle) !**
+
+[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
+
+</div>

@@ -4,74 +4,43 @@
 
 <br />
 
-<a href="https://unrattle.online/?lang=ko"><img src="docs/assets/logo-mark.svg" width="88" height="88" alt="UnRattle" /></a>
+<a href="https://unrattle.online/?lang=ko">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
+    <img src="docs/assets/banner-light.svg" width="100%" alt="UnRattle — Rattle 종속을 깨고 .rt와 BUILD.bazel을 표준 Rust Cargo 프로젝트로 밀리초 만에 변환" />
+  </picture>
+</a>
 
-# UnRattle
+<br />
 
-### **Anthropic의 Rattle이 코드를 가둔다. UnRattle이 껍데기를 깨고 풀어 준다 — Bazel 없이, Rattle 툴체인 없이, 브라우저에서 단 몇 초 만에 `.rt` 프로젝트를 표준 Cargo 프로젝트로.**
+### **Anthropic의 Rattle이 코드를 `.rt`와 Bazel 안에 가둔다. UnRattle이 밀리초 만에 껍데기를 깨고 풀어 준다 —— Bazel 없이, 브라우저에서 바로 표준 Cargo 프로젝트로.**
 
-**순수 Rust · 설치 불필요 · 업로드 없음 — 공식 `first_programs` `26/26` 바이트 단위 일치, 업스트림 실행 프로그램 `84/97` 빌드 실패 `0`·출력 불일치 `0`, crate `690`개(`76,595`줄)를 `3.92 s` 만에 일괄 변환.**
+**순수 Rust / WASM · 설치 불필요 · 업로드 없음 — 공식 `first_programs` `26/26 (100%)` 바이트 단위 일치, 업스트림 실행 프로그램 `84/97` 빌드 실패 `0`·출력 불일치 `0`, crate `690`개(`76,595`줄)를 `3.92 s` 만에 일괄 변환.**
 
 `.rt` 파일, 폴더, ZIP 또는 GitHub URL을 넣으면 표준 `Cargo.toml` + `src/*.rs` + `MIGRATION.md`를 출력합니다. 형식 증명이나 `unsafe`는 정확한 `file:line`으로 짚어 내며, 절대 조용히 누락하지 않습니다.
 
-**[▶ 온라인에서 바로 해 보기 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.0 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)**
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+
+**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.0 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.0)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.0/scripts/install.sh | sh -s -- v0.6.0
 ```
 
-[![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Rust-Pure_Rust-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
-
-[빠른 시작](#빠른-시작) · [온라인 실습](#온라인-실습) · [측정 결과](#측정-결과) · [지원 목록](docs/support-matrix.md) · [마이그레이션 가이드](docs/migration-guide.md) · [Android APK](android/README.md) · [자주 묻는 질문](#자주-묻는-질문-faq)
+[왜 UnRattle인가](#why-unrattle) · [빠른 시작](#빠른-시작) · [온라인 실습](#온라인-실습) · [측정 결과](#측정-결과) · [지원 목록](docs/support-matrix.md) · [마이그레이션 가이드](docs/migration-guide.md) · [Android APK](android/README.md) · [자주 묻는 질문](#자주-묻는-질문-faq)
 
 <br />
-
-<sub><b>UnRattle이 <code>.rt</code> + <code>BUILD.bazel</code>을 벗겨 실행 가능한 표준 Cargo 프로젝트로 바꾸는 과정</b> — 미리보기를 클릭해 브라우저 Playground에서 바로 체험하세요:</sub>
 
 <a href="https://unrattle.online/playground/?lang=ko&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
-    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 변환 스테이지: BUILD.bazel이 있는 Rattle .rt 프로젝트를 한 줄씩 스캔해 표준 Rust Cargo 프로젝트로 변환하고, cargo run 출력이 바이트 단위로 일치하며, strict 모드가 증명 차단 항목을 3행과 5행에 고정" />
+    <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 실시간 변환 스테이지: 스캔 광대가 .rt와 BUILD.bazel을 한 줄씩 표준 Rust Cargo.toml + src/*.rs로 바꾸고 우상단에 실시간 카운터와 strict 모드 file:line 차단을 표시" />
   </picture>
 </a>
 <br />
-<sub>공식 사이트 첫 화면의 변환 스테이지 녹화: <b>Word Frequency</b>는 <code>#![dialect(Rust)]</code>와 <code>BUILD.bazel</code>을 벗기고 바이트 단위로 같은 출력을 내고, <b>Nested Crate</b>는 Cargo path 의존성이 되며, <b>Proof Blocker</b>는 strict 모드에서 <code>contract.rt</code> 3행과 5행을 정확히 짚는다. 클릭하면 Playground에서 직접 해 볼 수 있다.</sub>
-
-<br /><br />
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.svg" />
-  <img src="docs/assets/showcase-light.svg" width="960" alt="종속: BUILD.bazel에 묶인 Rattle .rt 프로젝트. 해방: cargo run 출력이 바이트 단위로 일치하고 file:line 차단 보고가 붙은 표준 Rust Cargo 프로젝트" />
-</picture>
+<sub><a href="https://unrattle.online/?lang=ko">unrattle.online</a> 라이브 변환 스테이지 녹화: <b>Word Frequency</b>는 <code>#![dialect(Rust)]</code>와 <code>BUILD.bazel</code>을 벗기고 바이트 단위로 일치, <b>Nested Crate</b>는 Cargo path 의존성으로, <b>Proof Blocker</b>는 strict 모드에서 <code>contract.rt</code> 3·5행을 정확히 짚습니다. 클릭해 WASM에서 바로 시험하세요.</sub>
 
 </div>
-
-<table>
-  <thead>
-    <tr>
-      <th width="33%">😩 Rattle / Bazel에 갇힘</th>
-      <th width="33%">⚡ UnRattle로 한 번에</th>
-      <th width="33%">✅ 실측 수치와 줄 단위 안전장치</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>코드 한 줄 시험하려 해도 Bazel과 Rattle 툴체인 필요</td>
-      <td>탭만 열면 끝: 로컬 WASM이 <code>.rt</code>, 폴더, ZIP, GitHub URL 변환</td>
-      <td><b>26/26 (100%)</b> 공식 <code>first_programs</code> 바이트 단위 일치</td>
-    </tr>
-    <tr>
-      <td>코드가 <code>.rt</code> 방언에 묶임</td>
-      <td>순수 <code>Cargo.toml</code> + <code>src/*.rs</code> + <code>MIGRATION.md</code> 다운로드</td>
-      <td>빌드 실패 <b>0</b> · 출력 불일치 <b>0</b></td>
-    </tr>
-    <tr>
-      <td>손으로 다시 쓰면 몇 시간에서 며칠</td>
-      <td>오프라인 단일 바이너리로 crate 690개를 <b>3.92 s</b></td>
-      <td>차단 지점을 <code>file:line</code>으로 표시, strict 모드는 아무것도 쓰지 않음</td>
-    </tr>
-  </tbody>
-</table>
 
 ### 🤖 AI 에이전트에게 한 문장으로 설치
 
@@ -161,6 +130,25 @@ node site/playground/tests/bench.mjs "<chrome>" site/playground/pkg /tmp/rattle/
 python3 -m http.server 8770 --directory site &
 node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/release/unrattle
 ```
+
+<a id="why-unrattle"></a>
+
+## 왜 UnRattle인가?
+
+Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt` 방언과 Bazel 빌드에 강하게 묶습니다. UnRattle은 종속성 없는 탈출구를 제공하며 바이트 단위로 검증된 표준 Rust / Cargo 프로젝트를 반환합니다:
+
+| 비교 항목 | Rattle / Bazel 유지 | 수동 재작성 | **UnRattle (WASM + CLI + Android)** |
+| --- | --- | --- | --- |
+| **설치 항목** | Bazel + Rattle 저장소 + C++/Rust 빌드 툴체인 | 에디터 + 수동 포팅 | **브라우저 무설치(WASM)** · 또는 **오프라인 단일 CLI** |
+| **다운로드 크기** | Bazel 바이너리 + Rattle 전체 소스 + 빌드 캐시 | 해당 없음 | **270 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **변환 속도** | 환경 구성 + Bazel 콜드 빌드(수 분) | 수작업 수 시간~수일 | **3.92 s**에 **crate 690개(76,595줄)** · WASM **21.0 ms / 1,000줄** |
+| **공식 `first_programs`** | Rattle 전용 툴체인 | 수동 회귀 테스트 | **26/26 (100%)** 실행 가능한 표준 Rust 직접 변환 · **바이트 단위 일치** |
+| **업스트림 실행 코퍼스** | Rattle 전용 툴체인 | 누락 위험 | **84/97** 바이트 일치 · 빌드 실패 **0** · 출력 오차 **0** |
+| **증명 및 `unsafe` 안전성** | Rattle 내부 검증 | 조용히 누락 위험 | **정확한 `file:line` 차단 보고** — strict 모드는 아무것도 쓰지 않음 |
+| **프라이버시·오프라인** | 로컬 툴체인 | 로컬 | **업로드 0 B** · 100% 로컬 WASM, 오프라인 CLI 및 오프라인 APK |
+| **종속성 및 이식성** | `.rt` + `BUILD.bazel` 고정 | 표준 Cargo 구성 | **표준 `Cargo.toml` + `src/*.rs` ZIP 원클릭 내보내기** — 어디서나 실행 |
+
+<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는 2026-12-22(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.0</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
 
 <a id="quick-start"></a>
 
@@ -312,7 +300,7 @@ UnRattle은 증명을 조용히 버리거나 불완전한 Rust를 출력하지 �
 <details>
 <summary><strong>생성된 Rust Cargo 프로젝트를 오프라인 환경에서 바로 빌드·실행할 수 있나요?</strong></summary>
 
-네. UnRattle은 Bazel이나 Rattle 런타임 종속성 없이 표준 `Cargo.toml`(Rust edition 2024, 오버플로 검사 및 panic abort 활성화)과 `src/*.rs`를 생성합니다. 표준 라이브러리 기반 프로젝트는 `cargo run --offline`으로 바로 컴파일·실행됩니다.
+네. UnRattle은 Bazel이나 Rattle 런타임 종속성 없이 표준 `Cargo.toml`(오버플로 검사 및 panic abort 활성화)과 `src/*.rs`를 생성합니다. 표준 라이브러리 기반 프로젝트는 `cargo run --offline`으로 바로 컴파일·실행됩니다.
 
 </details>
 
@@ -356,12 +344,19 @@ cargo fmt --check && cargo test --locked
 - 질문 및 아이디어: [GitHub Discussions](https://github.com/wnzai/unrattle/discussions)
 - 버그 제보 및 기능 요청: [GitHub Issues](https://github.com/wnzai/unrattle/issues)
 
-## @wnzai의 더 많은 프로젝트
+## 관련 프로젝트 및 감사의 글
 
-- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Claude Code / Codex / OpenCode용 초경량 순수 Rust 로컬 게이트웨이(경량 Magpie 대안, 양방향 프로토콜 브리지 + 예산 루프 방지 + 모바일 원탭 긴급 차단).
+### `@wnzai`의 더 많은 프로젝트
+
+- **[Magpie-Rust](https://github.com/wnzai/magpie-rust)** — Claude Code / Codex / OpenCode용 초경량 순수 Rust 로컬 게이트웨이(양방향 프로토콜 브리지 + 예산 루프 방지 + 모바일 원탭 긴급 차단).
 - **[Curtain](https://github.com/wnzai/curtain)** — 컴퓨터 제어 에이전트가 Mac 화면에서 보는 내용을 투명하게 확인하고 가려 주는 로컬 감사·마스킹 레이어(Skydive / Claude Computer Use 대응).
 - **[Parachute](https://github.com/wnzai/parachute)** — AI로 전송하기 전에 민감한 텍스트와 스크린샷을 로컬에서 자동 마스킹하고 웹 페이지의 숨겨진 프롬프트 인젝션을 탐지.
 - **[PortaPlug](https://github.com/wnzai/portaplug)** — OpenAI/Codex 플러그인을 Claude Code, Cursor, OpenCode에서 매끄럽게 변환하고 실행.
+
+### 업스트림 감사 (Acknowledgments)
+
+- **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — 바이트 단위 검증과 업스트림 벤치마크에 사용된 Rattle 언어·컴파일러·Apache-2.0 공식 테스트 코퍼스(`tests/first_programs`).
+- **Rust & WebAssembly 생태계** — 단일 순수 Rust 크레이트로 오프라인 CLI와 로컬 WASM을 구동하는 `rustc`, `cargo`, `wasm-bindgen`.
 
 ## ⭐ Star History
 
@@ -376,3 +371,15 @@ cargo fmt --check && cargo test --locked
 ## 라이선스
 
 UnRattle은 MIT 라이선스이며 원본 테스트 데이터에는 Apache-2.0이 유지됩니다. [MIT](LICENSE) · [Apache-2.0](tests/fixtures/official/)
+
+---
+
+<div align="center">
+
+### ⭐ 도움이 되셨다면 Star를 눌러 주세요!
+
+**UnRattle이 Bazel 설치 시간을 아껴 주거나 `.rt` 코드를 자유로운 표준 Rust로 옮겨 주었다면, [wnzai/unrattle](https://github.com/wnzai/unrattle)에 Star를 남겨 주세요!**
+
+[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
+
+</div>
