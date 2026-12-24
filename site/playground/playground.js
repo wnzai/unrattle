@@ -7,6 +7,7 @@ import { zip } from './zip.js';
 
 import { languageMenu } from '../language.js';
 import { FIRST, TEXT } from './messages.js';
+import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
 const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
@@ -22,12 +23,21 @@ const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
 let wasm;
 let attempt = 0;
+let updater = null;
+const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
+
+function syncModeLabels() {
+  document.querySelectorAll('.modes label').forEach((label) => {
+    const input = label.querySelector('input[name=mode]');
+    label.classList.toggle('active', !!input?.checked);
+  });
+}
 
 function conversionError() {
   state.failed = true;
   state.result = null;
   $('status').className = 'status bad';
-  $('status').textContent = first().failed + (android ? ' Update Android System WebView.' : '');
+  $('status').textContent = android ? t().androidFailed : first().failed;
   $('recovery').hidden = false;
   $('copy').disabled = $('download').disabled = true;
   $('out').textContent = '';
@@ -46,8 +56,10 @@ async function loadConverter() {
     await engine.default();
     wasm = engine;
     state.failed = false;
-    $('version').textContent = `v${wasm.version()}`;
+    const ver = wasm.version();
+    $('version').textContent = `v${ver}`;
     convert();
+    updater?.onWasmReady(ver);
   } catch {
     conversionError();
   } finally {
@@ -202,6 +214,7 @@ function applyLanguage() {
   if (state.failed) conversionError();
   else if (!state.result) $('status').textContent = t().loading;
   fillExamples();
+  updater?.refreshLabels();
   if (state.result) convert();
 }
 function fillExamples() {
@@ -352,6 +365,44 @@ function enableImports() {
   });
 }
 
+function savePendingReloadState() {
+  try {
+    const payload = JSON.stringify({
+      example: state.example,
+      mode: state.mode,
+      directory: state.directory,
+      name: state.name,
+      build: state.build,
+      files: state.files,
+      current: state.current,
+    });
+    if (payload.length <= 256 * 1024) sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
+  } catch {}
+}
+
+function consumePendingReloadState() {
+  try {
+    const raw = sessionStorage.getItem(PENDING_RELOAD_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(PENDING_RELOAD_KEY);
+    const data = JSON.parse(raw);
+    if (!data || typeof data.files !== 'object') return null;
+    const files = Object.fromEntries(Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
+    if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
+    return {
+      example: typeof data.example === 'string' ? data.example : null,
+      mode: ['strict', 'checked', 'audit'].includes(data.mode) ? data.mode : 'strict',
+      directory: !!data.directory,
+      name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
+      build: typeof data.build === 'string' ? data.build : null,
+      files,
+      current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+    };
+  } catch {
+    return null;
+  }
+}
+
 const android = window.UnRattleAndroid;
 async function main() {
   if (android) {
@@ -359,18 +410,40 @@ async function main() {
     $('single').removeAttribute('accept');
     document.querySelector('.brand').removeAttribute('href');
   }
+  updater = initPlaygroundUpdates({
+    android,
+    getVersion: () => wasm?.version?.() || '',
+    getText: t,
+    onBeforeReload: savePendingReloadState,
+    elements: {
+      banner: $('update-banner'),
+      message: $('update-message'),
+      refreshBtn: $('update-refresh'),
+      link: $('update-link'),
+      skipBtn: $('update-skip'),
+      autoCheckbox: $('update-auto'),
+      dismissBtn: $('update-dismiss'),
+      checkBtn: $('check-updates'),
+      statusEl: $('update-status'),
+    },
+  });
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   if (!android && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
   $('retry').onclick = loadConverter;
+  const restored = !android && consumePendingReloadState();
   const shared = decodeHash();
   if (shared) {
     Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
     loadFiles(shared.files, shared.current);
+  } else if (restored) {
+    Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
+    loadFiles(restored.files, restored.current);
   } else {
     const featured = !android && new URLSearchParams(location.search).get('example') === 'word_frequency';
     loadExample(featured ? 'upstream/word_frequency' : 'samples/structs_traits');
   }
   document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
+  syncModeLabels();
   fillExamples();
   convert();
 
@@ -385,7 +458,7 @@ async function main() {
     cancelAnimationFrame(pending);
     pending = requestAnimationFrame(convert);
   });
-  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; fillCrates(); convert(); }));
+  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; syncModeLabels(); fillCrates(); convert(); }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;
@@ -449,6 +522,7 @@ async function main() {
     if (!s) return;
     Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null });
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
+    syncModeLabels();
     loadFiles(s.files, s.current);
     fillExamples();
     convert();
@@ -456,5 +530,3 @@ async function main() {
   await loadConverter();
 }
 main().catch(conversionError);
-
-if (!android && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});

@@ -210,7 +210,7 @@ pub fn parse(url: &str) -> Result<Target, Failure> {
     }
 }
 
-fn env_github_token() -> Option<String> {
+pub(crate) fn env_github_token() -> Option<String> {
     sanitize_token(std::env::var("GITHUB_TOKEN").ok().as_deref())
 }
 
@@ -258,10 +258,10 @@ fn curl_config_for_headers(headers: &[String]) -> String {
 }
 
 #[derive(Debug)]
-struct HttpResponse {
-    status: u16,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
+pub(crate) struct HttpResponse {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
 }
 
 impl HttpResponse {
@@ -326,14 +326,16 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse, Failure> {
     }
 }
 
-fn http_get(
+pub(crate) fn http_get_with_timeouts(
     url: &str,
     protocol: &str,
     headers: &[String],
     max_body_bytes: u64,
+    connect_timeout_secs: u64,
     timeout_secs: u64,
 ) -> Result<HttpResponse, Failure> {
     let fail = |e: io::Error| Failure(format!("GitHub download requires curl: {e}"));
+    let connect_str = connect_timeout_secs.to_string();
     let timeout_str = timeout_secs.to_string();
     let max_filesize = max_body_bytes.to_string();
     let mut cmd = Command::new("curl");
@@ -346,7 +348,7 @@ fn http_get(
         "--proto",
         protocol,
         "--connect-timeout",
-        "10",
+        &connect_str,
         "--max-time",
         &timeout_str,
         "--max-filesize",
@@ -404,6 +406,16 @@ fn http_get(
     Ok(resp)
 }
 
+fn http_get(
+    url: &str,
+    protocol: &str,
+    headers: &[String],
+    max_body_bytes: u64,
+    timeout_secs: u64,
+) -> Result<HttpResponse, Failure> {
+    http_get_with_timeouts(url, protocol, headers, max_body_bytes, 10, timeout_secs)
+}
+
 fn rate_limit_reset_hint(headers: &[(String, String)]) -> String {
     let Some(reset_str) = headers
         .iter()
@@ -432,7 +444,7 @@ fn api_error_message(body: &[u8]) -> Option<String> {
     json.get_str("message").map(str::to_owned)
 }
 
-fn check_rate_limit(resp: &HttpResponse, has_token: bool) -> Option<Failure> {
+pub(crate) fn check_rate_limit(resp: &HttpResponse, has_token: bool) -> Option<Failure> {
     if resp.status != 403 && resp.status != 429 {
         return None;
     }
@@ -457,7 +469,7 @@ fn check_rate_limit(resp: &HttpResponse, has_token: bool) -> Option<Failure> {
     None
 }
 
-fn github_api_headers(token: Option<&str>) -> Vec<String> {
+pub(crate) fn github_api_headers(token: Option<&str>) -> Vec<String> {
     let mut headers = vec![
         "User-Agent: unrattle".to_owned(),
         "Accept: application/vnd.github+json".to_owned(),
@@ -1162,7 +1174,7 @@ where
 // ---------- Minimal RFC 8259 JSON parser (zero external dependencies) ----------
 
 #[derive(Debug, PartialEq)]
-enum Json {
+pub(crate) enum Json {
     Null,
     Bool(bool),
     Int(u64),
@@ -1173,21 +1185,21 @@ enum Json {
 }
 
 impl Json {
-    fn get(&self, key: &str) -> Option<&Json> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Json> {
         let Json::Obj(pairs) = self else {
             return None;
         };
         pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
-    fn get_str(&self, key: &str) -> Option<&str> {
+    pub(crate) fn get_str(&self, key: &str) -> Option<&str> {
         match self.get(key)? {
             Json::Str(s) => Some(s.as_str()),
             _ => None,
         }
     }
 
-    fn get_bool(&self, key: &str) -> Option<bool> {
+    pub(crate) fn get_bool(&self, key: &str) -> Option<bool> {
         match self.get(key)? {
             Json::Bool(b) => Some(*b),
             _ => None,
@@ -1214,7 +1226,7 @@ struct JsonParser<'a> {
     pos: usize,
 }
 
-fn parse_json(input: &str) -> Result<Json, String> {
+pub(crate) fn parse_json(input: &str) -> Result<Json, String> {
     let mut p = JsonParser {
         bytes: input.as_bytes(),
         pos: 0,

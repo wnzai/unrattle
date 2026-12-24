@@ -1,4 +1,5 @@
 mod github;
+mod update;
 mod zip_read;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +15,7 @@ use zip_read::{Limits, ZipArchive};
 
 const USAGE: &str = "Usage: unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--checked | --audit] [--check | --run]
        unrattle new <dir>
+       unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip]
 Run `unrattle --help` for details.";
 
 const HELP: &str =
@@ -23,13 +25,19 @@ Usage:
   unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--check | --run]
   unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
   unrattle new <dir>
+  unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip]
+  unrattle check-update
   unrattle --help | --version
 
 Commands:
-  convert   Convert a .rt/.rs file, a Rattle crate directory (src/main.rt or src/lib.rt),
-            or a public HTTPS GitHub repository, /tree/<ref>/<dir>, or blob/raw .rt URL
-            into <dir>/Cargo.toml, <dir>/src/ and <dir>/MIGRATION.md.
-  new       Write a small example Rattle crate to <dir> to try the converter on.
+  convert       Convert a .rt/.rs file, a Rattle crate directory (src/main.rt or src/lib.rt),
+                or a public HTTPS GitHub repository, /tree/<ref>/<dir>, or blob/raw .rt URL
+                into <dir>/Cargo.toml, <dir>/src/ and <dir>/MIGRATION.md.
+  new           Write a small example Rattle crate to <dir> to try the converter on.
+  update        Check for a newer stable GitHub Release and print verified upgrade steps
+                (never installs silently). Use --disable / --skip <ver> / --status to manage
+                daily interactive TTY reminders (also disabled by UNRATTLE_NO_UPDATE_CHECK=1,
+                UNRATTLE_OFFLINE=1, CI=1, or non-TTY pipes).
 
 Convert options:
   --check      Run cargo check offline after conversion.
@@ -44,8 +52,8 @@ Convert options:
   --audit      Write MIGRATION.md only and exit 0 even when constructs are blocked.
 
 Exit status:
-  0  converted (or audit written)
-  1  conversion blocked (nothing written) or Cargo failed (project retained)
+  0  converted (or audit written / update check succeeded)
+  1  conversion blocked (nothing written), Cargo failed (project retained), or manual update check failed
   2  usage or input/output error
 
 Example:
@@ -90,10 +98,23 @@ fn run() -> Result<bool, Failure> {
         return Ok(true);
     }
     if args[0] == "new" {
-        return match &args[1..] {
+        let res = match &args[1..] {
             [dir] => new_example(Path::new(dir)).map(|()| true),
             _ => Err(usage("new takes exactly one directory")),
         };
+        if res.is_ok() {
+            update::maybe_notify_interactive();
+        }
+        return res;
+    }
+    if args[0] == "update" {
+        return update::run_update_command(&args[1..]);
+    }
+    if args[0] == "check-update" {
+        if args.len() > 1 {
+            return Err(usage("check-update takes no arguments"));
+        }
+        return update::run_update_command(&[]);
     }
 
     let mut input = None;
@@ -153,7 +174,11 @@ fn run() -> Result<bool, Failure> {
     if mode == Mode::Audit && action.is_some() {
         return Err(usage("--audit cannot run Cargo"));
     }
-    migrate(&input, out, mode, action)
+    let res = migrate(&input, out, mode, action);
+    if res.is_ok() {
+        update::maybe_notify_interactive();
+    }
+    res
 }
 
 fn shell_quote(path: &str) -> String {

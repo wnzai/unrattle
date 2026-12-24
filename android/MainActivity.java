@@ -1,10 +1,15 @@
 package net.unrattle.playground;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
+import android.view.WindowInsetsController;
 import android.webkit.*;
 import android.widget.Toast;
 import android.widget.FrameLayout;
@@ -13,6 +18,7 @@ import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
+    private static final String RELEASES_URL = "https://github.com/wnzai/unrattle/releases/latest";
     private static final int OPEN = 1, SAVE = 2;
     private ValueCallback<Uri[]> chooser;
     private byte[] pending;
@@ -22,6 +28,16 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         FrameLayout frame = new FrameLayout(this);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        frame.setBackgroundColor(night ? Color.parseColor("#0b0b0e") : Color.parseColor("#f8fafc"));
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                ctrl.setSystemBarsAppearance(night ? 0 : mask, mask);
+            }
+        }
         frame.addView(web);
         setContentView(frame);
         frame.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -49,6 +65,9 @@ public final class MainActivity extends Activity {
                         path.endsWith(".wasm") ? "application/wasm" :
                         path.endsWith(".css") ? "text/css" :
                         path.endsWith(".html") ? "text/html" :
+                        path.endsWith(".svg") ? "image/svg+xml" :
+                        path.endsWith(".webmanifest") ? "application/manifest+json" :
+                        path.endsWith(".ico") ? "image/x-icon" :
                         path.endsWith(".png") ? "image/png" : "application/octet-stream";
                     try {
                         return new WebResourceResponse(mime, null, getAssets().open(path.substring(1)));
@@ -82,6 +101,20 @@ public final class MainActivity extends Activity {
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, "unrattle.zip"), SAVE);
+            });
+        }
+
+        @JavascriptInterface public void openReleases() {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+                        .addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this,
+                        "No browser available. Visit github.com/wnzai/unrattle/releases",
+                        Toast.LENGTH_LONG).show();
+                }
             });
         }
     }

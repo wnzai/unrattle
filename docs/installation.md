@@ -1,4 +1,4 @@
-# Install and release UnRattle
+# Install, update, and release UnRattle
 
 ## Prebuilt binaries
 
@@ -7,7 +7,7 @@ Use the archive for your platform from [GitHub Releases](https://github.com/wnza
 On Linux x86_64 or macOS arm64, without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 ```
 
 Or from a checkout of this repository:
@@ -15,16 +15,22 @@ Or from a checkout of this repository:
 ```sh
 sh scripts/install.sh
 # Or choose an explicitly published version:
-sh scripts/install.sh v0.6.3
+sh scripts/install.sh v0.6.4
 "$HOME/.local/bin/unrattle" --version
 ```
 
 The installer uses public HTTPS downloads and verifies SHA-256 before replacing the executable. It installs to `$HOME/.local/bin` by default. Set `UNRATTLE_BIN_DIR` to an absolute path to use a different directory. Add the chosen directory to `PATH` to run `unrattle` by name. No API key is required. Building the converted project needs a Rust toolchain with `cargo` (Rust 1.88 or later), for example from [rustup](https://rustup.rs).
 
+### Signatures and OS prompts (macOS & Windows)
+
+- **macOS (Apple Silicon):** Prebuilt CLI binaries are linker ad-hoc signed (not Apple-notarized). Installing via `curl ... | sh` in a terminal avoids browser download quarantine. If you download the `.tar.gz` through a web browser, macOS Gatekeeper may block launching the extracted binary — prefer `scripts/install.sh`, build from source with Cargo, or explicitly allow the verified binary in **System Settings → Privacy & Security** after checking its SHA-256.
+- **Windows (x86_64):** Prebuilt Windows binaries are not Authenticode-signed, so Windows SmartScreen may show a warning on first run. Verify the `.zip.sha256` digest before extracting, or build from source with Cargo.
+- **Android APK:** Official release APKs are signed with the pinned long-term release key documented in [`android/SIGNING.md`](../android/SIGNING.md) (`android/release-cert.sha256`) and request zero permissions.
+
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 
 ```powershell
-$archive = 'unrattle-v0.6.3-x86_64-pc-windows-msvc.zip'
+$archive = 'unrattle-v0.6.4-x86_64-pc-windows-msvc.zip'
 $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).TrimEnd()
 if ($expected -cne "$digest  $archive") { throw 'SHA-256 verification failed' }
@@ -40,13 +46,62 @@ Add the installation directory to your user `Path` to run `unrattle` by name.
 Use Rust 1.88 or later. Run the Cargo command from the checkout root so Cargo uses the included configuration and vendored dependencies.
 
 ```sh
-git clone https://github.com/wnzai/unrattle.git
+git clone --branch v0.6.4 --depth 1 https://github.com/wnzai/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --version
 ```
 
-Each published release will include a tag-specific version of this command. This package uses GitHub distribution and has Cargo registry publishing disabled.
+This package uses GitHub distribution and has Cargo registry publishing disabled.
+
+## Checking for updates & upgrading
+
+UnRattle never performs silent installations and never uploads source code or user telemetry.
+
+### CLI (`unrattle`)
+
+- **Manual check & verified upgrade steps:**
+  ```sh
+  unrattle update          # or: unrattle check-update
+  ```
+  Queries GitHub Releases (`https://api.github.com/repos/wnzai/unrattle/releases/latest`, ignoring prereleases and drafts) and prints the SHA-256-verified upgrade command and release URL.
+- **Non-intrusive daily interactive reminder:** On interactive TTY runs (`convert` / `new`), UnRattle checks at most once every 24 hours with a 2-second timeout and prints a short reminder to `stderr` only when a newer stable version is published. Offline errors, timeouts, and API rate limits are silently ignored and never block local conversion. Non-TTY pipes, `--version`, `--help`, `CI=1`, `NO_UPDATE_NOTIFIER=1`, `UNRATTLE_NO_UPDATE_CHECK=1`, and `UNRATTLE_OFFLINE=1` emit zero update traffic and zero extra output.
+- **Managing preferences (preserved across upgrades):**
+  ```sh
+  unrattle update --status         # Show current config and cached release info (offline)
+  unrattle update --disable        # Turn off automatic reminders
+  unrattle update --enable         # Turn automatic reminders back on
+  unrattle update --skip 0.6.4     # Skip reminders for a specific stable version
+  unrattle update --clear-skip     # Clear the skipped version
+  ```
+  Settings are saved in `config.toml` under `$XDG_CONFIG_HOME/unrattle/` (or `~/.config/unrattle/` on macOS/Linux, `%APPDATA%\unrattle\` on Windows, overridable via `UNRATTLE_CONFIG_DIR`) and remain intact when upgrading the binary.
+
+### Browser Playground & offline PWA
+
+- Open [unrattle.online/playground/](https://unrattle.online/playground/) (or the [GitHub Pages mirror](https://wnzai.github.io/unrattle/playground/)).
+- When a newer Service Worker bundle or stable GitHub release is available, a non-intrusive banner offers **Refresh now** (preserving unsaved editor changes and language settings), **Release notes ↗**, **Skip**, **Dismiss (×)**, and an **Auto-check** toggle.
+- Click **Check updates** in the footer at any time to check manually. Automatic checks are rate-limited to once per 24 hours, respect offline mode, ignore prereleases, and upload zero user data.
+
+### Android APK
+
+- The Android APK requests **zero permissions** (no `INTERNET` permission) and performs no background network requests.
+- Tap **Releases / Updates ↗** in the app footer to open the latest GitHub Release in your device's system browser.
+- Official release APKs (`v0.6.0+`) share the same pinned release signing key (`android/release-cert.sha256`), so installing a newer official APK upgrades cleanly in place and preserves stored language preferences.
+
+### Upgrading from older versions (`v0.1.0` – `v0.6.3`)
+
+Versions prior to `v0.6.4` did not include built-in update checks:
+
+- **CLI (macOS arm64 / Linux x86_64):** Run the verified installer targeting the new release (or omit the tag from a checkout to install latest stable):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
+  ```
+- **CLI (Windows x86_64):** Download the v0.6.4 `.zip` and `.zip.sha256`, verify SHA-256, and re-run `Expand-Archive ... -Force` into `%LOCALAPPDATA%\Programs\UnRattle`.
+- **CLI (source build):** Pull or clone `v0.6.4` and re-run `cargo install --locked --offline --path .`.
+- **Browser Playground / offline PWA:** Visit the Playground while online and close/reopen the tab once so the pre-v0.6.4 Service Worker hands over control to `unrattle-playground-0.6.4-1` (subsequent updates show the in-page **Refresh now** banner automatically).
+- **Android APK:**
+  - From official release APKs (`v0.6.0`–`v0.6.3`): download `unrattle-android-v0.6.4-vc604-release.apk` + `.sha256`, verify the checksum, and install directly over the existing app (`adb install -r` or tap the APK).
+  - From disposable CI `unrattle-test.apk` builds: export any open work first, uninstall the test APK, then install the official release APK.
 
 ## Release workflow
 

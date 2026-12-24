@@ -14,7 +14,7 @@
 <meta property="og:url" content="https://unrattle.online/">
 <meta property="og:title" content="UnRattle · Break out of Rattle lock-in">
 <meta property="og:description" content="Convert Anthropic's Rattle (.rt) into a runnable standard Rust Cargo project. 26/26 (100%) official first_programs match byte for byte · 84/97 upstream · 0 build failures · 0 output mismatches · 3.92 s across 690 crates.">
-<meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=063">
+<meta property="og:image" content="https://unrattle.online/assets/social-preview.png?v=064">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="home.css">
 <script type="module" src="home.js"></script>
@@ -50,7 +50,7 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="kicker" data-text="eyebrow">v0.6.3 · Pure Rust &amp; WASM · MIT</p>
+      <p class="kicker" data-text="eyebrow">v0.6.4 · Pure Rust &amp; WASM · MIT</p>
       <h1 id="hero-title" data-first="heading">Rattle locks code in. UnRattle breaks it out.</h1>
       <p class="lede" data-first="intro">Want to run Anthropic Rattle’s example code without installing Bazel? Paste a GitHub subdirectory URL and get a standard Rust project ready for cargo run — conversion takes milliseconds (~1–2 s with GitHub download, local WebAssembly, zero upload, 26/26 official first_programs byte-identical).</p>
       <div class="cta">
@@ -59,7 +59,7 @@
       </div>
       <div class="install" role="group" aria-label="Install command">
         <span class="p" aria-hidden="true">$</span>
-        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3</code>
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4</code>
         <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
       </div>
       <div class="install install-try" role="group" aria-label="Try command">
@@ -70,7 +70,7 @@
       <div class="hero-links">
         <a href="#evidence" data-text="seeBench">See measurements</a>
         <a href="#why" data-text="whyTitle">Why UnRattle</a>
-        <a href="https://github.com/wnzai/unrattle/blob/v0.6.3/android/README.md" data-text="getApkLink">Android APK ↗</a>
+        <a href="https://github.com/wnzai/unrattle/blob/v0.6.4/android/README.md" data-text="getApkLink">Android APK ↗</a>
       </div>
     </div>
 
@@ -125,7 +125,7 @@
     <div class="vs-box">
       <div class="vs-head">
         <h2 id="vs-title" data-text="vsTitle">Rattle toolchain vs UnRattle</h2>
-        <span class="vs-meta" data-text="vsMeta">Measured · v0.6.3 &amp; anthropics/rattle@3237c14</span>
+        <span class="vs-meta" data-text="vsMeta">Measured · v0.6.4 &amp; anthropics/rattle@3237c14</span>
       </div>
       <div class="vs-grid">
         <div class="vs-col">
@@ -228,7 +228,7 @@
             <h3 data-text="getApk">Android · offline APK</h3>
             <p data-text="getApkText">Release-signed APK for Android 8+. Same converter, no network needed.</p>
           </div>
-          <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.3/android/README.md" data-text="getApkLink">Android APK ↗</a>
+          <a class="btn ghost" href="https://github.com/wnzai/unrattle/blob/v0.6.4/android/README.md" data-text="getApkLink">Android APK ↗</a>
         </div>
       </div>
     </div>
@@ -359,9 +359,9 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title" data-reveal>
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.3">CLI v0.6.3 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.3/android/README.md">Android 8+ · release APK · 442 KB ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.4">CLI v0.6.4 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.4/android/README.md">Android 8+ · release APK · 442 KB ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to build the generated project.</p>
-    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
+    <div class="cmd"><pre tabindex="0"><code><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 <span class="p">$ </span>unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run</code></pre></div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
     <figure class="term" tabindex="0" aria-label="Recorded terminal session, scrolls sideways on small screens">

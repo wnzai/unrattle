@@ -38,11 +38,23 @@ button:disabled{cursor:default;opacity:.55}
 .modes{display:inline-flex;gap:.15rem;align-items:center;padding:3px;background:var(--code);border:1px solid var(--line);border-radius:9px}
 .modes>span{font-size:.78rem;color:var(--mut);padding:0 .4rem}
 .modes label{position:relative;display:inline-flex;align-items:center;cursor:pointer;padding:.28rem .65rem;border-radius:6px;font:.78rem var(--mono);color:var(--mut)}
-.modes label:has(input:checked){background:var(--panel);color:var(--fg);box-shadow:0 1px 3px rgb(15 23 42/.12)}
+.modes label:has(input:checked),.modes label.active{background:var(--panel);color:var(--fg);box-shadow:0 1px 3px rgb(15 23 42/.12)}
 .modes input{position:absolute;opacity:0;pointer-events:none}
 .modes input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
 .back{color:var(--mut);font-size:.85rem;text-decoration:none}
 .back:hover{color:var(--acc)}
+
+/* Update banner & footer controls */
+.update-banner:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .8rem;margin:.6rem 1.25rem 0;padding:.5rem .85rem;border:1px solid var(--acc);border-radius:12px;background:var(--acc-soft);font-size:.83rem}
+.update-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem}
+.update-actions button{font-size:.78rem;padding:.25rem .65rem}
+#update-refresh{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:650}
+.update-auto{display:inline-flex;align-items:center;gap:.3rem;font-size:.76rem;color:var(--mut);cursor:pointer}
+.foot-updates{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.link-btn{padding:.18rem .55rem;font-size:.76rem;color:var(--mut);border-color:var(--line-strong)}
+.link-btn:hover:not(:disabled){color:var(--fg)}
+.update-status{font-size:.78rem;color:var(--mut)}
+.update-status.bad{color:var(--bad)}
 
 /* Import tray */
 #import-tools{margin:.75rem 1.25rem 0}
@@ -124,7 +136,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   .controls{gap:.45rem .75rem}
   .controls select,.modes label{min-height:36px}
   .modes>span{display:none}
-  #import-tools,.workspace-bar,.status,#recovery:not([hidden]){margin-inline:.75rem}
+  #import-tools,.workspace-bar,.status,#recovery:not([hidden]),.update-banner:not([hidden]){margin-inline:.75rem}
   .panes{padding-inline:.75rem}
   .tabs button{padding-inline:.5rem;font-size:.76rem}
   #imports button,#url,#file,#generated,.actions button{min-height:44px}

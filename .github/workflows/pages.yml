@@ -56,7 +56,7 @@ jobs:
             test -e "_site/$ref" || { echo "missing $ref"; exit 1; }
           done
           cp site/playground/archive.js site/playground/sw.js site/playground/manifest.webmanifest site/playground/index.html site/playground/playground.css site/playground/playground.js \
-             site/playground/import.js site/playground/messages.js site/playground/examples.js site/playground/zip.js site/playground/logo-mark.svg _site/playground/
+             site/playground/update.js site/playground/import.js site/playground/messages.js site/playground/examples.js site/playground/zip.js site/playground/logo-mark.svg _site/playground/
           cp site/playground/pkg/unrattle_wasm.js site/playground/pkg/unrattle_wasm_bg.wasm _site/playground/pkg/
           for ref in $(grep -oE '(src|href)="[^"#:]+"' _site/playground/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
             test -e "_site/playground/$ref" || { echo "missing playground/$ref"; exit 1; }
