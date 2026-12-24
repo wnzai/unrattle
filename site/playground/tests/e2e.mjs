@@ -192,26 +192,112 @@ try {
   const raw = 'https://raw.githubusercontent.com/anthropics/rattle/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
   const source = fs.readFileSync(path.join(fixture, 'src/main.rt'), 'utf8');
   const server = process.env.UNRATTLE_LIVE_GITHUB === '1' ? null : createServer((req, res) => res.end(source));
+  let fulfillRaw = null;
   try {
     if (server) {
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
       const response = await fetch('http://127.0.0.1:' + server.address().port + '/main.rt');
       const body = Buffer.from(await response.arrayBuffer()).toString('base64');
-      ws.addEventListener('message', e => {
+      fulfillRaw = e => {
         const { method, params } = JSON.parse(e.data);
         if (method === 'Fetch.requestPaused' && params.request.url === raw) send('Fetch.fulfillRequest', {
           requestId: params.requestId, responseCode: 200, body,
           responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
         });
-      });
+      };
+      ws.addEventListener('message', fulfillRaw);
       await send('Fetch.enable', { patterns: [{ urlPattern: raw }] });
     }
     await js("document.querySelector('#sample').click()");
     await until("document.querySelector('#status.ok') && document.querySelector('#input').value.includes('WordCount')", 'GitHub example');
     check(await js("document.querySelector('#input').value") === source && await js("document.querySelector('#out').textContent.includes('count_words')"), 'GitHub blob to raw to Rust');
     if (server) await send('Fetch.disable');
-  } finally { server?.close(); }
+  } finally {
+    if (fulfillRaw) ws.removeEventListener('message', fulfillRaw);
+    server?.close();
+  }
   check(requests.filter(r => r === raw).length === 1, 'exactly one explicit GitHub GET');
+
+  // 5b. Switching examples / crates while conversion is pending preserves edits and never shows stale output;
+  // switching examples via `change` cancels any in-flight GitHub import.
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/enums_match'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').classList.contains('ok')`, 'enums_match loaded');
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = a.value + '\\n// E2E_DRAFT_MARKER\\n';
+    a.dispatchEvent(new Event('input'));
+    const s = document.getElementById('example');
+    s.value = 'samples/generics';
+    s.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(150);
+  check(await js(`document.getElementById('example').value === 'samples/generics' && !document.getElementById('out').textContent.includes('E2E_DRAFT_MARKER')`), 'mid-edit example switch renders target example');
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/enums_match'; s.dispatchEvent(new Event('change')); })()`);
+  await sleep(150);
+  check(await js(`document.getElementById('input').value.includes('E2E_DRAFT_MARKER') && document.getElementById('out').textContent.includes('E2E_DRAFT_MARKER')`), 'switching back restores edited example and converts it');
+
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['ws/crate_alpha/src/main.rt', '#![dialect(Rust)]\\nfn main() { println!("ALPHA_ORIG"); }\\n'],
+      ['ws/crate_beta/src/main.rt', '#![dialect(Rust)]\\nfn main() { println!("BETA_ORIG"); }\\n'],
+    ])], 'two-crates.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until(`!document.getElementById('crate').hidden && document.getElementById('crate').options.length === 2`, 'multi-crate ZIP loaded');
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("ALPHA_EDITED"); }\\n';
+    a.dispatchEvent(new Event('input'));
+    const c = document.getElementById('crate');
+    c.value = '1';
+    c.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(150);
+  check(await js(`document.getElementById('out').textContent.includes('BETA_ORIG') && !document.getElementById('out').textContent.includes('ALPHA')`), 'switching crate mid-conversion shows target crate');
+  await js(`(() => { const c = document.getElementById('crate'); c.value = '0'; c.dispatchEvent(new Event('change')); })()`);
+  await sleep(150);
+  check(await js(`document.getElementById('input').value.includes('ALPHA_EDITED') && document.getElementById('out').textContent.includes('ALPHA_EDITED') && !document.getElementById('out').textContent.includes('ALPHA_ORIG')`), 'switching back to edited crate recomputes output instead of serving stale cache');
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { let _x = unsafe { 1 }; }\\n';
+    a.dispatchEvent(new Event('input'));
+    const c = document.getElementById('crate');
+    c.value = '1';
+    c.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(150);
+  await js(`(() => { const c = document.getElementById('crate'); c.value = '0'; c.dispatchEvent(new Event('change')); })()`);
+  await sleep(150);
+  check(await js(`document.getElementById('status').classList.contains('bad') && document.getElementById('status').textContent.includes('1/2 crates') && document.getElementById('crate').options[0].textContent.startsWith('✗')`), 'switching back to crate edited with unsafe blocker shows blocked status and updated badge');
+
+  // Cancel an in-flight GitHub import when switching examples via `change`.
+  let stalledId = null;
+  const holdRaw = (e) => {
+    const { method, params } = JSON.parse(e.data);
+    if (method === 'Fetch.requestPaused' && params.request.url === raw) stalledId = params.requestId;
+  };
+  ws.addEventListener('message', holdRaw);
+  await send('Fetch.enable', { patterns: [{ urlPattern: raw }] });
+  try {
+    await js(`document.querySelector('#sample').click()`);
+    for (let t = 0; t < 40 && !stalledId; t++) await sleep(50);
+    check(!!stalledId && await js(`!document.getElementById('progress').hidden`), 'in-flight GitHub import shows progress');
+    await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
+    await until(`document.getElementById('progress').hidden && document.getElementById('example').value === 'samples/modules' && document.getElementById('out').textContent.includes('geometry/mod.rs')`, 'example change cancels in-flight import');
+    await send('Fetch.fulfillRequest', {
+      requestId: stalledId, responseCode: 200,
+      body: Buffer.from('#![dialect(Rust)]\nfn main() { println!("STALE_IMPORT"); }\n').toString('base64'),
+      responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
+    });
+    await sleep(250);
+    check(await js(`document.getElementById('example').value === 'samples/modules' && document.getElementById('out').textContent.includes('geometry/mod.rs') && !document.getElementById('out').textContent.includes('STALE_IMPORT')`), 'stale cancelled import cannot overwrite switched example');
+  } finally {
+    await send('Fetch.disable');
+    ws.removeEventListener('message', holdRaw);
+  }
+
   await js("document.querySelector('#example').value='upstream/word_frequency';document.querySelector('#example').dispatchEvent(new Event('change'))");
 
   // 6. Share link round trip in a fresh page load.

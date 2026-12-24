@@ -25,7 +25,21 @@ let wasm;
 let wasmPromise = null;
 let attempt = 0;
 let updater = null;
+let pendingConvert = 0;
+let cancelActiveImport = () => {};
+const exampleDrafts = new Map();
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
+
+function cancelPendingConvert() {
+  if (!pendingConvert) return;
+  cancelAnimationFrame(pendingConvert);
+  pendingConvert = 0;
+}
+
+function saveExampleDraft() {
+  if (!state.example) return;
+  exampleDrafts.set(state.example, { files: { ...state.files }, current: state.current });
+}
 
 function startWasmFetch() {
   const url = './pkg/unrattle_wasm.js' + (attempt ? '?retry=' + attempt : '');
@@ -130,6 +144,7 @@ function diagnostic(message) {
 }
 
 function convert(cachedResult = null) {
+  cancelPendingConvert();
   if (!wasm) {
     render(state.files[state.current] ?? '', new Set());
     return;
@@ -140,7 +155,10 @@ function convert(cachedResult = null) {
     } else {
       const pairs = Object.entries(state.files).flat();
       state.result = JSON.parse(wasm.migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
-      if (state.crateResults && state.crates) state.crateResults[state.crateIndex] = state.result;
+      if (state.crateResults && state.crates) {
+        state.crateResults[state.crateIndex] = state.result;
+        refreshBatchSummary();
+      }
     }
   } catch {
     wasm = undefined;
@@ -276,6 +294,27 @@ function loadFiles(files, current) {
   fileSelect.hidden = Object.keys(state.files).length < 2;
   $('input').value = state.files[current];
 }
+function crateOptionLabel(crate, res) {
+  if (!res) return crate.id;
+  const rejected = res.entries.find((e) => e.label === 'rejected');
+  if (res.write && !rejected) return `✓ ${crate.id}`;
+  const loc = rejected ? `${rejected.file}:${rejected.line ?? 1}` : 'blocked';
+  return `✗ ${crate.id} (${loc})`;
+}
+function refreshBatchSummary() {
+  const select = $('crate');
+  if (!state.crates || state.crates.length < 2 || !state.crateResults) {
+    state.batchSummary = '';
+    return;
+  }
+  let okCount = 0;
+  state.crates.forEach((crate, idx) => {
+    const res = state.crateResults[idx];
+    if (res && res.write && !res.entries.some((e) => e.label === 'rejected')) okCount++;
+    if (select.options[idx]) select.options[idx].textContent = crateOptionLabel(crate, res);
+  });
+  state.batchSummary = `${okCount}/${state.crates.length} crates`;
+}
 function fillCrates() {
   const select = $('crate');
   if (!state.crates || state.crates.length < 2) {
@@ -285,33 +324,26 @@ function fillCrates() {
     state.batchSummary = '';
     return;
   }
-  let okCount = 0;
   select.innerHTML = '';
   state.crateResults = new Array(state.crates.length).fill(null);
   state.crates.forEach((crate, idx) => {
-    let label = crate.id;
+    let res = null;
     if (wasm) {
       try {
-        const res = JSON.parse(wasm.migrate(Object.entries(crate.files).flat(), true, crate.name, crate.build ?? undefined, state.mode));
+        res = JSON.parse(wasm.migrate(Object.entries(crate.files).flat(), true, crate.name, crate.build ?? undefined, state.mode));
         state.crateResults[idx] = res;
-        const rejected = res.entries.find((e) => e.label === 'rejected');
-        if (res.write && !rejected) {
-          okCount++;
-          label = `✓ ${crate.id}`;
-        } else {
-          const loc = rejected ? `${rejected.file}:${rejected.line ?? 1}` : 'blocked';
-          label = `✗ ${crate.id} (${loc})`;
-        }
       } catch {}
     }
-    select.append(new Option(label, String(idx)));
+    select.append(new Option(crateOptionLabel(crate, res), String(idx)));
   });
   select.value = String(state.crateIndex);
   select.hidden = false;
-  state.batchSummary = `${okCount}/${state.crates.length} crates`;
+  refreshBatchSummary();
 }
 function selectCrate(index) {
   if (!state.crates || !state.crates[index]) return;
+  cancelActiveImport();
+  cancelPendingConvert();
   state.crateIndex = index;
   const c = state.crates[index];
   state.files = { ...c.files };
@@ -324,6 +356,8 @@ function selectCrate(index) {
   convert(state.crateResults?.[index] ?? null);
 }
 function loadExample(id) {
+  cancelActiveImport();
+  cancelPendingConvert();
   const ex = EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0];
   state.example = ex.id;
   state.crates = null;
@@ -333,8 +367,13 @@ function loadExample(id) {
   state.directory = ex.directory;
   state.build = ex.build;
   state.name = ex.name;
-  const names = Object.keys(ex.files);
-  loadFiles(ex.files, names.find((n) => /(^|\/)main\.r[ts]$/.test(n)) ?? names.find((n) => /lib\.r[ts]$/.test(n)) ?? names[0]);
+  const draft = exampleDrafts.get(ex.id);
+  const files = draft ? draft.files : ex.files;
+  const names = Object.keys(files);
+  const current = draft && files[draft.current] !== undefined
+    ? draft.current
+    : names.find((n) => /(^|\/)main\.r[ts]$/.test(n)) ?? names.find((n) => /lib\.r[ts]$/.test(n)) ?? names[0];
+  loadFiles(files, current);
   fillExamples();
   convert();
 }
@@ -346,13 +385,17 @@ function flash(message) {
 
 function enableImports() {
   let request = 0;
-  let controller;
-  $('cancel').onclick = () => {
-    controller.abort();
+  let controller = null;
+  function cancelImport(showCancelled = false) {
+    if (!controller && $('progress').hidden) return;
+    controller?.abort();
+    controller = null;
     request++;
     $('progress').hidden = $('cancel').hidden = true;
-    $('status').textContent = '×';
-  };
+    if (showCancelled) $('status').textContent = '×';
+  }
+  cancelActiveImport = () => cancelImport(false);
+  $('cancel').onclick = () => cancelImport(true);
   async function open(start, error) {
     controller?.abort();
     controller = new AbortController();
@@ -367,6 +410,7 @@ function enableImports() {
         $('progress').value = value;
       });
       if (id !== request) return;
+      cancelPendingConvert();
       history.replaceState(null, '', location.pathname + location.search);
       Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '' });
       fillCrates();
@@ -380,7 +424,10 @@ function enableImports() {
       $('status').className = 'status bad';
       $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
     } finally {
-      if (id === request) $('progress').hidden = $('cancel').hidden = true;
+      if (id === request) {
+        controller = null;
+        $('progress').hidden = $('cancel').hidden = true;
+      }
     }
   }
   for (const [button, picker] of [['open', 'single'], ['folder', 'directory']]) {
@@ -401,9 +448,7 @@ function enableImports() {
     open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
   $('generated').onchange = showOutput;
-  for (const id of ['input', 'example']) $(id).addEventListener('input', () => {
-    if (!$('progress').hidden) $('cancel').click();
-  });
+  $('example').addEventListener('input', () => cancelActiveImport());
 }
 
 function saveSourceZip() {
@@ -514,6 +559,7 @@ async function main() {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
     loadFiles(restored.files, restored.current);
+    saveExampleDraft();
   } else {
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
@@ -528,15 +574,33 @@ async function main() {
   enableImports();
   $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname + location.search); loadExample(e.target.value); } });
   $('crate').addEventListener('change', (e) => { selectCrate(Number(e.target.value)); });
-  $('file').addEventListener('change', (e) => { state.current = e.target.value; $('input').value = state.files[state.current]; convert(); });
-  let pending = 0;
-  $('input').addEventListener('input', (e) => {
-    state.files[state.current] = e.target.value;
-    if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].files[state.current] = e.target.value;
-    cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(() => convert());
+  $('file').addEventListener('change', (e) => {
+    cancelActiveImport();
+    state.current = e.target.value;
+    if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
+    if (state.example && exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = state.current;
+    $('input').value = state.files[state.current];
+    convert();
   });
-  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; syncModeLabels(); fillCrates(); convert(state.crateResults?.[state.crateIndex] ?? null); }));
+  $('input').addEventListener('input', (e) => {
+    cancelActiveImport();
+    state.files[state.current] = e.target.value;
+    if (state.crates?.[state.crateIndex]) {
+      state.crates[state.crateIndex].files[state.current] = e.target.value;
+      state.crates[state.crateIndex].current = state.current;
+      if (state.crateResults) state.crateResults[state.crateIndex] = null;
+    }
+    saveExampleDraft();
+    cancelPendingConvert();
+    pendingConvert = requestAnimationFrame(() => { pendingConvert = 0; convert(); });
+  });
+  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => {
+    cancelPendingConvert();
+    state.mode = e.target.value;
+    syncModeLabels();
+    fillCrates();
+    convert(state.crateResults?.[state.crateIndex] ?? null);
+  }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;
@@ -592,7 +656,10 @@ async function main() {
   window.addEventListener('hashchange', () => {
     const s = decodeHash();
     if (!s) return;
-    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null });
+    cancelActiveImport();
+    cancelPendingConvert();
+    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '' });
+    fillCrates();
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
     syncModeLabels();
     loadFiles(s.files, s.current);
