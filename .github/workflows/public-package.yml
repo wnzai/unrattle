@@ -40,7 +40,7 @@ jobs:
           test "$(wc -l < selected.txt)" -eq 1
           if [[ "$RUNNER_OS" == macOS ]]; then shasum -a 256 -c selected.txt; else sha256sum -c selected.txt; fi
           case "$file" in
-            *.zip) unzip "$file" ;;
+            *.zip) python -m zipfile -e "$file" . ;;
             *) tar xzf "$file" ;;
           esac
       - name: Exercise the packaged binary
@@ -48,4 +48,5 @@ jobs:
         run: |
           exe=package/unrattle
           if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then python scripts/first-run.py "$exe"; exit $?; fi
           python3 scripts/first-run.py "$exe"

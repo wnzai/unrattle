@@ -25,6 +25,8 @@
 
 **[▶ Browser-Playground starten](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Offizielle Website](https://unrattle.online/?lang=de)** &nbsp;·&nbsp; **[📦 v0.6.4 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ Warum UnRattle](#why-unrattle)**
 
+**[Ohne Installation testen](https://unrattle.pages.dev/playground/) · [Erster Start und Warnungen](docs/first-run.md)**
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
@@ -361,6 +363,10 @@ cargo fmt --check && cargo test --locked
 
 - **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — Rattle-Sprache, Compiler und offizieller Apache-2.0-Testkorpus (`tests/first_programs`) für die bytegleiche Verifikation.
 - **Rust- & WebAssembly-Ökosystem** — `rustc`, `cargo` und `wasm-bindgen`, die identische Offline-CLI und lokales Browser-WASM aus einem einzigen Pure-Rust-Crate ermöglichen.
+
+Community · [LINUX DO](https://linux.do/)
+
+[Weitere Tools ↗](https://github.com/wnzai) · [PixelPatch](https://github.com/wnzai/pixelpatch) · [Kerf3D](https://github.com/wnzai/kerf3d)
 
 ## ⭐ Star History
 

@@ -25,6 +25,8 @@ Arrastra un archivo `.rt`, carpeta, ZIP o URL de GitHub para obtener `Cargo.toml
 
 **[▶ Abrir Playground en navegador](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Sitio oficial](https://unrattle.online/?lang=es)** &nbsp;·&nbsp; **[📦 Lanzamiento v0.6.4](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ Por qué UnRattle](#why-unrattle)**
 
+**[Probar sin instalar](https://unrattle.pages.dev/playground/) · [Primer inicio y avisos](docs/first-run.md)**
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
@@ -361,6 +363,10 @@ cargo fmt --check && cargo test --locked
 
 - **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — Lenguaje, compilador y corpus oficial Apache-2.0 (`tests/first_programs`) usados para la verificación byte a byte.
 - **Ecosistema Rust y WebAssembly** — `rustc`, `cargo` y `wasm-bindgen`, que impulsan CLI sin conexión y WASM local idénticos desde un único crate en Rust puro.
+
+Comunidad · [LINUX DO](https://linux.do/)
+
+[Más herramientas ↗](https://github.com/wnzai) · [PixelPatch](https://github.com/wnzai/pixelpatch) · [Kerf3D](https://github.com/wnzai/kerf3d)
 
 ## ⭐ Star History
 
