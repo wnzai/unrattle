@@ -240,11 +240,6 @@ export function initPlaygroundUpdates({
   }
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
-      reloading = true;
-      location.reload();
-    });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then(attachRegistration)
       .catch(() => {});
@@ -329,13 +324,15 @@ export function initPlaygroundUpdates({
       return;
     }
     try { onBeforeReload?.(); } catch {}
+    // The first install also claims this page. Reload only on an explicit refresh.
+    const reload = () => {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
     swWaiting.postMessage({ type: 'SKIP_WAITING' });
-    setTimeout(() => {
-      if (!reloading) {
-        reloading = true;
-        location.reload();
-      }
-    }, 1500);
+    setTimeout(reload, 1500);
   };
 
   skipBtn.onclick = () => {
