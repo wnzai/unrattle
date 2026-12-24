@@ -1270,3 +1270,99 @@ fn update_command_covers_newer_same_prerelease_rate_limit_offline_and_config_pre
         "{st_out}"
     );
 }
+
+#[test]
+fn output_directory_conflicts_preserve_files_and_guide_next_step() {
+    let arg = std::ffi::OsStr::new;
+    let tmp = Scratch::new();
+    let src = tmp.0.join("src_demo");
+    success(unrattle(&[arg("new"), src.as_os_str()], &tmp.0));
+    let main_rt = src.join("src/main.rt");
+    let orig_rt = fs::read(&main_rt).unwrap();
+
+    // 1. Existing non-empty output directory with user file: preserved, path + next step reported.
+    let existing = tmp.0.join("existing_out");
+    fs::create_dir(&existing).unwrap();
+    let user_file = existing.join("keep_me.txt");
+    fs::write(&user_file, b"precious user data").unwrap();
+    let res = unrattle(
+        &[
+            arg("convert"),
+            src.as_os_str(),
+            arg("--out"),
+            existing.as_os_str(),
+        ],
+        &tmp.0,
+    );
+    assert_eq!(res.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        err.contains("existing_out") && err.contains("choose a new --out path"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&user_file).unwrap(), b"precious user data");
+    assert_eq!(fs::read(&main_rt).unwrap(), orig_rt);
+
+    // 2. Read-only output directory & read-only parent (Unix non-root).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        struct RestoreMode(PathBuf, u32);
+        impl Drop for RestoreMode {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
+            }
+        }
+
+        let ro_empty = tmp.0.join("ro_empty_out");
+        fs::create_dir(&ro_empty).unwrap();
+        let _restore_empty = RestoreMode(ro_empty.clone(), 0o755);
+        fs::set_permissions(&ro_empty, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let ro_res = unrattle(
+            &[
+                arg("convert"),
+                src.as_os_str(),
+                arg("--out"),
+                ro_empty.as_os_str(),
+            ],
+            &tmp.0,
+        );
+        assert_eq!(ro_res.status.code(), Some(2));
+        let ro_err = String::from_utf8_lossy(&ro_res.stderr);
+        assert!(
+            ro_err.contains("ro_empty_out")
+                && ro_err.contains("check directory permissions or choose a writable --out path"),
+            "{ro_err}"
+        );
+        assert_eq!(fs::read(&main_rt).unwrap(), orig_rt);
+
+        let ro_parent = tmp.0.join("ro_parent");
+        fs::create_dir(&ro_parent).unwrap();
+        let _restore_parent = RestoreMode(ro_parent.clone(), 0o755);
+        fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o555)).unwrap();
+        let ro_child = ro_parent.join("new_out");
+        // Skip only if running as root (where chmod 555 parent is still writable).
+        if fs::create_dir(&ro_child).is_err() {
+            let parent_res = unrattle(
+                &[
+                    arg("convert"),
+                    src.as_os_str(),
+                    arg("--out"),
+                    ro_child.as_os_str(),
+                ],
+                &tmp.0,
+            );
+            assert_eq!(parent_res.status.code(), Some(2));
+            let parent_err = String::from_utf8_lossy(&parent_res.stderr);
+            assert!(
+                parent_err.contains("ro_parent")
+                    && parent_err
+                        .contains("check directory permissions or choose a writable --out path"),
+                "{parent_err}"
+            );
+        } else {
+            let _ = fs::remove_dir(&ro_child);
+        }
+    }
+}
