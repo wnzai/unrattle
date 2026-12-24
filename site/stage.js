@@ -1,55 +1,58 @@
-// Hero conversion stage: displays real repository fixtures before/after
-// conversion (word_frequency, modules, contract.rt) with exact diagnostics
-// and truthful status labels — never conflating syntax conversion with
-// compilation or formal proof verification.
+// Hero conversion stage: highlights ONLY real Rattle -> Rust diffs, Cargo
+// outputs, and strict-mode diagnostics from repository fixtures (verbatim
+// lines and line numbers, no fake timings, no edition year in visual examples,
+// never conflating syntax conversion with compilation or formal proofs).
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const hl = (s) => esc(s)
   .replace(/"([^"]*)"/g, '\u0001$1\u0002')
-  .replace(/^(\s*)(pub fn|fn|struct|let|const|use|if|mod)\b/, '$1<span class="k">$2</span>')
-  .replace(/(\/\*.*\*\/)/, '<span class="c">$1</span>')
+  .replace(/^(\s*)(pub fn|fn|struct|let|const|use|if|mod|pub mod)\b/, '$1<span class="k">$2</span>')
+  .replace(/(\/\*.*\*\/|\/\/.*$)/, '<span class="c">$1</span>')
   .replace(/\u0001([^\u0002]*)\u0002/g, '<span class="g">"$1"</span>');
 
 // in: [file, tag, rows]; row = [lineNo, text, kind] where kind is
-// 'shed' (removed), 'lock' (Rattle marker, removed), 'pin' (strict blocker) or ''.
+// 'shed' (removed), 'lock' (Rattle marker removed), 'pin' (strict blocker), 'ctx' (compact context), or ''.
+// out: [file, tag, rows]; row = [lineNo, text, fx] where fx is 1 ('fresh'), 'wrap' ('fresh wrap'), 'bad', or undefined.
 const SCENES = [
   {
     name: 'word_frequency', open: 'playground/?example=word_frequency',
-    hudOk: 'Syntax converted · CLI verified', hudScanning: 'scanning…',
+    hudOk: 'Syntax converted', hudScanning: 'scanning…',
     in: [
-      ['BUILD.bazel', 'Bazel', [[3, 'rattle_binary(', 'shed'], [4, '    name = "word_frequency",', 'shed'], [5, '    deps = ["@rattle//library/std"],', 'shed']]],
-      ['src/main.rt', 'Rattle', [[4, '#![dialect(Rust)]', 'lock'], [11, 'struct WordCount {', ''], [12, '    word: String,', ''], [13, '    count: usize,', ''], [14, '}', ''], [16, 'fn normalize(word: &str) -> String {', '']]],
+      ['BUILD.bazel', 'removed', [[6, 'program_test(', 'shed'], [7, '    name = "word_frequency",', 'shed'], [9, '    deps = ["//library/std"],', 'shed']]],
+      ['src/main.rt', '.rt → .rs', [[4, '#![dialect(Rust)]', 'lock'], ['…', '// 66 other lines kept unchanged', 'ctx']]],
     ],
     out: [
-      ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "word_frequency"', 1], [3, 'version = "0.1.0"', 1]]],
-      ['src/main.rs', 'Rust', [[4, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
+      ['Cargo.toml', 'new', [[2, 'name = "word_frequency"', 1], [8, 'overflow-checks = true', 1], [9, 'panic = "abort"', 1]]],
+      ['src/main.rs', 'lowered', [[4, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 'wrap']]],
+      ['MIGRATION.md', 'report', [[15, 'src/main.rt -> src/main.rs', 1]]],
     ],
     ok: true, cmd: 'cargo check --offline && cargo run --offline', badge: 'CLI stdout matches expected.txt', result: 'Words: 31 · Longest word: lighthouse',
   },
   {
     name: 'modules', open: 'playground/?example=samples/modules',
-    hudOk: '4 files converted · CLI verified', hudScanning: 'scanning…',
+    hudOk: '4 files converted', hudScanning: 'scanning…',
     in: [
-      ['src/main.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [3, 'mod geometry;', ''], [4, 'mod label;', ''], [9, '    println!("total: {:.2}", total);', '']]],
-      ['src/geometry/mod.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [3, 'pub mod circle;', ''], [4, 'pub trait Area { fn area(&self) -> f64; }', '']]],
+      ['src/main.rt', '.rt → .rs', [[1, '#![dialect(Rust)]', 'lock'], [3, 'mod geometry;', 'ctx'], [4, 'mod report;', 'ctx']]],
+      ['src/geometry/mod.rt', '.rt → .rs', [[1, '#![dialect(Rust)]', 'lock']]],
+      ['src/report.rt', '.rt → .rs', [[1, '#![dialect(Rust)]', 'lock']]],
     ],
     out: [
-      ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "modules"', 1], [3, 'edition = "2024"', 1]]],
-      ['src/main.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'mod geometry;'], [4, 'mod label;']]],
-      ['src/geometry/mod.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'pub mod circle;']]],
+      ['Cargo.toml', 'new', [[2, 'name = "modules"', 1], [8, 'overflow-checks = true', 1], [9, 'panic = "abort"', 1]]],
+      ['src/main.rs', 'lowered', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 'wrap']]],
+      ['MIGRATION.md', 'report', [[5, '4 source file(s) convertible, 0 blocked', 'wrap']]],
     ],
     ok: true, cmd: 'cargo check --offline && cargo run --offline', badge: '4 modules match expected.txt', result: 'total: 7.14',
   },
   {
     name: 'contract.rt', open: 'playground/?example=rejected/contract',
-    hudOk: 'Strict blocked · 0 files written', hudScanning: 'auditing…',
+    hudOk: 'Blocked · 0 written', hudScanning: 'auditing…',
     in: [
-      ['contract.rt', 'Rattle', [[1, '#![dialect(Rust)]', ''], [3, '#[total]', 'pin'], [4, 'pub fn max(x: u8, y: u8) -> u8', ''], [5, '    ensures { result ≡ specs.larger x y }', 'pin'], [6, '{', ''], [7, '    if x < y { y } else { x }', ''], [8, '}', '']]],
+      ['contract.rt', 'Rattle', [[1, '#![dialect(Rust)]', ''], [3, '#[total]', 'pin'], [4, 'pub fn max(x: u8, y: u8) -> u8', 'ctx'], [5, '    ensures { result ≡ specs.larger x y }', 'pin']]],
     ],
     out: [
-      ['MIGRATION.md', 'strict', [
-        [3, 'contract.rt:3 Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations.', 'bad'],
-        [5, 'contract.rt:5 ensures requires migration: strict conversion cannot preserve formal contracts.', 'bad'],
-        [0, 'Nothing written. Exit status 1.'],
+      ['MIGRATION.md', 'strict · 0 written', [
+        [3, 'contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]', 'bad'],
+        [5, 'contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]', 'bad'],
+        ['—', 'No project written.'],
       ]],
     ],
     ok: false, cmd: 'unrattle convert contract.rt', badge: '2 blockers · lines 3, 5', result: 'proofs never silently dropped',
@@ -68,6 +71,7 @@ if (stage) {
 
   const file = (name, tag, on) => `<div class="file${on ? ' on' : ''}"><b>${esc(name)}</b><em>${esc(tag)}</em></div>`;
   const row = (n, text, cls) => `<div class="row ${cls}"><i>${n || ''}</i>${cls.includes('shed') || cls.includes('lock') ? '<s>' + hl(text) + '</s>' : hl(text)}</div>`;
+  const outClass = (done, fx) => (done ? 'on ' : '') + (fx === 'bad' ? 'bad' : fx === 'wrap' ? 'fresh wrap' : fx ? 'fresh' : '');
 
   function setHud(mode, text) {
     if (hudVerdict) {
@@ -79,10 +83,9 @@ if (stage) {
   function render(scene, done) {
     inBox.innerHTML = '<div class="scan" aria-hidden="true"></div>' + scene.in.map(([f, t, rows]) =>
       file(f, t, true) + rows.map(([n, text, kind]) => row(n, text,
-        done && kind ? (kind === 'pin' ? 'pin' : 'shed ' + kind) : (kind === 'lock' ? 'lock' : ''))).join('')).join('');
+        done && kind && kind !== 'ctx' ? (kind === 'pin' ? 'pin' : 'shed ' + kind) : kind)).join('')).join('');
     outBox.innerHTML = scene.out.map(([f, t, rows]) =>
-      file(f, t, done) + rows.map(([n, text, fx]) => row(n, text,
-        (done ? 'on ' : '') + (fx === 'bad' ? 'bad' : fx ? 'fresh' : ''))).join('')).join('');
+      file(f, t, done) + rows.map(([n, text, fx]) => row(n, text, outClass(done, fx))).join('')).join('');
     $('stage-name').textContent = scene.name;
     const upstream = scene === SCENES[0];
     $('stage-sub').hidden = !upstream;
@@ -99,7 +102,8 @@ if (stage) {
     conv.classList.toggle('done-ok', done && scene.ok);
     conv.classList.toggle('done-bad', done && !scene.ok);
     if (done) {
-      setHud(scene.ok ? 'ok' : 'bad', scene.hudOk);
+      const label = upstream && hudVerdict?.dataset.localized ? hudVerdict.dataset.localized : scene.hudOk;
+      setHud(scene.ok ? 'ok' : 'bad', label);
     } else {
       setHud('scanning', scene.hudScanning);
     }
@@ -124,7 +128,7 @@ if (stage) {
         await wait(95, id);
         const kind = kinds[i];
         if (kind === 'pin') { el.className = 'row pin'; await wait(200, id); }
-        else if (kind) { el.classList.add('shed'); }
+        else if (kind && kind !== 'ctx') { el.classList.add('shed'); }
       }
       const out = [...outBox.children];
       for (const el of out) {

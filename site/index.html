@@ -52,22 +52,12 @@
     <div class="hero-copy">
       <p class="kicker" data-text="eyebrow">v0.6.4 · Pure Rust &amp; WASM · MIT</p>
       <h1 id="hero-title" data-first="heading">Rattle locks code in. UnRattle breaks it out.</h1>
-      <p class="lede" data-first="intro">Official Rattle targets x86_64-linux with Bazel. UnRattle converts eligible #![dialect(Rust)] files into standard Rust Cargo projects (macOS, Linux, Windows, ARM64) locally in WebAssembly or CLI. Conversion checks syntax only—build and test with cargo; formal proofs and unsafe do not carry over.</p>
+      <p class="lede" data-text="heroIntro">Convert eligible <code>#![dialect(Rust)]</code> code into portable Cargo projects (macOS, Linux, Windows, ARM64) locally in WebAssembly or CLI.</p>
       <div class="cta">
         <a class="btn primary" id="run-example" href="playground/?example=word_frequency" data-first="run">Convert word_frequency</a>
         <a class="btn ghost" href="playground/#import" data-first="own">Open your own project</a>
       </div>
-      <div class="install" role="group" aria-label="CLI command">
-        <span class="p" aria-hidden="true">$</span>
-        <code id="try-cmd">unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run</code>
-        <button type="button" class="copy" data-copy="try-cmd" data-text="copyCmd">Copy</button>
-      </div>
-      <div class="hero-links">
-        <a href="#install" data-text="cli">Install the CLI</a>
-        <a href="#evidence" data-text="seeBench">See measurements</a>
-        <a href="https://github.com/wnzai/unrattle/blob/v0.6.4/android/README.md" data-text="getApkLink">Android APK ↗</a>
-      </div>
-      <p class="hero-limits" data-text="heroLimits"><strong>Not migrated or proved:</strong> conversion checks Rust syntax only—not <code>cargo</code> compilation or formal proofs. Proofs, <code>.antt</code>, <code>unsafe</code>, <code>&amp;pin</code>, and plain Rattle without <code>#![dialect(Rust)]</code> are blocked with exact <code>file:line</code> diagnostics.</p>
+      <p class="hero-limits" data-text="heroLimits"><strong>Syntax check only ≠ build or proofs.</strong> Compile &amp; test with <code>cargo</code>; proofs, <code>.antt</code>, <code>unsafe</code> &amp; <code>&amp;pin</code> stay blocked at <code>file:line</code>. <a href="#limits">Limits →</a></p>
     </div>
 
     <div class="stage" id="stage" aria-labelledby="window-title">
@@ -76,21 +66,21 @@
           <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
           <h2 id="window-title"><code id="stage-name">word_frequency</code><span id="stage-sub"> · <span data-text="winTitle">real upstream program</span></span></h2>
           <div class="hud" id="stage-hud" aria-live="off">
-            <span class="hud-verdict ok" id="hud-verdict" data-text="hudExact">Syntax converted · CLI verified</span>
+            <span class="hud-verdict ok" id="hud-verdict" data-text="hudExact">Syntax converted</span>
           </div>
         </div>
         <div class="conv-body">
           <div class="side locked">
-            <div class="side-tag">Rattle <span>.rt + BUILD.bazel</span></div>
+            <div class="side-tag">Rattle <span>input diff</span></div>
             <div class="code" id="stage-in" tabindex="0" aria-label="Rattle input"><div class="scan" aria-hidden="true"></div>
-<div class="file"><b>BUILD.bazel</b><em>Bazel</em></div><div class="row shed"><i>3</i><s>rattle_binary(</s></div><div class="row shed"><i>4</i><s>    name = "word_frequency",</s></div><div class="row shed"><i>5</i><s>    deps = ["@rattle//library/std"],</s></div><div class="file"><b>src/main.rt</b><em>Rattle</em></div><div class="row shed lock"><i>4</i><s>#![dialect(Rust)]</s></div><div class="row"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row"><i>12</i>    word: String,</div><div class="row"><i>13</i>    count: usize,</div><div class="row"><i>14</i>}</div><div class="row"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+<div class="file"><b>BUILD.bazel</b><em>removed</em></div><div class="row shed"><i>6</i><s>program_test(</s></div><div class="row shed"><i>7</i><s>    name = "word_frequency",</s></div><div class="row shed"><i>9</i><s>    deps = ["//library/std"],</s></div><div class="file"><b>src/main.rt</b><em>.rt → .rs</em></div><div class="row shed lock"><i>4</i><s>#![dialect(Rust)]</s></div><div class="row ctx"><i>…</i><span class="c">// 66 other lines kept unchanged</span></div>
             </div>
           </div>
-          <div class="beam" aria-hidden="true"><b>rs</b></div>
+          <div class="beam" aria-hidden="true"><b>→</b></div>
           <div class="side liberated">
-            <div class="side-tag">Rust <span>Cargo.toml + src/*.rs</span></div>
+            <div class="side-tag">Rust <span>Cargo output</span></div>
             <div class="code" id="stage-out" tabindex="0" aria-label="Generated Rust">
-<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>3</i>version = <span class="g">"0.1.0"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+<div class="file on"><b>Cargo.toml</b><em>new</em></div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>8</i>overflow-checks = true</div><div class="row on fresh"><i>9</i>panic = <span class="g">"abort"</span></div><div class="file on"><b>src/main.rs</b><em>lowered</em></div><div class="row on fresh wrap"><i>4</i><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span></div><div class="file on"><b>MIGRATION.md</b><em>report</em></div><div class="row on fresh"><i>15</i>src/main.rt -&gt; src/main.rs</div>
             </div>
           </div>
         </div>
@@ -109,6 +99,19 @@
         <li><button type="button" data-scene="1" aria-pressed="false">modules <span>· 4 files</span></button></li>
         <li><button type="button" data-scene="2" aria-pressed="false">contract.rt <span>· strict blocker</span></button></li>
       </ul>
+    </div>
+
+    <div class="hero-cli">
+      <div class="install" role="group" aria-label="CLI command">
+        <span class="p" aria-hidden="true">$</span>
+        <code id="try-cmd">unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run</code>
+        <button type="button" class="copy" data-copy="try-cmd" data-text="copyCmd">Copy</button>
+      </div>
+      <div class="hero-links">
+        <a href="#install" data-text="cli">Install the CLI</a>
+        <a href="#evidence" data-text="seeBench">See measurements</a>
+        <a href="https://github.com/wnzai/unrattle/blob/v0.6.4/android/README.md" data-text="getApkLink">Android APK ↗</a>
+      </div>
     </div>
   </section>
 
