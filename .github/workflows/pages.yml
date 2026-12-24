@@ -14,6 +14,10 @@ on:
       - 'src/**'
       - 'wasm/**'
       - 'scripts/build-wasm.sh'
+      - 'scripts/sw-cache.py'
+      - 'tests/fixtures/official/first_programs/word_frequency/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/pages.yml'
 
 permissions:
@@ -61,6 +65,7 @@ jobs:
           for ref in $(grep -oE '(src|href)="[^"#:]+"' _site/playground/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
             test -e "_site/playground/$ref" || { echo "missing playground/$ref"; exit 1; }
           done
+          python3 scripts/sw-cache.py _site/playground
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

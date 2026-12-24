@@ -43,6 +43,7 @@ jobs:
           cargo build --release --offline --locked
           sh scripts/build-wasm.sh
           node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
+          python3 scripts/sw-cache.py site/playground
       - name: wasm and CLI produce identical output
         run: |
           node wasm/tests/parity.mjs site/playground/pkg target/release/unrattle \
@@ -61,6 +62,7 @@ jobs:
           done
           curl -sf http://127.0.0.1:8770/playground/ > /dev/null
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
+          node site/playground/tests/sw-upgrade.mjs "$(command -v google-chrome)"
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs

@@ -1,9 +1,16 @@
-const cacheName = 'unrattle-playground-0.6.4-3';
-const shell = ['./', './index.html', './manifest.webmanifest', './logo-mark.svg',
-  '../favicon.ico', '../language.js', './playground.css', './playground.js', './update.js', './messages.js',
-  './examples.js', './import.js', './archive.js', './zip.js', './pkg/unrattle_wasm.js', './pkg/unrattle_wasm_bg.wasm', './pkg/word_frequency-rs.zip'];
+// Pages and CI stamp the complete staged shell with scripts/sw-cache.py.
+const cacheName = 'unrattle-playground-0.6.4-4';
+const shell = ["./", "./index.html", "./manifest.webmanifest", "./logo-mark.svg",
+  "../favicon.ico", "../language.js", "./playground.css", "./playground.js", "./update.js", "./messages.js",
+  "./examples.js", "./import.js", "./archive.js", "./zip.js", "./pkg/unrattle_wasm.js", "./pkg/unrattle_wasm_bg.wasm", "./pkg/word_frequency-rs.zip"];
 self.addEventListener('install', event => event.waitUntil(
-  caches.open(cacheName).then(cache => cache.addAll(shell.map(path => new Request(path, { cache: 'reload' }))))));
+  caches.open(cacheName).then(cache =>
+    cache.addAll(shell.map(path => new Request(path, { cache: 'reload' })))
+      .catch(async error => {
+        // A failed install must leave the active worker's cache usable.
+        if (!self.registration.active || !(await cache.keys()).length) await caches.delete(cacheName);
+        throw error;
+      }))));
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
