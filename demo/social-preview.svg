@@ -24,7 +24,7 @@
   <rect x="656" y="172" width="560" height="300" rx="10" fill="#141419" stroke="#26262d"/>
   <text x="676" y="202" class="mono" font-size="14" fill="#8e8e9e">src/main.rs · generated with --checked</text>
   <line x1="656" y1="216" x2="1216" y2="216" stroke="#26262d"/>
-  <text class="mono p" x="676" y="252"><tspan class="c">/* UnRattle: Rust dialect (edition 2024). */</tspan></text>
+  <text class="mono p" x="676" y="252" font-size="12.5"><tspan class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</tspan></text>
   <text class="mono p" x="676" y="292"><tspan class="k">fn</tspan> only_seven(x: u8) -&gt; u8</text>
   <text class="mono p" x="696" y="320"><tspan class="c">/* requires checked at runtime. */</tspan></text>
   <text class="mono p" x="696" y="348"><tspan class="c">/* ensures checked at runtime. */</tspan></text>

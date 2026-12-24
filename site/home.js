@@ -16,7 +16,7 @@ const translations = {
     "vsInstallNew": "浏览器零安装（WASM）· 或单文件离线 CLI",
     "vsSizeK": "体积开销",
     "vsSizeOld": "Bazel 二进制 + Rattle 源码 + 构建缓存",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
     "vsTimeK": "首转耗时",
     "vsTimeOld": "配置环境 + Bazel 冷编译（数分钟）",
     "vsTimeNew": "打开网页即转 · 690 个 crate（76,595 行）仅 3.92 s",
@@ -39,7 +39,7 @@ const translations = {
     "bBuild": "编译失败",
     "bOutput": "输出偏差",
     "bSpeed": "690 个 crate · 76,595 行",
-    "bLocal": "上传 · 270 KB gzip 纯本地 WebAssembly",
+    "bLocal": "上传 · 285 KB gzip 纯本地 WebAssembly",
     "getTitle": "选择你的入口",
     "getWeb": "浏览器 · 零安装",
     "getWebText": "拖入 <code>.rt</code> 文件、文件夹、ZIP 或公开 GitHub 链接，全部在本地运行。",
@@ -148,7 +148,7 @@ const translations = {
     "vsInstallNew": "瀏覽器免安裝（WASM）· 或單檔離線 CLI",
     "vsSizeK": "下載體積",
     "vsSizeOld": "Bazel 執行檔 + Rattle 原始碼 + 建置快取",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
     "vsTimeK": "轉換耗時",
     "vsTimeOld": "環境設定 + Bazel 冷建置（數分鐘）",
     "vsTimeNew": "開啟分頁即轉 · 690 個 crate（76,595 行）僅 3.92 s",
@@ -171,7 +171,7 @@ const translations = {
     "bBuild": "編譯失敗",
     "bOutput": "輸出偏差",
     "bSpeed": "690 個 crate · 76,595 行",
-    "bLocal": "上傳 · 270 KB gzip 純本機 WebAssembly",
+    "bLocal": "上傳 · 285 KB gzip 純本機 WebAssembly",
     "getTitle": "選擇你的入口",
     "getWeb": "瀏覽器 · 免安裝",
     "getWebText": "拖入 <code>.rt</code> 檔案、資料夾、ZIP 或公開 GitHub 連結，全部在本機執行。",
@@ -280,7 +280,7 @@ const translations = {
     "vsInstallNew": "ブラウザーは導入不要（WASM）· または単一オフライン CLI",
     "vsSizeK": "容量・フットプリント",
     "vsSizeOld": "Bazel 本体 + Rattle ソース + ビルドキャッシュ",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
     "vsTimeK": "実行可能 Rust までの時間",
     "vsTimeOld": "環境構築 + Bazel コールドビルド（数分）",
     "vsTimeNew": "タブを開いて即変換 · 690 crate（76,595 行）を 3.92 s",
@@ -303,7 +303,7 @@ const translations = {
     "bBuild": "ビルド失敗",
     "bOutput": "出力の不一致",
     "bSpeed": "690 crate · 76,595 行",
-    "bLocal": "アップロード · 270 KB gzip ローカル WebAssembly",
+    "bLocal": "アップロード · 285 KB gzip ローカル WebAssembly",
     "getTitle": "使い方を選ぶ",
     "getWeb": "ブラウザ · インストール不要",
     "getWebText": "<code>.rt</code> ファイル、フォルダー、ZIP、公開 GitHub URL をドロップ。すべてローカルで実行されます。",
@@ -412,7 +412,7 @@ const translations = {
     "vsInstallNew": "브라우저 무설치(WASM) · 또는 오프라인 단일 CLI",
     "vsSizeK": "다운로드 크기",
     "vsSizeOld": "Bazel 바이너리 + Rattle 소스 + 빌드 캐시",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB macOS CLI · 442 KB APK",
     "vsTimeK": "변환 소요 시간",
     "vsTimeOld": "환경 구성 + Bazel 콜드 빌드(수 분)",
     "vsTimeNew": "탭에서 즉시 변환 · crate 690개(76,595줄) 3.92 s",
@@ -435,7 +435,7 @@ const translations = {
     "bBuild": "빌드 실패",
     "bOutput": "출력 불일치",
     "bSpeed": "crate 690개 · 76,595줄",
-    "bLocal": "업로드 · 270 KB gzip 로컬 WebAssembly",
+    "bLocal": "업로드 · 285 KB gzip 로컬 WebAssembly",
     "getTitle": "시작 방법 선택",
     "getWeb": "브라우저 · 설치 불필요",
     "getWebText": "<code>.rt</code> 파일, 폴더, ZIP 또는 공개 GitHub URL을 끌어다 놓으세요. 모두 로컬에서 실행됩니다.",
@@ -544,7 +544,7 @@ const translations = {
     "vsInstallNew": "Cero instalación (WASM en navegador) · o 1 CLI sin conexión",
     "vsSizeK": "Tamaño de descarga",
     "vsSizeOld": "Binario de Bazel + repositorio Rattle + caché de compilación",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB CLI macOS · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB CLI macOS · 442 KB APK",
     "vsTimeK": "Tiempo hasta Rust ejecutable",
     "vsTimeOld": "Configuración + compilación en frío de Bazel (minutos)",
     "vsTimeNew": "Al instante en pestaña · 3,92 s para 690 crates (76.595 líneas)",
@@ -567,7 +567,7 @@ const translations = {
     "bBuild": "fallos de compilación",
     "bOutput": "diferencias de salida",
     "bSpeed": "690 crates · 76.595 líneas",
-    "bLocal": "subidos · 270 KB gzip WebAssembly local",
+    "bLocal": "subidos · 285 KB gzip WebAssembly local",
     "getTitle": "Elige cómo empezar",
     "getWeb": "Navegador · sin instalar",
     "getWebText": "Suelta un archivo <code>.rt</code>, una carpeta, un ZIP o una URL pública de GitHub. Todo se ejecuta en local.",
@@ -676,7 +676,7 @@ const translations = {
     "vsInstallNew": "Ohne Installation (Browser-WASM) · oder 1 Offline-CLI",
     "vsSizeK": "Download-Größe",
     "vsSizeOld": "Bazel-Binärdatei + Rattle-Repo + Build-Cache",
-    "vsSizeNew": "270 KB gzip WASM · 596 KB macOS-CLI · 442 KB APK",
+    "vsSizeNew": "285 KB gzip WASM · 596 KB macOS-CLI · 442 KB APK",
     "vsTimeK": "Zeit bis lauffähiges Rust",
     "vsTimeOld": "Setup + kalter Bazel-Build (Minuten)",
     "vsTimeNew": "Sofort im Tab · 3,92 s für 690 Crates (76.595 Zeilen)",
@@ -699,7 +699,7 @@ const translations = {
     "bBuild": "Build-Fehler",
     "bOutput": "Ausgabeabweichungen",
     "bSpeed": "690 Crates · 76.595 Zeilen",
-    "bLocal": "hochgeladen · 270 KB gzip lokales WebAssembly",
+    "bLocal": "hochgeladen · 285 KB gzip lokales WebAssembly",
     "getTitle": "Einstieg wählen",
     "getWeb": "Browser · ohne Installation",
     "getWebText": "<code>.rt</code>-Datei, Ordner, ZIP oder öffentliche GitHub-URL ablegen. Alles läuft lokal.",
@@ -808,7 +808,7 @@ const translations = {
     "vsInstallNew": "Zéro installation (WASM navigateur) · ou 1 binaire CLI hors ligne",
     "vsSizeK": "Empreinte de téléchargement",
     "vsSizeOld": "Binaire Bazel + dépôt Rattle + cache de compilation",
-    "vsSizeNew": "270 Ko gzip WASM · 596 Ko CLI macOS · 442 Ko APK",
+    "vsSizeNew": "285 Ko gzip WASM · 596 Ko CLI macOS · 442 Ko APK",
     "vsTimeK": "Temps jusqu’au Rust exécutable",
     "vsTimeOld": "Configuration + compilation Bazel à froid (minutes)",
     "vsTimeNew": "Instantané dans l’onglet · 3,92 s pour 690 crates (76 595 lignes)",
@@ -831,7 +831,7 @@ const translations = {
     "bBuild": "échec de compilation",
     "bOutput": "écart de sortie",
     "bSpeed": "690 crates · 76 595 lignes",
-    "bLocal": "envoyé · 270 Ko gzip WebAssembly local",
+    "bLocal": "envoyé · 285 Ko gzip WebAssembly local",
     "getTitle": "Choisissez votre point d’entrée",
     "getWeb": "Navigateur · sans installation",
     "getWebText": "Déposez un fichier <code>.rt</code>, un dossier, un ZIP ou une URL GitHub publique. Tout s’exécute en local.",
@@ -994,20 +994,29 @@ if (!reducedMotion && 'IntersectionObserver' in window) {
       const target = Number(el.dataset.count);
       const decimals = Number(el.dataset.decimals || 0);
       const suffix = el.dataset.suffix || '';
+      const finalText = el.textContent;
       if (!Number.isFinite(target)) continue;
       const start = performance.now();
-      const duration = 680;
+      const duration = 550;
       const tick = (now) => {
         const p = Math.min(1, (now - start) / duration);
+        if (p >= 1) {
+          el.textContent = finalText;
+          return;
+        }
         const eased = 1 - Math.pow(1 - p, 3);
         const val = target * eased;
         el.textContent = (decimals ? val.toFixed(decimals) : Math.round(val)) + suffix;
-        if (p < 1) requestAnimationFrame(tick);
+        requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }
   }, { threshold: 0.25 });
-  for (const el of document.querySelectorAll('[data-count]')) countObs.observe(el);
+  for (const el of document.querySelectorAll('[data-count]')) {
+    // Keep final HTML values immediately for stats already visible on initial load;
+    // only animate counters that are scrolled into view.
+    if (el.getBoundingClientRect().top >= innerHeight) countObs.observe(el);
+  }
 }
 
 // The English markup also serves visitors without JavaScript.

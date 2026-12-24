@@ -20,7 +20,7 @@ const SCENES = [
     ],
     out: [
       ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "word_frequency"', 1], [3, 'version = "0.1.0"', 1]]],
-      ['src/main.rs', 'Rust', [[4, '/* UnRattle: standard Rust dialect. */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
+      ['src/main.rs', 'Rust', [[4, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
     ],
     ok: true, cmd: 'cargo run --offline', badge: 'byte-identical to expected.txt', result: 'Words: 31 · Longest word: lighthouse',
   },
@@ -34,8 +34,8 @@ const SCENES = [
     ],
     out: [
       ['Cargo.toml', 'Cargo', [[20, '[dependencies]', 1], [21, 'stats = { path = "crates/stats" }', 1]]],
-      ['src/main.rs', 'Rust', [[1, '/* UnRattle: standard Rust dialect. */', 1], [5, '    println!("mean = {}", stats::mean(&xs));']]],
-      ['crates/stats/src/lib.rs', 'Rust', [[1, '/* UnRattle: standard Rust dialect. */', 1], [3, 'pub fn mean(xs: &[i32]) -> f64 {']]],
+      ['src/main.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [5, '    println!("mean = {}", stats::mean(&xs));']]],
+      ['crates/stats/src/lib.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'pub fn mean(xs: &[i32]) -> f64 {']]],
     ],
     ok: true, cmd: 'cargo run --offline', badge: 'path dependency builds', result: 'mean = 2.8',
   },

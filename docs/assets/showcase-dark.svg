@@ -57,7 +57,7 @@
 <rect x="648" y="310" width="474" height="24" rx="7" fill="#1b1b21"/><text x="658" y="326" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12" font-weight="600" fill="#e6e6ec">src/main.rs</text><text x="1112" y="326" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" fill="#5f5f6e">Rust</text>
 <rect x="648" y="341" width="474" height="21" fill="#60a5fa" fill-opacity="0.08"/>
 <text x="670" y="356" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#5f5f6e" opacity="1">4</text>
-<text x="682" y="356" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#e6e6ec" opacity="1" xml:space="preserve"><tspan fill="#8e8e9e">/* UnRattle: Rust dialect (edition 2024). */</tspan></text>
+<text x="682" y="356" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#e6e6ec" opacity="1" xml:space="preserve"><tspan fill="#8e8e9e">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</tspan></text>
 <text x="670" y="378" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#5f5f6e" opacity="1">11</text>
 <text x="682" y="378" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#e6e6ec" opacity="1" xml:space="preserve"><tspan fill="#c4b5fd">struct</tspan> WordCount {</text>
 <text x="670" y="398" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#5f5f6e" opacity="1">12</text>

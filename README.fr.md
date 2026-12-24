@@ -117,7 +117,7 @@ Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` e
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
+- macOS arm64 · version actuelle · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - Le rapport, `Cargo.toml` et les sources sont identiques à ceux de la CLI à l’octet près dans les trois modes. Résultats sur tous les cas de CI : 192/192 exécutions, et sur les 690 crates d’origine : 2,070/2,070.
 
@@ -143,7 +143,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | Critère | Rester sur Rattle / Bazel | Réécriture manuelle | **UnRattle (WASM + CLI + Android)** |
 | --- | --- | --- | --- |
 | **Ce qu’il faut installer** | Bazel + dépôt Rattle + chaîne C++/Rust | Éditeur + portage manuel | **Rien dans le navigateur (WASM)** · ou **1 CLI hors ligne** |
-| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **270 Ko** WASM gzip · **596 Ko** CLI macOS · **689 Ko** CLI Linux · **442 Ko** APK |
+| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **285 Ko** WASM gzip · **596 Ko** CLI macOS · **689 Ko** CLI Linux · **442 Ko** APK |
 | **Vitesse de conversion** | Installation + build Bazel à froid (minutes) | Heures ou jours à la main | **3,92 s** pour **690 crates (76 595 lignes)** · WASM **21,0 ms / 1k lignes** |
 | **`first_programs` officiels** | Chaîne Rattle uniquement | Tests manuels | **26/26 (100 %)** vers Rust exécutable, **identique octet par octet** |
 | **Corpus amont exécutable** | Chaîne Rattle uniquement | Risque d’omissions | **84/97** octet par octet · **0** échec de build · **0** divergence |
@@ -229,7 +229,7 @@ panic = "abort"
 Le rapport indique les attributs conservés, les marqueurs de dialecte transformés, les assertions ajoutées et les constructions refusées avec le chemin relatif à l’entrée, la ligne et le motif. Exemple en mode strict · `tests/fixtures/contracts.rt`
 
 ```text
-contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
 contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 

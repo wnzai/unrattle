@@ -77,7 +77,7 @@ fn preserves_plain_functions_comments_and_literals() {
         rust,
         input.replacen(
             "#![dialect(Rust)]",
-            "/* UnRattle: Rust dialect (edition 2024). */",
+            "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */",
             1
         )
     );

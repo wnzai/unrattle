@@ -98,7 +98,7 @@
           <div class="side liberated">
             <div class="side-tag">Liberated <span>Standard Rust + Cargo.toml</span></div>
             <div class="code" id="stage-out" tabindex="0" aria-label="Generated Rust">
-<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>3</i>version = <span class="g">"0.1.0"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: standard Rust dialect. */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
+<div class="file on"><b>Cargo.toml</b><em>Cargo</em></div><div class="row on fresh"><i>1</i>[package]</div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>3</i>version = <span class="g">"0.1.0"</span></div><div class="file on"><b>src/main.rs</b><em>Rust</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span></div><div class="row on"><i>11</i><span class="k">struct</span> WordCount {</div><div class="row on"><i>12</i>    word: String,</div><div class="row on"><i>13</i>    count: usize,</div><div class="row on"><i>14</i>}</div><div class="row on"><i>16</i><span class="k">fn</span> normalize(word: &amp;str) -&gt; String {</div>
             </div>
           </div>
         </div>
@@ -147,7 +147,7 @@
           </div>
           <div class="vs-new">
             <em>UnRattle</em>
-            <strong data-text="vsSizeNew">270 KB gzip WASM · 596 KB macOS CLI · 442 KB APK</strong>
+            <strong data-text="vsSizeNew">285 KB gzip WASM · 596 KB macOS CLI · 442 KB APK</strong>
           </div>
         </div>
         <div class="vs-col">
@@ -172,7 +172,7 @@
       <li><strong data-count="84" data-suffix="/97">84/97</strong><span data-text="bUpstream">upstream runnable · <code>0</code> build / <code>0</code> output errors</span></li>
       <li><strong data-count="3.92" data-decimals="2" data-suffix=" s">3.92 s</strong><span data-text="bSpeed">690 crates · 76,595 lines</span></li>
       <li><strong>file:line</strong><span data-text="bPin">proofs &amp; <code>unsafe</code> pinned, never dropped</span></li>
-      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 270 KB gzip local WASM</span></li>
+      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 285 KB gzip local WASM</span></li>
     </ul>
   </section>
 
@@ -207,7 +207,7 @@
         <h3 data-text="getWeb">Browser · zero install</h3>
         <p data-text="getWebText">Drop a <code>.rt</code> file, folder, ZIP or public GitHub URL. Everything runs locally in WebAssembly — zero server uploads, instant Cargo ZIP export.</p>
         <div class="bento-chips">
-          <span>270 KB gzip WASM</span>
+          <span>285 KB gzip WASM</span>
           <span>192/192 CLI parity</span>
           <span>Offline PWA</span>
         </div>
@@ -276,7 +276,7 @@
             <th scope="row" data-text="cmpOffline">Privacy &amp; offline use</th>
             <td data-text="cmpOfflineR">Local toolchain</td>
             <td data-text="cmpOfflineM">Local</td>
-            <td data-text="cmpOfflineU">100% local WASM (270 KB), offline CLI (596 KB) &amp; APK (442 KB)</td>
+            <td data-text="cmpOfflineU">100% local WASM (285 KB), offline CLI (596 KB) &amp; APK (442 KB)</td>
           </tr>
           <tr>
             <th scope="row" data-text="cmpLockin">Zero lock-in export</th>
@@ -305,7 +305,7 @@
       </div>
       <div class="pane">
         <h3><b>checked/src/main.rs</b><span data-text="generated">generated Rust</span></h3>
-<pre tabindex="0"><code><span class="c">/* UnRattle: standard Rust dialect. */</span>
+<pre tabindex="0"><code><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span>
 
 <span class="k">fn</span> only_seven(x: u8) -&gt; u8
     <span class="c">/* UnRattle: requires checked at runtime. */</span>
@@ -317,7 +317,7 @@
       </div>
       <div class="pane wide">
         <h3><b>checked/MIGRATION.md</b><span data-text="excerpt">findings, abridged</span></h3>
-<pre tabindex="0"><code><span class="g">contracts.rt:1: #![dialect(Rust)] lowered to Cargo manifest edition and replaced with a source comment. [lowered]</span>
+<pre tabindex="0"><code><span class="g">contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]</span>
 <span class="g">contracts.rt:4: Added runtime requires assertion for "x ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
 <span class="g">contracts.rt:5: Added runtime ensures assertion for "result ≡ 7"; supported unsigned equality becomes an assertion on executed calls. [lowered]</span></code></pre>
       </div>
