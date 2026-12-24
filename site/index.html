@@ -66,21 +66,21 @@
           <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
           <h2 id="window-title"><code id="stage-name">word_frequency</code><span id="stage-sub"> · <span data-text="winTitle">real upstream program</span></span></h2>
           <div class="hud" id="stage-hud" aria-live="off">
-            <span class="hud-verdict ok" id="hud-verdict" data-text="hudExact">Syntax converted · CLI verified</span>
+            <span class="hud-verdict ok" id="hud-verdict" data-text="hudExact">Syntax converted</span>
           </div>
         </div>
         <div class="conv-body">
           <div class="side locked">
             <div class="side-tag">Rattle <span>input diff</span></div>
             <div class="code" id="stage-in" tabindex="0" aria-label="Rattle input"><div class="scan" aria-hidden="true"></div>
-<div class="file"><b>BUILD.bazel</b><em>removed</em></div><div class="row shed"><i>3</i><s>rattle_binary(name = "word_frequency",</s></div><div class="row shed"><i>5</i><s>    deps = ["@rattle//library/std"])</s></div><div class="file"><b>src/main.rt</b><em>.rt → .rs</em></div><div class="row shed lock"><i>4</i><s>#![dialect(Rust)]</s></div><div class="row ctx"><i>…</i><span class="c">// 75 lines of Rust-dialect body kept unchanged</span></div>
+<div class="file"><b>BUILD.bazel</b><em>removed</em></div><div class="row shed"><i>6</i><s>program_test(</s></div><div class="row shed"><i>7</i><s>    name = "word_frequency",</s></div><div class="row shed"><i>9</i><s>    deps = ["//library/std"],</s></div><div class="file"><b>src/main.rt</b><em>.rt → .rs</em></div><div class="row shed lock"><i>4</i><s>#![dialect(Rust)]</s></div><div class="row ctx"><i>…</i><span class="c">// 66 other lines kept unchanged</span></div>
             </div>
           </div>
           <div class="beam" aria-hidden="true"><b>→</b></div>
           <div class="side liberated">
             <div class="side-tag">Rust <span>Cargo output</span></div>
             <div class="code" id="stage-out" tabindex="0" aria-label="Generated Rust">
-<div class="file on"><b>Cargo.toml</b><em>new</em></div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span> · edition = <span class="g">"2024"</span></div><div class="row on fresh"><i>8</i>overflow-checks = true · panic = <span class="g">"abort"</span></div><div class="file on"><b>src/main.rs</b><em>lowered</em></div><div class="row on fresh"><i>4</i><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span></div><div class="file on"><b>MIGRATION.md</b><em>report</em></div><div class="row on fresh"><i>1</i>src/main.rt:4: dialect removed [lowered]</div>
+<div class="file on"><b>Cargo.toml</b><em>new</em></div><div class="row on fresh"><i>2</i>name = <span class="g">"word_frequency"</span></div><div class="row on fresh"><i>8</i>overflow-checks = true</div><div class="row on fresh"><i>9</i>panic = <span class="g">"abort"</span></div><div class="file on"><b>src/main.rs</b><em>lowered</em></div><div class="row on fresh wrap"><i>4</i><span class="c">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</span></div><div class="file on"><b>MIGRATION.md</b><em>report</em></div><div class="row on fresh"><i>15</i>src/main.rt -&gt; src/main.rs</div>
             </div>
           </div>
         </div>

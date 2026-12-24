@@ -17,7 +17,7 @@ const translations = {
     "heroIntro": "将符合子集的 <code>#![dialect(Rust)]</code> 源码在本地（WASM 或 CLI）转为可移植 Cargo 工程，便于在 macOS、Linux、Windows 与 ARM64 上构建。",
     "heroLimits": "<strong>仅语法转换 ≠ 编译或证明通过。</strong>需用 <code>cargo</code> 编译验证；证明、<code>.antt</code>、<code>unsafe</code> 与 <code>&amp;pin</code> 按 <code>file:line</code> 阻断。<a href=\"#limits\">详细限制 →</a>",
     "winTitle": "真实上游程序",
-    "hudExact": "语法已转换 · CLI 已实测",
+    "hudExact": "语法已转换",
     "winOpen": "在 Playground 查看 →",
     "copyCmd": "复制",
     "cli": "安装 CLI",
@@ -113,7 +113,7 @@ const translations = {
     "heroIntro": "在瀏覽器 WASM 或離線 CLI 本機將符合子集的 <code>#![dialect(Rust)]</code> 原始碼轉為可移植 Cargo 專案，支援 macOS、Linux、Windows 與 ARM64 建置。",
     "heroLimits": "<strong>僅語法轉換 ≠ 編譯或證明通過。</strong>需以 <code>cargo</code> 編譯驗證；證明、<code>.antt</code>、<code>unsafe</code> 與 <code>&amp;pin</code> 按 <code>file:line</code> 阻斷。<a href=\"#limits\">詳細限制 →</a>",
     "winTitle": "真實上游程式",
-    "hudExact": "語法已轉換 · CLI 已實測",
+    "hudExact": "語法已轉換",
     "winOpen": "在 Playground 檢視 →",
     "copyCmd": "複製",
     "cli": "安裝 CLI",
@@ -209,7 +209,7 @@ const translations = {
     "heroIntro": "対象内の <code>#![dialect(Rust)]</code> コードをローカル（WASM / CLI）で標準 Cargo プロジェクトへ変換し、macOS・Linux・Windows・ARM64 で利用可能に。",
     "heroLimits": "<strong>構文変換のみ ≠ ビルド・証明通過。</strong><code>cargo</code> で検証が必要。証明・<code>.antt</code>・<code>unsafe</code>・<code>&amp;pin</code> は <code>file:line</code> で拒否。<a href=\"#limits\">制限の詳細 →</a>",
     "winTitle": "実際の上流プログラム",
-    "hudExact": "構文変換済 · CLI 検証済",
+    "hudExact": "構文変換済",
     "winOpen": "Playground で確認 →",
     "copyCmd": "コピー",
     "cli": "CLI を導入",
@@ -305,7 +305,7 @@ const translations = {
     "heroIntro": "지원 범위의 <code>#![dialect(Rust)]</code> 코드를 로컬(WASM·CLI)에서 표준 Cargo 프로젝트로 변환해 macOS·Linux·Windows·ARM64에서 빌드합니다.",
     "heroLimits": "<strong>구문 변환만 수행 ≠ 빌드·증명 통과.</strong> <code>cargo</code> 검증 필요. 증명·<code>.antt</code>·<code>unsafe</code>·<code>&amp;pin</code>은 <code>file:line</code> 차단. <a href=\"#limits\">제한 상세 →</a>",
     "winTitle": "실제 업스트림 프로그램",
-    "hudExact": "구문 변환됨 · CLI 검증됨",
+    "hudExact": "구문 변환됨",
     "winOpen": "Playground에서 확인 →",
     "copyCmd": "복사",
     "cli": "CLI 설치",
@@ -401,7 +401,7 @@ const translations = {
     "heroIntro": "Convierte código <code>#![dialect(Rust)]</code> compatible en proyectos Cargo portables (macOS, Linux, Windows, ARM64) localmente en WASM o CLI.",
     "heroLimits": "<strong>Solo sintaxis ≠ compilación ni pruebas.</strong> Compila con <code>cargo</code>; pruebas, <code>.antt</code>, <code>unsafe</code> y <code>&amp;pin</code> se bloquean en <code>file:line</code>. <a href=\"#limits\">Límites →</a>",
     "winTitle": "programa real del proyecto original",
-    "hudExact": "Sintaxis convertida · CLI verificada",
+    "hudExact": "Sintaxis convertida",
     "winOpen": "Inspeccionar en Playground →",
     "copyCmd": "Copiar",
     "cli": "Instalar la CLI",
@@ -497,7 +497,7 @@ const translations = {
     "heroIntro": "Konvertiert unterstützten <code>#![dialect(Rust)]</code>-Code lokal (WASM/CLI) in portable Cargo-Projekte für macOS, Linux, Windows &amp; ARM64.",
     "heroLimits": "<strong>Nur Syntax ≠ Build oder Beweis.</strong> Mit <code>cargo</code> prüfen; Beweise, <code>.antt</code>, <code>unsafe</code> &amp; <code>&amp;pin</code> blockieren bei <code>file:line</code>. <a href=\"#limits\">Grenzen →</a>",
     "winTitle": "echtes Upstream-Programm",
-    "hudExact": "Syntax konvertiert · CLI geprüft",
+    "hudExact": "Syntax konvertiert",
     "winOpen": "Im Playground prüfen →",
     "copyCmd": "Kopieren",
     "cli": "CLI installieren",
@@ -593,7 +593,7 @@ const translations = {
     "heroIntro": "Convertit le code <code>#![dialect(Rust)]</code> pris en charge en projets Cargo portables (macOS, Linux, Windows, ARM64) localement en WASM ou CLI.",
     "heroLimits": "<strong>Syntaxe seule ≠ compilation ni preuves.</strong> Vérifiez via <code>cargo</code> ; preuves, <code>.antt</code>, <code>unsafe</code> et <code>&amp;pin</code> bloqués à <code>file:line</code>. <a href=\"#limits\">Limites →</a>",
     "winTitle": "programme réel du dépôt d’origine",
-    "hudExact": "Syntaxe convertie · CLI vérifiée",
+    "hudExact": "Syntaxe convertie",
     "winOpen": "Inspecter dans le Playground →",
     "copyCmd": "Copier",
     "cli": "Installer la CLI",
@@ -821,6 +821,8 @@ languageMenu(lang => {
     url.searchParams.set('lang', lang);
     link.href = 'playground/' + url.search + url.hash;
   }
+  const hud = document.getElementById('hud-verdict');
+  if (hud) hud.dataset.localized = text?.hudExact ?? 'Syntax converted';
   document.querySelector('.brand').href = './?lang=' + lang;
   document.title = 'UnRattle · ' + document.querySelector('h1').textContent;
   document.querySelector('nav').setAttribute('aria-label', 'UnRattle');

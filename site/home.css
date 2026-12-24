@@ -131,6 +131,7 @@ nav a:hover{color:var(--ink)}
 .file b{font-weight:600;color:var(--ink)}
 .file em{font-style:normal;font-size:.6rem;color:var(--faint)}
 .row{position:relative;display:block;padding:0 .8rem 0 2.4rem;white-space:pre;overflow:hidden;text-overflow:ellipsis;transition:opacity .3s ease,color .3s ease,background-color .25s ease}
+.row.wrap{white-space:pre-wrap;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .row.ctx{opacity:.72}
 .row s{text-decoration:none}
 .row i{position:absolute;left:.7rem;width:1.35rem;text-align:right;font-style:normal;color:var(--faint);opacity:.75;user-select:none}
@@ -181,16 +182,18 @@ nav a:hover{color:var(--ink)}
 
 @media(max-width:740px){
   .conv-body{grid-template-columns:minmax(0,1fr)}
-  .beam{flex-direction:row;height:1.5rem;border-inline:0;border-block:1px solid var(--line)}
+  .beam{flex-direction:row;height:1.45rem;border-inline:0;border-block:1px solid var(--line)}
   .beam::before{left:50%;right:auto;top:0;bottom:0;width:1px;height:auto}
-  .beam b{width:1.45rem;height:1.45rem;font-size:.64rem}
-  .conv-bar{padding:.42rem .65rem;gap:.4rem}
-  .hud{margin-left:0}
+  .beam b{width:1.4rem;height:1.4rem;font-size:.64rem;transform:rotate(90deg)}
+  #stage-sub{display:none}
+  .conv-bar{padding:.4rem .6rem;gap:.35rem .5rem}
+  .conv-bar h2{flex:1 0 auto}
+  .hud{margin-left:auto}
   .hud-verdict{padding:.14rem .48rem;font-size:.64rem}
-  .side-tag{padding:.34rem .65rem .18rem;font-size:.6rem}
-  .file{margin:.2rem .45rem .1rem;padding:.12rem .4rem;font-size:.62rem}
-  .code{font-size:.66rem;line-height:1.58;min-height:0;padding:.06rem 0 .35rem}
-  .conv-foot{padding:.42rem .65rem;min-height:0;gap:.3rem .55rem;font-size:.66rem}
+  .side-tag{padding:.32rem .65rem .16rem;font-size:.6rem}
+  .file{margin:.18rem .45rem .08rem;padding:.12rem .4rem;font-size:.62rem}
+  .code{font-size:.66rem;line-height:1.54;min-height:0;padding:.04rem 0 .3rem}
+  .conv-foot{padding:.4rem .6rem;min-height:0;gap:.3rem .55rem;font-size:.66rem}
   .foot-actions{margin-left:0}
   .scenes{margin-top:.55rem;gap:.35rem}
   .scenes button{min-height:32px;padding:.24rem .65rem;font-size:.72rem}
@@ -218,18 +221,23 @@ nav a:hover{color:var(--ink)}
   section{padding-block:1.85rem}
 }
 @media(max-width:350px){
+  header.bar{padding:.42rem 0;gap:.3rem .4rem}
   .wrap{width:calc(100% - 1.1rem)}
-  .hero{padding:.55rem 0 .85rem;gap:.5rem}
-  h1{font-size:1.48rem;line-height:1.06}
-  .lede{font-size:.8rem;line-height:1.38;margin-top:.35rem}
-  .cta{margin:.48rem 0 .4rem;gap:.32rem}
-  .btn{min-height:35px;padding:.34rem .62rem;font-size:.77rem}
-  .hero-limits{padding:.34rem .55rem;font-size:.71rem;line-height:1.34}
-  .stage{padding:.36rem;border-radius:12px}
-  .conv-bar{padding:.36rem .5rem;gap:.25rem .4rem}
-  .conv-bar h2{font-size:.66rem}
-  .hud-verdict{font-size:.57rem;padding:.1rem .36rem}
-  .code{font-size:.62rem;line-height:1.48}
+  .hero{padding:.42rem 0 .75rem;gap:.42rem}
+  h1{font-size:1.44rem;line-height:1.05}
+  .lede{font-size:.79rem;line-height:1.35;margin-top:.3rem}
+  .cta{margin:.42rem 0 .36rem;gap:.28rem}
+  .btn{min-height:34px;padding:.3rem .58rem;font-size:.76rem}
+  .hero-limits{padding:.3rem .5rem;font-size:.7rem;line-height:1.32}
+  .stage{padding:.32rem;border-radius:12px}
+  .conv-bar{padding:.32rem .48rem;gap:.2rem .35rem}
+  .conv-bar h2{font-size:.68rem}
+  .hud-verdict{font-size:.58rem;padding:.1rem .38rem}
+  .beam{height:1.2rem}
+  .beam b{width:1.2rem;height:1.2rem;font-size:.6rem}
+  .side-tag{padding:.22rem .48rem .1rem;font-size:.56rem}
+  .file{margin:.12rem .38rem .05rem;padding:.08rem .35rem;font-size:.58rem}
+  .code{font-size:.6rem;line-height:1.42;padding:.02rem 0 .2rem}
   .row.ctx{display:none}
   .conv-foot .cmd-line{display:none}
 }
