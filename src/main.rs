@@ -457,7 +457,7 @@ fn migrate_single_input(
         &migration.files,
         &migration.extra_files,
     )
-    .map_err(|error| Failure(format!("{}: {error}", out.display())))?;
+    .map_err(|error| out_io_failure(out, error))?;
     if mode == Mode::Audit {
         println!(
             "{} Wrote {}.",
@@ -716,16 +716,38 @@ fn build_crate_input_from_source<S: SourceTree>(
     })
 }
 
+fn out_io_failure(path: &Path, error: io::Error) -> Failure {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    ) {
+        Failure(format!(
+            "{}: {error}; check directory permissions or choose a writable --out path",
+            path.display()
+        ))
+    } else {
+        Failure(format!("{}: {error}", path.display()))
+    }
+}
+
 fn ensure_empty_or_new_out(out: &Path) -> Result<(), Failure> {
     match fs::symlink_metadata(out) {
         Ok(meta) if meta.is_dir() => {
-            let mut entries =
-                fs::read_dir(out).map_err(|e| Failure(format!("{}: {e}", out.display())))?;
+            let mut entries = fs::read_dir(out).map_err(|e| out_io_failure(out, e))?;
             if entries.next().is_some() {
                 return Err(Failure(format!(
                     "{}: output already exists and is not an empty directory; choose a new --out path or remove it yourself (UnRattle never overwrites files)",
                     out.display()
                 )));
+            }
+            if meta.permissions().readonly() {
+                return Err(out_io_failure(
+                    out,
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "output directory is read-only",
+                    ),
+                ));
             }
             Ok(())
         }
@@ -734,7 +756,79 @@ fn ensure_empty_or_new_out(out: &Path) -> Result<(), Failure> {
             out.display()
         ))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(Failure(format!("{}: {e}", out.display()))),
+        Err(e) => Err(out_io_failure(out, e)),
+    }
+}
+
+struct StageDirGuard {
+    stage: Option<PathBuf>,
+    target: PathBuf,
+}
+
+impl StageDirGuard {
+    fn new(out: &Path) -> io::Result<Self> {
+        let parent = out
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let name = out
+            .file_name()
+            .ok_or_else(|| io::Error::other("output must name a directory"))?;
+        fs::create_dir_all(parent)?;
+        let target = parent.join(name);
+        match fs::symlink_metadata(&target) {
+            Ok(meta) if meta.is_dir() && fs::read_dir(&target)?.next().is_none() => {
+                if meta.permissions().readonly() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "output directory is read-only",
+                    ));
+                }
+            }
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "output already exists and is not an empty directory; choose a new --out path or remove it yourself (UnRattle never overwrites files)",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let stage = (0..100)
+            .find_map(|index| {
+                let path = parent.join(format!(".unrattle-{}-{index}", std::process::id()));
+                match fs::create_dir(&path) {
+                    Ok(()) => Some(Ok(path)),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
+                    Err(error) => Some(Err(error)),
+                }
+            })
+            .ok_or_else(|| io::Error::other("cannot allocate a staging directory"))??;
+        Ok(Self {
+            stage: Some(stage),
+            target,
+        })
+    }
+
+    fn path(&self) -> &Path {
+        self.stage.as_deref().expect("staging directory active")
+    }
+
+    fn commit(mut self) -> io::Result<()> {
+        let stage = self.stage.take().expect("staging directory active");
+        let res = fs::rename(&stage, &self.target);
+        if res.is_err() {
+            let _ = fs::remove_dir_all(&stage);
+        }
+        res
+    }
+}
+
+impl Drop for StageDirGuard {
+    fn drop(&mut self) {
+        if let Some(stage) = self.stage.take() {
+            let _ = fs::remove_dir_all(stage);
+        }
     }
 }
 
@@ -1003,11 +1097,13 @@ fn migrate_source_tree<S: SourceTree>(
     let mut total = 0usize;
     let mut converted = 0usize;
     let mut blocked = 0usize;
+    let mut audit_ok = 0usize;
+    let mut audit_blocked = 0usize;
     let mut checked_ok = 0usize;
     let mut checked_fail = 0usize;
     let mut first_converted_dir: Option<String> = None;
     let mut summary_md = String::from("# UnRattle Batch Migration Summary\n\n");
-    let mut out_created = false;
+    let mut stage_guard: Option<StageDirGuard> = None;
 
     for crate_dir in &crate_dirs {
         total += 1;
@@ -1023,14 +1119,14 @@ fn migrate_source_tree<S: SourceTree>(
         let migration = project::migrate(data, mode);
 
         if migration.write {
-            if !out_created {
-                fs::create_dir_all(out).map_err(|e| Failure(format!("{}: {e}", out.display())))?;
-                out_created = true;
+            if stage_guard.is_none() {
+                stage_guard = Some(StageDirGuard::new(out).map_err(|e| out_io_failure(out, e))?);
             }
+            let stage_root = stage_guard.as_ref().unwrap().path();
             let crate_out = if crate_dir.is_empty() {
-                out.to_path_buf()
+                stage_root.to_path_buf()
             } else {
-                out.join(crate_dir)
+                stage_root.join(crate_dir)
             };
             write_project(
                 &crate_out,
@@ -1040,7 +1136,7 @@ fn migrate_source_tree<S: SourceTree>(
                 &migration.files,
                 &migration.extra_files,
             )
-            .map_err(|e| Failure(format!("{}: {e}", crate_out.display())))?;
+            .map_err(|e| out_io_failure(out, e))?;
 
             converted += 1;
             if first_converted_dir.is_none() {
@@ -1083,8 +1179,10 @@ fn migrate_source_tree<S: SourceTree>(
                     && migration.counts[2] == 0
                     && migration.counts[3] == 0
                 {
+                    audit_ok += 1;
                     format!("audit-ok {label} ({} file(s))", migration.counts[0])
                 } else {
+                    audit_blocked += 1;
                     format!("audit    {label} — {}", first_blocker_summary(&migration))
                 };
                 println!("{status_str}");
@@ -1103,7 +1201,11 @@ fn migrate_source_tree<S: SourceTree>(
         }
     }
 
-    let footer = if cargo_available {
+    let footer = if mode == Mode::Audit {
+        format!(
+            "Summary: {total}/{total} crate(s) audited ({audit_ok} convertible, {audit_blocked} blocked; MIGRATION.md only)."
+        )
+    } else if cargo_available {
         format!(
             "Summary: {converted}/{total} crate(s) converted ({blocked} blocked), {checked_ok}/{converted} cargo check OK ({checked_fail} failed)."
         )
@@ -1111,9 +1213,12 @@ fn migrate_source_tree<S: SourceTree>(
         format!("Summary: {converted}/{total} crate(s) converted ({blocked} blocked).")
     };
 
-    if out_created {
+    let out_created = stage_guard.is_some();
+    if let Some(stage) = stage_guard {
         summary_md.push_str(&format!("\n{footer}\n"));
-        let _ = fs::write(out.join("MIGRATION-SUMMARY.md"), &summary_md);
+        fs::write(stage.path().join("MIGRATION-SUMMARY.md"), &summary_md)
+            .map_err(|e| out_io_failure(out, e))?;
+        stage.commit().map_err(|e| out_io_failure(out, e))?;
         println!("{footer} Wrote {}.", slash(out));
     } else {
         println!("{footer} No projects written.");
@@ -1170,67 +1275,32 @@ fn write_project(
     files: &[(PathBuf, String)],
     extra_files: &[(PathBuf, String)],
 ) -> io::Result<()> {
-    let parent = out
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let name = out
-        .file_name()
-        .ok_or_else(|| io::Error::other("output must name a directory"))?;
-    fs::create_dir_all(parent)?;
-    let out = parent.join(name);
-    match fs::symlink_metadata(&out) {
-        Ok(meta) if meta.is_dir() && fs::read_dir(&out)?.next().is_none() => {}
-        Ok(_) => {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "output already exists and is not an empty directory; choose a new --out path or remove it yourself (UnRattle never overwrites files)",
-            ));
+    let stage = StageDirGuard::new(out)?;
+    fs::write(stage.path().join("MIGRATION.md"), report)?;
+    if mode != Mode::Audit {
+        fs::write(stage.path().join("Cargo.toml"), manifest)?;
+        for (relative, rust) in files {
+            let target = stage.path().join("src").join(relative);
+            fs::create_dir_all(target.parent().expect("target is under src"))?;
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)?
+                .write_all(rust.as_bytes())?;
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    let stage = (0..100)
-        .find_map(|index| {
-            let path = parent.join(format!(".unrattle-{}-{index}", std::process::id()));
-            match fs::create_dir(&path) {
-                Ok(()) => Some(Ok(path)),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
-                Err(error) => Some(Err(error)),
+        for (relative, content) in extra_files {
+            let target = stage.path().join(relative);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
             }
-        })
-        .ok_or_else(|| io::Error::other("cannot allocate a staging directory"))??;
-    let result = (|| {
-        fs::write(stage.join("MIGRATION.md"), report)?;
-        if mode != Mode::Audit {
-            fs::write(stage.join("Cargo.toml"), manifest)?;
-            for (relative, rust) in files {
-                let target = stage.join("src").join(relative);
-                fs::create_dir_all(target.parent().expect("target is under src"))?;
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(target)?
-                    .write_all(rust.as_bytes())?;
-            }
-            for (relative, content) in extra_files {
-                let target = stage.join(relative);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(target)?
-                    .write_all(content.as_bytes())?;
-            }
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)?
+                .write_all(content.as_bytes())?;
         }
-        fs::rename(&stage, &out)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(stage);
     }
-    result
+    stage.commit()
 }
 
 const EXAMPLE: &[(&str, &str)] = &[
@@ -1239,15 +1309,40 @@ const EXAMPLE: &[(&str, &str)] = &[
 ];
 
 fn new_example(dir: &Path) -> Result<(), Failure> {
-    let fail = |error: io::Error| Failure(format!("{}: {error}", dir.display()));
-    match fs::read_dir(dir).map(|mut entries| entries.next().is_some()) {
-        Ok(true) => {
+    let fail = |error: io::Error| {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+        ) {
+            Failure(format!(
+                "{}: {error}; check directory permissions or choose a writable path",
+                dir.display()
+            ))
+        } else {
+            Failure(format!("{}: {error}", dir.display()))
+        }
+    };
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.is_dir() => {
+            if fs::read_dir(dir).map_err(fail)?.next().is_some() {
+                return Err(Failure(format!(
+                    "{}: directory is not empty; choose a new path (UnRattle never overwrites files)",
+                    dir.display()
+                )));
+            }
+            if meta.permissions().readonly() {
+                return Err(fail(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "directory is read-only",
+                )));
+            }
+        }
+        Ok(_) => {
             return Err(Failure(format!(
                 "{}: directory is not empty; choose a new path (UnRattle never overwrites files)",
                 dir.display()
             )));
         }
-        Ok(false) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(fail(error)),
     }
@@ -1457,6 +1552,98 @@ mod archive_tests {
         assert!(
             summary.contains("1/2 crate(s) converted (1 blocked)"),
             "{summary}"
+        );
+    }
+
+    #[test]
+    fn batch_audit_summary_reports_convertible_and_blocked_counts() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "rattle-main/good/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+            (
+                "rattle-main/bad_unsafe/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() { let _ = unsafe { 1 }; }\n",
+            ),
+            (
+                "rattle-main/bad_proof/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+            ("rattle-main/bad_proof/proofs/P.antt", b"proof"),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let tmp = TempDirGuard::new("unrattle-batch-audit-test").unwrap();
+        let out = tmp.0.join("audit-out");
+        let ok = migrate_archive(&mut archive, None, "rattle", &out, Mode::Audit, None).unwrap();
+        assert!(ok);
+        assert!(out.join("good/MIGRATION.md").is_file());
+        assert!(!out.join("good/Cargo.toml").exists());
+        assert!(out.join("bad_unsafe/MIGRATION.md").is_file());
+        assert!(out.join("bad_proof/MIGRATION.md").is_file());
+        let summary = fs::read_to_string(out.join("MIGRATION-SUMMARY.md")).unwrap();
+        assert!(
+            summary.contains("3/3 crate(s) audited (1 convertible, 2 blocked; MIGRATION.md only)"),
+            "{summary}"
+        );
+        assert!(!summary.contains("converted (0 blocked)"), "{summary}");
+    }
+
+    #[test]
+    fn stage_dir_guard_leaves_out_clean_on_abort_and_allows_rerun() {
+        let tmp = TempDirGuard::new("unrattle-stage-abort-test").unwrap();
+        let out = tmp.0.join("batch-out");
+        let stage_path = {
+            let guard = StageDirGuard::new(&out).unwrap();
+            let p = guard.path().to_path_buf();
+            fs::write(p.join("partial.txt"), b"partial").unwrap();
+            p
+            // dropped without commit -> simulates interrupted batch
+        };
+        assert!(!stage_path.exists());
+        assert!(!out.exists());
+
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "rattle-main/a/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+            (
+                "rattle-main/b/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let ok = migrate_archive(&mut archive, None, "rattle", &out, Mode::Strict, None).unwrap();
+        assert!(ok);
+        assert!(out.join("a/Cargo.toml").is_file());
+        assert!(out.join("b/Cargo.toml").is_file());
+        assert!(out.join("MIGRATION-SUMMARY.md").is_file());
+    }
+
+    #[test]
+    fn out_io_failure_includes_path_and_next_step_for_permission_denied() {
+        let path = Path::new("/tmp/ro-output");
+        let err = out_io_failure(
+            path,
+            io::Error::new(io::ErrorKind::PermissionDenied, "permission denied"),
+        );
+        assert!(err.0.contains("/tmp/ro-output"), "{}", err.0);
+        assert!(
+            err.0
+                .contains("check directory permissions or choose a writable --out path"),
+            "{}",
+            err.0
+        );
+        let rofs = out_io_failure(
+            path,
+            io::Error::new(io::ErrorKind::ReadOnlyFilesystem, "read-only"),
+        );
+        assert!(
+            rofs.0
+                .contains("check directory permissions or choose a writable --out path"),
+            "{}",
+            rofs.0
         );
     }
 }

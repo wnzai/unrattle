@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-25
+
+### Fixed
+
+- **CLI read-only output directory diagnostics**: `PermissionDenied` and `ReadOnlyFilesystem` errors on `--out` (including existing empty read-only directories and read-only parent directories) and `unrattle new` now always report both the failing path and an actionable next step (`check directory permissions or choose a writable --out path`).
+- **Atomic multi-crate batch output staging**: multi-crate GitHub `/tree/<ref>/<dir>` and repository batch conversions now stage into a sibling `.unrattle-<pid>-<index>` directory and atomically rename into `--out` only once all crates and `MIGRATION-SUMMARY.md` finish writing, so `SIGINT` (Ctrl-C) mid-batch never leaves half-written output directories that block reruns.
+- **Accurate multi-crate `--audit` summary**: batch `--audit` mode now prints `Summary: N/N crate(s) audited (X convertible, Y blocked; MIGRATION.md only).` instead of falsely reporting `converted (0 blocked)` when crates have blockers and no Rust files are written.
+
 ## [0.6.4] - 2026-12-24
 
 ### Added
@@ -141,7 +149,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/wnzai/unrattle/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/wnzai/unrattle/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/wnzai/unrattle/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/wnzai/unrattle/compare/v0.6.1...v0.6.2
