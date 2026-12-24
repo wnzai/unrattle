@@ -101,3 +101,15 @@ assert.equal(batch.crates.length, 2);
 assert.equal(batch.crates[0].id, 'alpha');
 assert.equal(batch.crates[1].id, 'beta');
 assert.equal(batch.name, 'alpha');
+
+// Blob .rs URLs are supported, while query-string URLs remain rejected for CLI parity.
+globalThis.fetch = async (url) => {
+  assert.equal(url, 'https://raw.githubusercontent.com/a/b/main/src/main.rs');
+  return new Response('fn main() {}');
+};
+assert.equal((await github('https://github.com/a/b/blob/main/src/main.rs')).current, 'main.rs');
+await assert.rejects(github('https://github.com/a/b/blob/main/src/main.rt?plain=1'));
+
+// Direct Uint8Array inputs work without File wrapping.
+const direct = await local([['main.rt', new TextEncoder().encode('#![dialect(Rust)]\nfn main() {}\n')]]);
+assert.equal(direct.current, 'main.rt');

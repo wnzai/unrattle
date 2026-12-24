@@ -126,9 +126,9 @@ Baseline measured on Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | macOS arm64 · current release · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | macOS arm64 · current release · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
-| wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 192/192 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
+| wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 201/201 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
 Reproduce:
 
@@ -147,12 +147,13 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 
 ## Why UnRattle?
 
-Anthropic’s [`rattle`](https://github.com/anthropics/rattle) ties code to the `.rt` dialect and Bazel build graph. UnRattle gives you a zero-lock-in escape hatch to standard Rust and Cargo — verifiable byte for byte:
+Official [`anthropics/rattle`](https://github.com/anthropics/rattle) targets `x86_64-linux` with Bazel, and community multi-platform ports (such as PR #1704 for Windows/ARM64/macOS) document unproved OS layers. For eligible `#![dialect(Rust)]` code, UnRattle offers a local escape hatch to portable standard Rust and Cargo — syntax-checked conversion only (compile and test with `cargo`; proofs do not carry over):
 
 | Dimension | Stay in Rattle / Bazel | Manual Rewrite | **UnRattle (WASM + CLI + Android)** |
 | --- | --- | --- | --- |
+| **Target platforms** | Official `x86_64-linux` (community ports unproved) | Any Rust target | **Standard Cargo project for macOS, Linux, Windows & ARM64** |
 | **What you install** | Bazel + Rattle checkout + C++/Rust build toolchain | Editor + manual porting | **Nothing in browser (WASM)** · or **1 offline CLI binary** |
-| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **285 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
 | **Conversion speed** | Cold Bazel setup (minutes) | Hours to days by hand | **3.92 s** for **690 crates (76,595 lines)** · **21.0 ms / 1k lines** in WASM |
 | **Official `first_programs`** | Rattle toolchain only | Manual regression tests | **26/26 (100%)** direct to runnable Rust, **byte-for-byte identical** |
 | **Upstream runnable corpus** | Rattle toolchain only | Error-prone manual pass | **84/97** byte-identical · **0** build failures · **0** output mismatches |
@@ -471,15 +472,4 @@ and notice in `tests/fixtures/official/`.
 
 ---
 
-<div align="center">
-
-### ⭐ Found UnRattle useful?
-
-**If UnRattle saved you from installing Bazel or freed your `.rt` codebase, please give [wnzai/unrattle](https://github.com/wnzai/unrattle) a Star!**
-
-[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
-
-
 <sub>Independent open-source project; not affiliated with or endorsed by Anthropic.</sub>
-
-</div>

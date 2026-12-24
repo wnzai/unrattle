@@ -123,9 +123,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 体积 | macOS arm64 · 当前版本 · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS |
+| WebAssembly 体积 | macOS arm64 · 当前版本 · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS |
 | 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 30.2 ms） |
-| wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 192/192 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
+| wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 201/201 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
 
 复现命令如下。
 
@@ -144,12 +144,13 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 
 ## 为什么选 UnRattle？
 
-Anthropic 的 [`rattle`](https://github.com/anthropics/rattle) 把代码强绑定在 `.rt` 方言与 Bazel 构建体系里。UnRattle 提供零锁定的迁移出口，把代码直接还原成可随处运行的标准 Rust / Cargo 工程：
+官方 [`anthropics/rattle`](https://github.com/anthropics/rattle) 仅面向 `x86_64-linux` 与 Bazel，社区多平台移植（如 PR #1704 的 Windows/ARM64/macOS 方案）也明确注明 OS 运行时层未经完整证明。针对符合子集的 `#![dialect(Rust)]` 代码，UnRattle 提供本地转出标准 Rust Cargo 工程的出口——转换仅做语法检查（需用 `cargo` 编译验证，不继承证明）：
 
 | 对比项 | 留在 Rattle / Bazel | 人工逐行重写 | **UnRattle（WASM + CLI + Android）** |
 | --- | --- | --- | --- |
+| **目标平台** | 官方仅 `x86_64-linux`（社区移植未完整证明） | 任意 Rust 平台 | **标准 Cargo 工程，可用 `cargo` 构建 macOS / Linux / Windows / ARM64** |
 | **需要安装的东西** | Bazel + Rattle 仓库 + C++/Rust 构建工具链 | 编辑器 + 人工移植 | **浏览器零安装（WASM）** · 或 **单个离线 CLI 二进制** |
-| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **285 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
 | **转换速度** | 环境配置 + Bazel 冷编译（数分钟） | 数小时至数天人工改写 | **3.92 s** 扫完 **690 个 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 仅限 Rattle 工具链 | 需手动写回归测试 | **26/26 (100%)** 直转可运行 Rust，**输出逐字节一致** |
 | **上游可运行程序实测** | 仅限 Rattle 工具链 | 人工核对易遗漏 | **84/97** 逐字节一致 · **0** 编译失败 · **0** 输出偏差 |
@@ -424,15 +425,4 @@ Apache-2.0 许可证和 NOTICE。
 
 ---
 
-<div align="center">
-
-### ⭐ 觉得有用就点个 Star！
-
-**如果 UnRattle 帮你省下了折腾 Bazel 的时间，或帮你的 `.rt` 代码成功破壳，欢迎给 [wnzai/unrattle](https://github.com/wnzai/unrattle) 点一颗 Star！**
-
-[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
-
-
 <sub>独立开源项目，与 Anthropic 无隶属或背书关系。</sub>
-
-</div>

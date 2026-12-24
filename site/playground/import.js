@@ -119,11 +119,11 @@ export async function github(value, signal, progress = () => {}) {
   }
   if (match[1] !== 'github.com' || rest[0] === 'blob') {
     if (match[1] === 'github.com') rest.shift();
-    if (rest.length < 2 || !rest.at(-1).endsWith('.rt')) {
-      throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
+    if (rest.length < 2 || !/\.(rt|rs)$/.test(rest.at(-1))) {
+      throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt/.rs URL');
     }
     const name = rest.at(-1);
-    return local([[name, new File([await get(raw + rest.join('/'), limit)], name)]], signal);
+    return local([[name, await get(raw + rest.join('/'), limit)]], signal);
   }
   const [kind, ref, ...dir] = rest;
   if (kind && (kind !== 'tree' || !ref)) {
@@ -149,7 +149,7 @@ export async function github(value, signal, progress = () => {}) {
     if (!safePath(path)) throw Error('Select a smaller, regular source tree');
     if (!relevant(path) || entry.type === 'tree') continue;
     if (path.endsWith('.antt')) {
-      items.push([(dir.at(-1) || repo) + '/' + path, new File([], path)]);
+      items.push([(dir.at(-1) || repo) + '/' + path, new Uint8Array(0)]);
       continue;
     }
     if (entry.mode === '120000') {
@@ -166,7 +166,7 @@ export async function github(value, signal, progress = () => {}) {
   if (!selected.length && !items.length && sawSymlink) {
     throw Error('Select a smaller, regular source tree');
   }
-  const concurrency = Math.min(6, Math.max(1, selected.length));
+  const concurrency = Math.min(12, Math.max(1, selected.length));
   const fetched = new Array(selected.length);
   let next = 0;
   let done = 0;
@@ -180,7 +180,7 @@ export async function github(value, signal, progress = () => {}) {
         size,
       );
       if (bytes.length !== size) throw Error('Incomplete source');
-      fetched[idx] = [(dir.at(-1) || repo) + '/' + path, new File([bytes], path)];
+      fetched[idx] = [(dir.at(-1) || repo) + '/' + path, bytes];
       progress(++done, selected.length);
     }
   }
@@ -206,9 +206,11 @@ export async function local(items, signal) {
     const path = full.slice(prefix.length);
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
     if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel' && !path.endsWith('/BUILD.bazel')) continue;
-    total += file.size;
+    const byteSize = file instanceof Uint8Array ? file.byteLength : file.size;
+    total += byteSize;
     if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    const rawBytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
     if (path === 'BUILD.bazel') build = text;
     else files[path] = text;
   }

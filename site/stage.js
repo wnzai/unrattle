@@ -1,10 +1,11 @@
-// Hero conversion stage: scans the locked Rattle input line by line with a
-// luminous beam, updates the top-right live telemetry HUD (lines, elapsed ms,
-// verification status), and reveals the converted standard Cargo project.
+// Hero conversion stage: displays real repository fixtures before/after
+// conversion (word_frequency, modules, contract.rt) with exact diagnostics
+// and truthful status labels — never conflating syntax conversion with
+// compilation or formal proof verification.
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const hl = (s) => esc(s)
   .replace(/"([^"]*)"/g, '\u0001$1\u0002')
-  .replace(/^(\s*)(pub fn|fn|struct|let|const|use|if)\b/, '$1<span class="k">$2</span>')
+  .replace(/^(\s*)(pub fn|fn|struct|let|const|use|if|mod)\b/, '$1<span class="k">$2</span>')
   .replace(/(\/\*.*\*\/)/, '<span class="c">$1</span>')
   .replace(/\u0001([^\u0002]*)\u0002/g, '<span class="g">"$1"</span>');
 
@@ -13,7 +14,7 @@ const hl = (s) => esc(s)
 const SCENES = [
   {
     name: 'word_frequency', open: 'playground/?example=word_frequency',
-    ms: 0.4, hudOk: 'byte-identical ✓', hudScanning: 'scanning…',
+    hudOk: 'Syntax converted · CLI verified', hudScanning: 'scanning…',
     in: [
       ['BUILD.bazel', 'Bazel', [[3, 'rattle_binary(', 'shed'], [4, '    name = "word_frequency",', 'shed'], [5, '    deps = ["@rattle//library/std"],', 'shed']]],
       ['src/main.rt', 'Rattle', [[4, '#![dialect(Rust)]', 'lock'], [11, 'struct WordCount {', ''], [12, '    word: String,', ''], [13, '    count: usize,', ''], [14, '}', ''], [16, 'fn normalize(word: &str) -> String {', '']]],
@@ -22,26 +23,25 @@ const SCENES = [
       ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "word_frequency"', 1], [3, 'version = "0.1.0"', 1]]],
       ['src/main.rs', 'Rust', [[4, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [11, 'struct WordCount {'], [12, '    word: String,'], [13, '    count: usize,'], [14, '}'], [16, 'fn normalize(word: &str) -> String {']]],
     ],
-    ok: true, cmd: 'cargo run --offline', badge: 'byte-identical to expected.txt', result: 'Words: 31 · Longest word: lighthouse',
+    ok: true, cmd: 'cargo check --offline && cargo run --offline', badge: 'CLI stdout matches expected.txt', result: 'Words: 31 · Longest word: lighthouse',
   },
   {
-    name: 'app + stats', open: 'playground/',
-    ms: 0.3, hudOk: 'path deps ✓', hudScanning: 'scanning…',
+    name: 'modules', open: 'playground/?example=samples/modules',
+    hudOk: '4 files converted · CLI verified', hudScanning: 'scanning…',
     in: [
-      ['BUILD.bazel', 'Bazel', [[3, 'rattle_binary(', 'shed'], [5, '    deps = ["//stats"],', 'shed']]],
-      ['src/main.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [5, '    println!("mean = {}", stats::mean(&xs));', '']]],
-      ['stats/src/lib.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [3, 'pub fn mean(xs: &[i32]) -> f64 {', '']]],
+      ['src/main.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [3, 'mod geometry;', ''], [4, 'mod label;', ''], [9, '    println!("total: {:.2}", total);', '']]],
+      ['src/geometry/mod.rt', 'Rattle', [[1, '#![dialect(Rust)]', 'lock'], [3, 'pub mod circle;', ''], [4, 'pub trait Area { fn area(&self) -> f64; }', '']]],
     ],
     out: [
-      ['Cargo.toml', 'Cargo', [[20, '[dependencies]', 1], [21, 'stats = { path = "crates/stats" }', 1]]],
-      ['src/main.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [5, '    println!("mean = {}", stats::mean(&xs));']]],
-      ['crates/stats/src/lib.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'pub fn mean(xs: &[i32]) -> f64 {']]],
+      ['Cargo.toml', 'Cargo', [[1, '[package]', 1], [2, 'name = "modules"', 1], [3, 'edition = "2024"', 1]]],
+      ['src/main.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'mod geometry;'], [4, 'mod label;']]],
+      ['src/geometry/mod.rs', 'Rust', [[1, '/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */', 1], [3, 'pub mod circle;']]],
     ],
-    ok: true, cmd: 'cargo run --offline', badge: 'path dependency builds', result: 'mean = 2.8',
+    ok: true, cmd: 'cargo check --offline && cargo run --offline', badge: '4 modules match expected.txt', result: 'total: 7.14',
   },
   {
-    name: 'contract.rt', open: 'playground/',
-    ms: 0.2, hudOk: '2 blockers ✕', hudScanning: 'auditing…',
+    name: 'contract.rt', open: 'playground/?example=rejected/contract',
+    hudOk: 'Strict blocked · 0 files written', hudScanning: 'auditing…',
     in: [
       ['contract.rt', 'Rattle', [[1, '#![dialect(Rust)]', ''], [3, '#[total]', 'pin'], [4, 'pub fn max(x: u8, y: u8) -> u8', ''], [5, '    ensures { result ≡ specs.larger x y }', 'pin'], [6, '{', ''], [7, '    if x < y { y } else { x }', ''], [8, '}', '']]],
     ],
@@ -52,7 +52,7 @@ const SCENES = [
         [0, 'Nothing written. Exit status 1.'],
       ]],
     ],
-    ok: false, cmd: 'unrattle convert contract.rt', badge: '2 blockers · lines 3, 5', result: 'no silent miscompile',
+    ok: false, cmd: 'unrattle convert contract.rt', badge: '2 blockers · lines 3, 5', result: 'proofs never silently dropped',
   },
 ];
 
@@ -61,18 +61,15 @@ const stage = $('stage');
 if (stage) {
   const conv = stage.querySelector('.conv');
   const inBox = $('stage-in'), outBox = $('stage-out');
-  const hudLines = $('hud-lines'), hudTime = $('hud-time'), hudVerdict = $('hud-verdict');
+  const hudVerdict = $('hud-verdict');
   const buttons = [...stage.querySelectorAll('[data-scene]')];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let run = 0, current = 0, timer = 0, visible = true, hovering = false, userPicked = false;
 
   const file = (name, tag, on) => `<div class="file${on ? ' on' : ''}"><b>${esc(name)}</b><em>${esc(tag)}</em></div>`;
   const row = (n, text, cls) => `<div class="row ${cls}"><i>${n || ''}</i>${cls.includes('shed') || cls.includes('lock') ? '<s>' + hl(text) + '</s>' : hl(text)}</div>`;
-  const totalLines = (scene) => scene.in.reduce((acc, [, , rows]) => acc + rows.length, 0);
 
-  function setHud(lines, ms, mode, text) {
-    if (hudLines) hudLines.textContent = String(lines);
-    if (hudTime) hudTime.textContent = ms.toFixed(1) + ' ms';
+  function setHud(mode, text) {
     if (hudVerdict) {
       hudVerdict.className = 'hud-verdict ' + mode;
       hudVerdict.textContent = text;
@@ -102,9 +99,9 @@ if (stage) {
     conv.classList.toggle('done-ok', done && scene.ok);
     conv.classList.toggle('done-bad', done && !scene.ok);
     if (done) {
-      setHud(totalLines(scene), scene.ms, scene.ok ? 'ok' : 'bad', scene.hudOk);
+      setHud(scene.ok ? 'ok' : 'bad', scene.hudOk);
     } else {
-      setHud(0, 0.0, 'scanning', scene.hudScanning);
+      setHud('scanning', scene.hudScanning);
     }
   }
 
@@ -122,20 +119,17 @@ if (stage) {
       const scan = inBox.querySelector('.scan');
       const inRows = [...inBox.querySelectorAll('.row')];
       const kinds = scene.in.flatMap(([, , rows]) => rows.map((r) => r[2]));
-      const count = inRows.length || 1;
       for (const [i, el] of inRows.entries()) {
         scan.style.transform = `translateY(${el.offsetTop}px)`;
-        const progress = (i + 1) / count;
-        setHud(i + 1, Math.max(0.1, scene.ms * progress * 0.85), 'scanning', scene.hudScanning);
-        await wait(115, id);
+        await wait(95, id);
         const kind = kinds[i];
-        if (kind === 'pin') { el.className = 'row pin'; await wait(240, id); }
+        if (kind === 'pin') { el.className = 'row pin'; await wait(200, id); }
         else if (kind) { el.classList.add('shed'); }
       }
       const out = [...outBox.children];
       for (const el of out) {
         el.classList.add('on');
-        await wait(el.classList.contains('file') ? 65 : 80, id);
+        await wait(el.classList.contains('file') ? 55 : 65, id);
       }
       conv.classList.remove('running');
       render(scene, true);
@@ -151,7 +145,7 @@ if (stage) {
     timer = setTimeout(() => {
       if (!visible || hovering || document.hidden) return schedule();
       play((current + 1) % SCENES.length);
-    }, 4400);
+    }, 5200);
   }
 
   buttons.forEach((b, i) => b.addEventListener('click', () => { userPicked = true; clearTimeout(timer); play(i); }));
@@ -161,5 +155,5 @@ if (stage) {
   stage.addEventListener('focusout', () => { hovering = false; });
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(stage);
   reduce.addEventListener('change', () => play(current));
-  setTimeout(() => play(0), 450);
+  setTimeout(() => play(0), 350);
 }

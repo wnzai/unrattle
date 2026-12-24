@@ -123,9 +123,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | macOS arm64 · 目前版本 · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS |
+| WebAssembly 體積 | macOS arm64 · 目前版本 · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 30.2 ms） |
-| wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 192/192 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
+| wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 201/201 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 
 復現命令如下。
 
@@ -144,12 +144,13 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 
 ## 為什麼選 UnRattle？
 
-Anthropic 的 [`rattle`](https://github.com/anthropics/rattle) 將程式碼強綁定在 `.rt` 方言與 Bazel 建置體系中。UnRattle 提供零鎖定的遷移出口，直接還原為可隨處執行的標準 Rust / Cargo 專案：
+官方 [`anthropics/rattle`](https://github.com/anthropics/rattle) 僅支援 `x86_64-linux` 與 Bazel，社群多平台移植（如 PR #1704 的 Windows/ARM64/macOS 方案）亦註明 OS 執行層未經完整證明。針對符合子集的 `#![dialect(Rust)]` 程式碼，UnRattle 提供本機轉出標準 Rust Cargo 專案的出口——轉換僅檢查語法（需以 `cargo` 編譯驗證，不繼承證明）：
 
 | 比較項目 | 留在 Rattle / Bazel | 人工逐行重寫 | **UnRattle（WASM + CLI + Android）** |
 | --- | --- | --- | --- |
+| **目標平台** | 官方僅 `x86_64-linux`（社群移植未完整證明） | 任意 Rust 平台 | **標準 Cargo 專案，可用 `cargo` 建置 macOS / Linux / Windows / ARM64** |
 | **需要安裝的項目** | Bazel + Rattle 儲存庫 + C++/Rust 建置工具鏈 | 編輯器 + 人工移植 | **瀏覽器免安裝（WASM）** · 或 **單一離線 CLI 執行檔** |
-| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **285 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
 | **轉換速度** | 環境設定 + Bazel 冷建置（數分鐘） | 數小時至數天人工改寫 | **3.92 s** 掃完 **690 個 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 僅限 Rattle 工具鏈 | 需手動寫回歸測試 | **26/26 (100%)** 直轉可執行 Rust，**輸出逐位元組一致** |
 | **上游可執行程式實測** | 僅限 Rattle 工具鏈 | 人工核對易遺漏 | **84/97** 逐位元組一致 · **0** 編譯失敗 · **0** 輸出偏差 |
@@ -424,15 +425,4 @@ Apache-2.0 許可證和 NOTICE。
 
 ---
 
-<div align="center">
-
-### ⭐ 覺得有用就點顆 Star！
-
-**如果 UnRattle 幫你省下折騰 Bazel 的時間，或讓你的 `.rt` 程式碼順利破殼，歡迎給 [wnzai/unrattle](https://github.com/wnzai/unrattle) 點顆 Star！**
-
-[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
-
-
 <sub>獨立開源專案，與 Anthropic 無隸屬或背書關係。</sub>
-
-</div>
