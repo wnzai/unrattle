@@ -15,7 +15,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tests/fixtures/official/first_programs/word_frequency"
 FIRST, LAST = 4, 21  # 1-based line numbers shown in both panes
-MATCHED, RUNNABLE, MS_PER_KLOC = 76, 97, "10.7"
+OFFICIAL, MATCHED, RUNNABLE, CRATES, SECONDS, LINES = 26, 84, 97, 690, "3.92", "76,595"
 
 with tempfile.TemporaryDirectory() as temp:
     out = pathlib.Path(temp) / "wf"
@@ -56,9 +56,9 @@ THEMES = {
     "hero.svg": dict(bg="#f8fafc", panel="#ffffff", line="#e5e7eb", fg="#17191d", mut="#4a505b",
                      acc="#2563eb", kw="#1d4ed8", st="#047857", cm="#5c6370", at="#2f55c4",
                      hl="#eaf1fe", ok="#047857", tile="#17191d", tileStroke="none"),
-    "hero-dark.svg": dict(bg="#0f1115", panel="#171a21", line="#2c323d", fg="#e8ebf1", mut="#a9b1bf",
+    "hero-dark.svg": dict(bg="#0b0b0e", panel="#141419", line="#26262d", fg="#e8ebf1", mut="#a9b1bf",
                           acc="#60a5fa", kw="#93c5fd", st="#34d399", cm="#8f98a8", at="#9ab6ff",
-                          hl="#172554", ok="#34d399", tile="#17191d", tileStroke="#3a3f4a"),
+                          hl="#172554", ok="#34d399", tile="#141419", tileStroke="#3a3f4a"),
 }
 
 W, H = 1200, 620
@@ -66,7 +66,7 @@ PANE_W, PANE_Y, PANE_H, ROW = 500, 150, 368, 16.5
 for name, c in THEMES.items():
     s = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d">
 <title id="t">UnRattle: Rattle source in, portable Rust out</title>
-<desc id="d">Upstream Rattle word_frequency source next to the Rust that UnRattle generates. The only change is the dialect line. {MATCHED} of {RUNNABLE} upstream programs print identical output after conversion; conversion takes {MS_PER_KLOC} ms per 1000 lines.</desc>
+<desc id="d">Upstream Rattle word_frequency source next to the Rust that UnRattle generates. The only change is the dialect line. {OFFICIAL}/{OFFICIAL} official first_programs and {MATCHED}/{RUNNABLE} upstream runnable programs print byte-identical output with 0 build failures; {CRATES} crates convert in {SECONDS} s.</desc>
 <style>
 .mono{{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}}
 .sans{{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}}
@@ -82,7 +82,7 @@ for name, c in THEMES.items():
 <text x="130" y="80" class="sans" font-size="40" font-weight="800" letter-spacing="-1" fill="{c["fg"]}"><tspan fill="{c["acc"]}">Un</tspan>Rattle</text>
 <text x="132" y="108" class="sans" font-size="19" fill="{c["mut"]}">Rattle's Rust dialect in, a plain Cargo project out. Offline, with a line-by-line report.</text>''']
     for k, (x, title, lines) in enumerate([(48, "word_frequency/src/main.rt · Rattle", rattle),
-                                          (652, "wf-rs/src/main.rs · Rust 2024", rust)]):
+                                          (652, "wf-rs/src/main.rs · Standard Rust", rust)]):
         s.append(f'<rect x="{x}" y="{PANE_Y}" width="{PANE_W}" height="{PANE_H}" rx="12" fill="{c["panel"]}" stroke="{c["line"]}"/>')
         s.append(f'<text x="{x + 18}" y="{PANE_Y + 26}" class="mono" font-size="13" fill="{c["mut"]}">{html.escape(title)}</text>')
         s.append(f'<line x1="{x}" y1="{PANE_Y + 40}" x2="{x + PANE_W}" y2="{PANE_Y + 40}" stroke="{c["line"]}"/>')
@@ -98,12 +98,12 @@ for name, c in THEMES.items():
             y += ROW
     s.append(f'''<circle cx="600" cy="{PANE_Y + PANE_H / 2}" r="34" fill="{c["bg"]}" stroke="{c["line"]}"/>
 <path d="M588 {PANE_Y + PANE_H / 2 - 16} L606 {PANE_Y + PANE_H / 2} L588 {PANE_Y + PANE_H / 2 + 16}" fill="none" stroke="{c["acc"]}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="{c["acc"]}">{MATCHED}/{RUNNABLE}</text>
-<text x="160" y="580" class="sans" font-size="15" fill="{c["fg"]}">upstream Rattle programs print</text>
-<text x="160" y="599" class="sans" font-size="15" fill="{c["fg"]}">byte-identical output after conversion</text>
-<text x="440" y="588" class="sans" font-size="30" font-weight="800" fill="{c["acc"]}">{MS_PER_KLOC} ms</text>
-<text x="560" y="580" class="sans" font-size="15" fill="{c["fg"]}">per 1,000 lines converted</text>
-<text x="560" y="599" class="sans" font-size="15" fill="{c["fg"]}">(rattle/library/std, 76,975 lines)</text>
+<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="{c["ok"]}">{MATCHED}/{RUNNABLE}</text>
+<text x="160" y="580" class="sans" font-size="15" fill="{c["fg"]}">upstream runnable programs print</text>
+<text x="160" y="599" class="sans" font-size="15" fill="{c["fg"]}">byte-identical output ({OFFICIAL}/{OFFICIAL} official)</text>
+<text x="456" y="588" class="sans" font-size="30" font-weight="800" fill="{c["acc"]}">{SECONDS} s</text>
+<text x="568" y="580" class="sans" font-size="15" fill="{c["fg"]}">to convert {CRATES} upstream crates</text>
+<text x="568" y="599" class="sans" font-size="15" fill="{c["fg"]}">({LINES} lines · 0 build failures)</text>
 <text x="1152" y="580" text-anchor="end" class="sans" font-size="15" fill="{c["mut"]}">Highlighted: the only changed line.</text>
 <text x="1152" y="599" text-anchor="end" class="sans" font-size="15" fill="{c["mut"]}">Proofs are reported, not carried over.</text>
 </svg>

@@ -40,7 +40,7 @@ def run(shown, actual=None, keep=None, cwd=work):
 command = run("unrattle new hello && unrattle hello --run")
 if command[2] or not all(any(key in line for line in command[1]) for key in ("total area 19", "cargo run: OK")):
     raise RuntimeError(command)
-steps = [("UnRattle  /  Rattle → Rust 2024", [command])]
+steps = [("UnRattle  /  Rattle → Standard Rust Cargo", [command])]
 shutil.rmtree(work)
 
 WIDTH, PAD, LINE, CHARS = 1000, 24, 19, 112
@@ -70,11 +70,11 @@ text{{font:13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-spa
 .title{{fill:#8f98a8}}.cmd{{fill:#e6e6ec}}.p{{fill:#60a5fa}}.out{{fill:#c9d1dc}}.bad{{fill:#ff9a9a}}
 .exit{{fill:#34d399}}.exit.nz{{fill:#ff9a9a}}
 </style>
-<rect width="{WIDTH}" height="{height}" rx="12" fill="#101216"/>
-<rect x=".5" y=".5" width="{WIDTH - 1}" height="{height - 1}" rx="11.5" fill="none" stroke="#2c323d"/>
+<rect width="{WIDTH}" height="{height}" rx="12" fill="#0b0b0e"/>
+<rect x=".5" y=".5" width="{WIDTH - 1}" height="{height - 1}" rx="11.5" fill="none" stroke="#26262d"/>
 <circle cx="22" cy="22" r="6" fill="#ff5f57"/><circle cx="42" cy="22" r="6" fill="#febc2e"/><circle cx="62" cy="22" r="6" fill="#28c840"/>
 <text x="{WIDTH // 2}" y="27" text-anchor="middle" class="title">unrattle — recorded session</text>
-<line x1="0" y1="44" x2="{WIDTH}" y2="44" stroke="#2c323d"/>''']
+<line x1="0" y1="44" x2="{WIDTH}" y2="44" stroke="#26262d"/>''']
 y = 44 + PAD + 13
 for kind, text, index in rows:
     escaped = html.escape(text)

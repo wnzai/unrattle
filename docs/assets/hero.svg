@@ -61,7 +61,7 @@
 <text x="670" y="492.5" class="mono" font-size="12.5" fill="#4a505b" opacity=".7">21</text><text x="698" y="492.5" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve">}</text>
 <circle cx="600" cy="334.0" r="34" fill="#f8fafc" stroke="#e5e7eb"/>
 <path d="M588 318.0 L606 334.0 L588 350.0" fill="none" stroke="#2563eb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="#059669">84/97</text>
+<text x="48" y="588" class="sans" font-size="30" font-weight="800" fill="#047857">84/97</text>
 <text x="160" y="580" class="sans" font-size="15" fill="#17191d">upstream runnable programs print</text>
 <text x="160" y="599" class="sans" font-size="15" fill="#17191d">byte-identical output (26/26 official)</text>
 <text x="456" y="588" class="sans" font-size="30" font-weight="800" fill="#2563eb">3.92 s</text>
