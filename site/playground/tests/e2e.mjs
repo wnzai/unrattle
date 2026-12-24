@@ -672,7 +672,16 @@ try {
   process.exitCode = 1;
 } finally {
   ws?.close();
-  if (!exitInfo) proc.kill();
-  fs.rmSync(download, { recursive: true, force: true });
-  fs.rmSync(profile, { recursive: true, force: true });
+  if (!exitInfo) {
+    const exited = new Promise((resolve) => proc.once('exit', resolve));
+    proc.kill('SIGTERM');
+    await Promise.race([exited, sleep(3000)]);
+    if (!exitInfo) {
+      proc.kill('SIGKILL');
+      await Promise.race([exited, sleep(1000)]);
+    }
+  }
+  for (const dir of [download, profile]) {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
 }
