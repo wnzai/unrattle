@@ -51,8 +51,15 @@ jobs:
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
       - name: Playground end-to-end test (headless Chrome)
         run: |
+          google-chrome --version
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &
-          sleep 1
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8770/playground/ > /dev/null && break
+            sleep 0.2
+          done
+          curl -sf http://127.0.0.1:8770/playground/ > /dev/null
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
       - name: Validate archive handling and headless folder conversion
         run: |
