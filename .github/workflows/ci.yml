@@ -18,6 +18,8 @@ jobs:
           rustup default 1.88
       - name: Format
         run: cargo fmt --check
+      - name: Validate release workflow notes rendering
+        run: python3 scripts/check-release-workflow.py
       - name: Test (offline, vendored dependencies)
         run: cargo test --offline --locked
 

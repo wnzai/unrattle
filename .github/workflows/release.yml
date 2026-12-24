@@ -138,46 +138,80 @@ jobs:
           cat *.sha256 > SHA256SUMS.txt
           test "$(wc -l < SHA256SUMS.txt)" -eq 3
           sha256sum --check --strict SHA256SUMS.txt
-          cat > release-notes.md <<NOTES
+          cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release adding non-intrusive stable release update checks across CLI, WebAssembly Playground, and Android APK, plus Android WebView rendering fixes:
+          Patch release adding non-intrusive stable release update checks for CLI and WebAssembly Playground, a manual zero-permission Releases entry on Android, and Android WebView rendering fixes:
 
           - **CLI non-intrusive update check & manual upgrade entry (`unrattle update` / `unrattle check-update`)**: checks only stable GitHub Releases (ignoring prereleases and drafts), prints SHA-256-verified upgrade steps without silent installation, preserves user config (`config.toml`) across upgrades, supports `--status`, `--disable`, `--enable`, `--skip <version>`, and `--clear-skip`, rate-limits daily interactive TTY reminders with a 2-second timeout, never pollutes non-TTY pipes/CI/`--version`/`--help`, never blocks offline usage, and uploads zero user data.
           - **Browser Playground & offline PWA update banner**: detects waiting Service Worker updates (`SKIP_WAITING` on explicit click) and newer stable releases with a non-intrusive banner offering **Refresh now** (preserving unsaved edits and language settings), **Release notes ↗**, **Skip**, **Dismiss**, an **Auto-check** toggle, and a manual **Check updates** button in all 8 languages.
-          - **Android release APK polish & zero-permission update entry**: fixes missing `image/svg+xml` MIME type in `MainActivity` so `logo-mark.svg` renders cleanly, improves Android 15 light status bar readability, fixes the Android-only converter fallback message, and adds a manual **Releases / Updates ↗** footer button that opens GitHub Releases in the system browser via `Intent.ACTION_VIEW` while keeping zero Android permissions.
+          - **Android release APK polish & manual zero-permission update entry**: fixes missing `image/svg+xml` MIME type in `MainActivity` so `logo-mark.svg` renders cleanly, improves Android 15 light status bar readability, fixes the Android-only converter fallback message, and adds a manual **Releases / Updates ↗** footer button that opens GitHub Releases in the device's system browser via `Intent.ACTION_VIEW` — the APK performs no background update checks and keeps zero Android network permissions.
           - **Accurate installation & upgrade docs**: documents macOS Gatekeeper / Windows SmartScreen behavior and first-time upgrade steps for existing `v0.1.0`–`v0.6.3` users.
 
+          ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
+
+          Versions before `v0.6.4` did not include built-in update checks:
+
+          - **CLI (macOS Apple Silicon / Linux x86_64):**
+            ```sh
+            curl -fsSL https://raw.githubusercontent.com/__GITHUB_REPOSITORY__/__GITHUB_REF_NAME__/scripts/install.sh | sh -s -- __GITHUB_REF_NAME__
+            ```
+          - **CLI (Windows x86_64):** Download `unrattle-__GITHUB_REF_NAME__-x86_64-pc-windows-msvc.zip` and its `.sha256`, verify SHA-256, and extract with `Expand-Archive -Force` into `%LOCALAPPDATA%\Programs\UnRattle`.
+          - **CLI (source build):** Clone tag `__GITHUB_REF_NAME__` and re-run `cargo install --locked --offline --path .`.
+          - **Browser Playground / offline PWA:** First export or save any open edits (pre-`v0.6.4` tabs do not preserve unsaved edits across reload). While online, close **all** old Playground tabs, reopen the Playground, and confirm the footer version shows `__GITHUB_REF_NAME__` (if the initial load is still updating or times out, reload once while online and re-check the footer version; from `v0.6.4` onward, future updates show the in-page **Refresh now** banner).
+          - **Android APK:** Official release APK users (`v0.6.0`–`v0.6.3` and later) can download the matching `unrattle-android-__GITHUB_REF_NAME__-vc*-release.apk` and its `.sha256` checksum from **Assets** below, verify the checksum, and install directly in place; disposable CI `unrattle-test.apk` users must export open work and uninstall the test APK first.
+
           Try a real upstream example directly from GitHub:
-          \`unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run\`
+          `unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run`
           Or create a local sample crate with **unrattle new hello**, then run **unrattle hello --run**. Use **--check** for a compile check.
-          Convert a local file, a directory, or a public HTTPS GitHub repository, \`/tree/<ref>/<dir>\`, or blob/raw \`.rt\` URL. URL imports require curl. Only check or run trusted code.
+          Convert a local file, a directory, or a public HTTPS GitHub repository, `/tree/<ref>/<dir>`, or blob/raw `.rt` URL. URL imports require curl. Only check or run trusted code.
           Try the [WebAssembly Playground](https://unrattle.online/playground/) (GitHub Pages mirror: [wnzai.github.io/unrattle/playground](https://wnzai.github.io/unrattle/playground/)) in eight languages. Drop a project, preview its modules and download a complete Cargo ZIP. Local files stay in the browser. Generated Rust does not inherit Rattle proofs.
-          See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) and [migration guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/migration-guide.md) for measurements, unsupported categories, and recovery paths.
+          See the [changelog](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/CHANGELOG.md) and [migration guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/docs/migration-guide.md) for measurements, unsupported categories, and recovery paths.
 
           ### Downloads
 
           Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three CLI archives.
           Each binary archive is paired with a SHA-256 checksum file.
-          See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md) for verification instructions.
+          See the [installation guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/docs/installation.md) for verification instructions.
 
           The offline PWA and Node kit are separate CI artifacts. Sign-in is required and artifacts expire.
 
           ### Android release APK
 
-          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc604-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
+          Official offline-signed Android release APKs (see the matching `unrattle-android-__GITHUB_REF_NAME__-vc*-release.apk` and `.sha256` files in **Assets** below) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/SIGNING.md) (`android/release-cert.sha256`) for in-place upgrades. The APK processes local files and ZIPs without network permission (no background update checks; the footer button only opens GitHub Releases manually in the system browser). Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/README.md).
 
           ### Install from source with Cargo
 
           Requires Rust 1.88 or later. Clone the release tag and use the vendored dependencies.
 
-          \`\`\`sh
-          git clone --branch "$GITHUB_REF_NAME" --depth 1 https://github.com/$GITHUB_REPOSITORY.git
-          cd ${GITHUB_REPOSITORY##*/}
+          ```sh
+          git clone --branch "__GITHUB_REF_NAME__" --depth 1 https://github.com/__GITHUB_REPOSITORY__.git
+          cd __REPO_NAME__
           cargo install --locked --offline --path .
           unrattle --version
-          \`\`\`
+          ```
           NOTES
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo_name = repo.split("/")[-1]
+          notes = (
+              Path("release-notes.tmpl")
+              .read_text(encoding="utf-8")
+              .replace("__GITHUB_REPOSITORY__", repo)
+              .replace("__REPO_NAME__", repo_name)
+              .replace("__GITHUB_REF_NAME__", tag)
+          )
+          if re.search(r"__[A-Z0-9_]+__", notes):
+              raise SystemExit("unreplaced placeholder in release-notes.md")
+          if "\\`" in notes:
+              raise SystemExit("unexpected escaped backtick in release-notes.md")
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "UnRattle $GITHUB_REF_NAME" \
             --notes-file release-notes.md -- *.tar.gz *.zip *.sha256 SHA256SUMS.txt
