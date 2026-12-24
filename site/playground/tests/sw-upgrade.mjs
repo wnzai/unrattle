@@ -6,6 +6,8 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { launchChrome } from './chrome.mjs';
+import { local } from '../import.js';
+import { TEXT } from '../messages.js';
 
 const [chrome, previous, current] = process.argv.slice(2);
 if (!chrome) throw new Error('Missing Chrome executable');
@@ -160,6 +162,88 @@ try {
   console.log('ok - explicit refresh preserved edits, mode, preferences and unrelated data');
   await verifyZip(browser, 'updated', 'Upgraded words:');
 
+  // Exercise the current client against a subsequent release, including a stale share link.
+  const next = path.join(temp, 'next');
+  fs.cpSync(newSite, next, { recursive: true });
+  fs.appendFileSync(path.join(next, css), '\n/* next release */\n');
+  const nextCache = stamp(next);
+  await js(`(() => {
+    const example = document.querySelector('#example');
+    example.value = 'samples/modules';
+    example.dispatchEvent(new Event('change'));
+    document.querySelector('#share').click();
+  })()`);
+  assert.ok(await js('location.hash.startsWith("#code=")'));
+  site = next;
+  await js('navigator.serviceWorker.getRegistration().then(r => r.update())');
+  await until("!document.querySelector('#update-refresh').hidden", 'next update');
+  const files = await js(`(async () => {
+    const { EXAMPLES } = await import('./examples.js');
+    const { id: example, name, directory, build, files } = EXAMPLES.find(e => e.id === 'samples/modules');
+    const current = 'src/main.rt';
+    const input = document.querySelector('#input');
+    const select = document.querySelector('#file');
+    for (const path of ['src/report.rt', current]) {
+      select.value = path;
+      select.dispatchEvent(new Event('change'));
+      input.value += '\\n// 中文编辑 ' + path;
+      input.dispatchEvent(new Event('input'));
+      files[path] = input.value;
+    }
+    const size = JSON.stringify({ example, mode: 'checked', directory, name, build, files, current }).length;
+    input.value += '字'.repeat(256 * 1024 + 1 - size);
+    input.dispatchEvent(new Event('input'));
+    files[current] = input.value;
+    window.editing = true;
+    return files;
+  })()`);
+  const refresh = "document.querySelector('#update-refresh').click()";
+  const paused = "window.editing && !document.querySelector('#update-save').hidden && document.querySelector('#update-message').textContent.includes('保存源码')";
+  await js(refresh);
+  assert.ok(await js(paused), 'oversized project blocks refresh');
+  const sourceZip = path.join(downloads, 'playground-source.zip');
+  await js("document.querySelector('#update-save').click()");
+  for (let i = 0; i < 100 && !fs.existsSync(sourceZip); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  const recovered = await local([['source.zip', new File([fs.readFileSync(sourceZip)], 'source.zip')]]);
+  assert.deepEqual({ ...recovered.files }, files);
+  console.log('ok - oversized Chinese project stayed open and source ZIP reimports all files');
+
+  await js(`(() => {
+    const input = document.querySelector('#input');
+    input.value = input.value.slice(0, -1);
+    input.dispatchEvent(new Event('input'));
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'unrattle-pending-reload') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return setItem.call(this, key, value);
+    };
+    document.querySelector('#update-refresh').click();
+    Storage.prototype.setItem = setItem;
+  })()`);
+  await js('new Promise(resolve => setTimeout(resolve, 1700))');
+  assert.ok(await js(paused), 'storage failure did not reload');
+  assert.ok(await js('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'));
+  assert.equal(await js("document.querySelector('#input').value.length"), files['src/main.rt'].length - 1);
+  for (const [lang, text] of Object.entries(TEXT)) {
+    assert.ok(text.updateSaveRequired && text.updateSaveSource, lang);
+  }
+  await js(refresh);
+  await until('!window.editing && ' + ready, 'retry at the exact limit');
+  assert.equal(await js("document.querySelector('#input').value"), files['src/main.rt'].slice(0, -1));
+  assert.ok(await js("document.querySelector('#out').textContent.includes('中文编辑 src/report.rt')"));
+  assert.ok(await js("document.querySelector('input[name=mode]:checked').value === 'checked'"));
+  assert.ok(await js("!location.hash && sessionStorage.getItem('unrattle-pending-reload') === null"));
+  assert.deepEqual((await js('caches.keys()')).sort(), [nextCache, 'other-app-cache'].sort());
+  console.log('ok - failed storage write paused refresh, retry restored both edits over stale link');
+
+  const { result: { root: documentRoot } } = await send('DOM.getDocument');
+  const { result: { nodeId } } = await send('DOM.querySelector', { nodeId: documentRoot.nodeId, selector: '#single' });
+  await send('DOM.setFileInputFiles', { nodeId, files: [sourceZip] });
+  await until("document.querySelector('#example').value === '' && document.querySelector('#status.ok')", 'source ZIP import');
+  assert.equal(await js("document.querySelector('#input').value"), files['src/main.rt']);
+  assert.ok(await js("document.querySelector('#out').textContent.includes('中文编辑 src/report.rt')"));
+  console.log('ok - source ZIP restored both edits through the Playground file picker');
+
   await browser.close();
   browser = null;
   await new Promise(resolve => server.close(resolve));
@@ -167,6 +251,7 @@ try {
   assert.equal(await browser.js(color), '#9da3b4');
   assert.ok(await browser.js(preferences));
   assert.ok(await browser.js(data));
+  assert.ok(await browser.js("document.querySelector('input[name=mode]:checked').value === 'strict'"));
   assert.ok(await browser.js("document.querySelector('#out').textContent.includes('count_words')"));
   await verifyZip(browser, 'offline', 'Words:');
   console.log('ok - fresh Chrome process reopened the new shell with the server stopped');

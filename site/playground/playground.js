@@ -406,8 +406,30 @@ function enableImports() {
   });
 }
 
+function saveSourceZip() {
+  const entries = new Map();
+  for (const crate of state.crates ?? [state]) {
+    const prefix = state.crates ? crate.id + '/' : '';
+    for (const [path, text] of Object.entries(crate.files)) entries.set(prefix + path, text);
+    if (crate.build !== null) entries.set(prefix + 'BUILD.bazel', crate.build);
+  }
+  downloadZip('playground-source.zip', [...entries]);
+}
+
+function downloadZip(filename, entries) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([zip(entries)], { type: 'application/zip' }));
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 function savePendingReloadState() {
   try {
+    // The reload snapshot covers one project, not a batch of independent crates.
+    if (state.crates?.length > 1 || !Object.keys(state.files).every(safePath)) return false;
     const payload = JSON.stringify({
       example: state.example,
       mode: state.mode,
@@ -417,8 +439,12 @@ function savePendingReloadState() {
       files: state.files,
       current: state.current,
     });
-    if (payload.length <= 256 * 1024) sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
+    if (payload.length > 256 * 1024) return false;
+    sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
+    if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) return true;
   } catch {}
+  try { sessionStorage.removeItem(PENDING_RELOAD_KEY); } catch {}
+  return false;
 }
 
 function consumePendingReloadState() {
@@ -456,10 +482,12 @@ async function main() {
     getVersion: () => wasm?.version?.() || '',
     getText: t,
     onBeforeReload: savePendingReloadState,
+    onSaveSource: saveSourceZip,
     elements: {
       banner: $('update-banner'),
       message: $('update-message'),
       refreshBtn: $('update-refresh'),
+      saveBtn: $('update-save'),
       link: $('update-link'),
       skipBtn: $('update-skip'),
       autoCheckbox: $('update-auto'),
@@ -477,11 +505,13 @@ async function main() {
   }
   $('retry').onclick = loadConverter;
   const restored = !android && consumePendingReloadState();
-  const shared = decodeHash();
+  // A share link can predate edits made in the current tab.
+  const shared = restored ? null : decodeHash();
   if (shared) {
     Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
     loadFiles(shared.files, shared.current);
   } else if (restored) {
+    if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
     loadFiles(restored.files, restored.current);
   } else {
@@ -541,8 +571,8 @@ async function main() {
         ...(r.extra_files ?? []).map(([p, text]) => [`${root}/${p}`, text]),
       );
     }
-    const blob = new Blob([zip(entries)], { type: 'application/zip' });
     if (android) {
+      const blob = new Blob([zip(entries)], { type: 'application/zip' });
       if (blob.size > 12 * 1024 * 1024) {
         $('status').textContent = 'ZIP > 12 MiB';
         return;
@@ -552,13 +582,7 @@ async function main() {
       reader.readAsDataURL(blob);
       return;
     }
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${root}.zip`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    downloadZip(`${root}.zip`, entries);
     flash(`${t().downloaded} ${root}.zip`);
   });
   $('share').addEventListener('click', async () => {
