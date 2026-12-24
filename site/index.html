@@ -238,6 +238,7 @@
     <h2 id="why-title" data-text="whyTitle">Why UnRattle</h2>
     <p data-text="whyLead">Anthropic’s Rattle is attracting rapid interest, yet Rattle codebases are tightly tied to Bazel and the <code>.rt</code> dialect. UnRattle gives you a zero-lock-in escape hatch to standard Rust and Cargo—with instant local WebAssembly in the browser, an offline single-binary CLI, and exact file-and-line blocker diagnostics.</p>
     <div class="table-wrap">
+      <div class="table-scroll" tabindex="0">
       <table>
         <thead>
           <tr>
@@ -286,6 +287,7 @@
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
   </section>
 
@@ -395,6 +397,7 @@ unrattle --help</code></pre></div>
     </ul>
     <p class="note" data-text="corpusSummary">Across all 97 runnable upstream programs with <code>expected.txt</code> and <code>src/</code>, <strong>84/97</strong> convert and match stdout byte for byte with 0 build failures and 0 output mismatches. The remaining 13 contain formal proofs, <code>unsafe</code>, or Rattle-only non-Rust semantics—UnRattle proactively blocks them with exact file and line numbers rather than silently emitting broken Rust.</p>
     <div class="table-wrap">
+      <div class="table-scroll" tabindex="0">
       <table>
         <caption class="note" data-text="measure">Measured on <code>anthropics/rattle@3237c14</code>. Reproduce with <code>sh scripts/measure-upstream.sh</code>; see <a href="https://github.com/wnzai/unrattle#upstream-measurements">upstream measurements</a>.</caption>
         <thead><tr><th scope="col" data-text="corpus">Upstream runnable programs (97)</th><th scope="col" data-text="result">Result</th></tr></thead>
@@ -405,6 +408,7 @@ unrattle --help</code></pre></div>
           <tr><td>0</td><td data-text="different">Produce different output</td></tr>
         </tbody>
       </table>
+      </div>
     </div>
   </section>
 

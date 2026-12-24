@@ -1019,6 +1019,42 @@ if (!reducedMotion && 'IntersectionObserver' in window) {
   }
 }
 
+// Wide table horizontal scroll fades + sticky first-column offset
+const tableWraps = [...document.querySelectorAll('.table-wrap')];
+function syncTableWrap(wrap) {
+  const scroller = wrap.querySelector('.table-scroll');
+  const table = wrap.querySelector('table');
+  if (!scroller || !table) return;
+  const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const canScroll = maxScroll > 1;
+  const atLeft = scroller.scrollLeft <= 1;
+  const atRight = scroller.scrollLeft >= maxScroll - 1;
+  wrap.dataset.scrollInit = '';
+  wrap.toggleAttribute('data-scroll-x', canScroll);
+  wrap.toggleAttribute('data-scroll-left', canScroll && !atLeft);
+  wrap.toggleAttribute('data-scroll-right', canScroll && !atRight);
+  const firstCell = table.querySelector('tr > :first-child');
+  wrap.style.setProperty('--sticky-w', (firstCell ? Math.round(firstCell.getBoundingClientRect().width) : 0) + 'px');
+  const cap = table.querySelector('caption');
+  wrap.style.setProperty('--cap-h', (cap ? Math.round(cap.getBoundingClientRect().height) : 0) + 'px');
+}
+function syncAllTables() {
+  for (const wrap of tableWraps) syncTableWrap(wrap);
+}
+for (const wrap of tableWraps) {
+  const scroller = wrap.querySelector('.table-scroll');
+  if (!scroller) continue;
+  scroller.addEventListener('scroll', () => syncTableWrap(wrap), { passive: true });
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => syncTableWrap(wrap));
+    ro.observe(scroller);
+    const table = wrap.querySelector('table');
+    if (table) ro.observe(table);
+  }
+}
+window.addEventListener('resize', syncAllTables, { passive: true });
+syncAllTables();
+
 // The English markup also serves visitors without JavaScript.
 const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
@@ -1041,4 +1077,6 @@ languageMenu(lang => {
   document.title = 'UnRattle · ' + document.querySelector('h1').textContent;
   document.querySelector('nav').setAttribute('aria-label', 'UnRattle');
   document.querySelector('.term').setAttribute('aria-label', text?.start || 'Terminal session');
+  syncAllTables();
+  requestAnimationFrame(syncAllTables);
 });
