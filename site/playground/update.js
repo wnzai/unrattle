@@ -141,12 +141,14 @@ export function initPlaygroundUpdates({
   getVersion,
   getText,
   onBeforeReload,
+  onSaveSource,
   elements,
 }) {
   const {
     banner,
     message,
     refreshBtn,
+    saveBtn,
     link,
     skipBtn,
     autoCheckbox,
@@ -176,6 +178,7 @@ export function initPlaygroundUpdates({
   let swWaiting = null;
   let dismissed = false;
   let reloading = false;
+  let saveRequired = false;
   let checkInFlight = false;
   let currentVersion = '';
 
@@ -196,7 +199,9 @@ export function initPlaygroundUpdates({
       return;
     }
 
-    if (hasSwUpdate && hasNewRelease) {
+    if (hasSwUpdate && saveRequired) {
+      message.textContent = t.updateSaveRequired;
+    } else if (hasSwUpdate && hasNewRelease) {
       message.textContent = fmt(t.updateSwAndVersion, [prefs.latestVersion]);
     } else if (hasSwUpdate) {
       message.textContent = t.updateSwReady;
@@ -205,6 +210,7 @@ export function initPlaygroundUpdates({
     }
 
     refreshBtn.hidden = !hasSwUpdate;
+    saveBtn.hidden = !hasSwUpdate || !saveRequired;
     if (hasNewRelease) {
       link.href = prefs.latestUrl || `${RELEASES_PAGE_URL}/tag/v${prefs.latestVersion}`;
       link.hidden = false;
@@ -318,21 +324,28 @@ export function initPlaygroundUpdates({
     }
   }
 
+  saveBtn.onclick = onSaveSource;
   refreshBtn.onclick = () => {
-    if (!swWaiting) {
-      location.reload();
+    if (!swWaiting || reloading) return;
+    try {
+      saveRequired = onBeforeReload() !== true;
+    } catch {
+      saveRequired = true;
+    }
+    if (saveRequired) {
+      renderBanner();
       return;
     }
-    try { onBeforeReload?.(); } catch {}
+    reloading = true;
+    document.body.inert = true;
     // The first install also claims this page. Reload only on an explicit refresh.
     const reload = () => {
-      if (reloading) return;
-      reloading = true;
+      clearTimeout(timeout);
       location.reload();
     };
+    const timeout = setTimeout(reload, 1500);
     navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
     swWaiting.postMessage({ type: 'SKIP_WAITING' });
-    setTimeout(reload, 1500);
   };
 
   skipBtn.onclick = () => {
@@ -370,6 +383,7 @@ export function initPlaygroundUpdates({
       const t = getText();
       checkBtn.textContent = t.checkUpdates;
       refreshBtn.textContent = t.updateRefresh;
+      saveBtn.textContent = t.updateSaveSource;
       link.textContent = t.updateNotes;
       skipBtn.textContent = t.updateSkip;
       dismissBtn.setAttribute('aria-label', t.updateDismiss);

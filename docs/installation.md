@@ -80,6 +80,8 @@ UnRattle never performs silent installations and never uploads source code or us
 
 - Open [unrattle.online/playground/](https://unrattle.online/playground/) (or the [GitHub Pages mirror](https://wnzai.github.io/unrattle/playground/)).
 - When a newer Service Worker bundle or stable GitHub release is available, a non-intrusive banner offers **Refresh now** (preserving unsaved editor changes and language settings), **Release notes ↗**, **Skip**, **Dismiss (×)**, and an **Auto-check** toggle.
+- Refresh uses a one-time session snapshot of the current project. If the serialized project exceeds 256 Ki UTF-16 code units, the browser cannot verify the snapshot, or the import contains multiple crates, the Playground pauses the refresh. Choose **Save source ZIP**, verify the download, close the Playground tabs, reopen and import the ZIP. The normal import limits still apply (256 files and 1 MiB of source). For larger edits, extract the ZIP locally and open the files separately.
+- Older pages already open in a browser cannot protect edits during their first upgrade. Before refreshing those pages, save edited files locally. The Cargo ZIP contains conversion output, so keep the original source separately.
 - Click **Check updates** in the footer at any time to check manually. Automatic checks are rate-limited to once per 24 hours, respect offline mode, ignore prereleases, and upload zero user data.
 
 ### Android APK
