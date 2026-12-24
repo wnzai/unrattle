@@ -1,0 +1,177 @@
+// node sw-upgrade.mjs <chrome> [old Pages root] [new Pages root]
+import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { launchChrome } from './chrome.mjs';
+
+const [chrome, previous, current] = process.argv.slice(2);
+if (!chrome) throw new Error('Missing Chrome executable');
+const root = path.resolve(import.meta.dirname, '../../..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-upgrade-'));
+const profile = path.join(temp, 'profile');
+const downloads = path.join(temp, 'downloads');
+const oldSite = path.join(temp, 'old');
+const newSite = path.join(temp, 'new');
+const stamp = (dir) => execFileSync('python3', [path.join(root, 'scripts/sw-cache.py'),
+  path.join(dir, 'playground')], { encoding: 'utf8' }).trim();
+const cacheName = (dir) => fs.readFileSync(path.join(dir, 'playground/sw.js'), 'utf8')
+  .match(/const cacheName = '([^']+)'/)[1];
+const css = 'playground/playground.css';
+const color = "getComputedStyle(document.documentElement).getPropertyValue('--cm').trim()";
+const ready = "navigator.serviceWorker.controller && document.querySelector('#status.ok')";
+const edit = "document.querySelector('#input').value.includes('Upgraded words:') && document.querySelector('#out').textContent.includes('Upgraded words:')";
+const preferences = "document.documentElement.lang === 'zh-CN' && !document.querySelector('#update-auto').checked";
+const data = "localStorage.getItem('other-site-key') === 'keep' && caches.match('/marker').then(r => r.text()).then(s => s === 'keep')";
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+let site = oldSite;
+let failCss = false;
+let failures = 0;
+const server = createServer((req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (failCss && pathname === '/' + css) {
+    failures++;
+    req.socket.destroy();
+    return;
+  }
+  const file = path.join(site, pathname.endsWith('/') ? pathname + 'index.html' : pathname);
+  if (!fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  res.end(fs.readFileSync(file));
+});
+
+async function verifyZip(browser, label, expected) {
+  const zip = path.join(downloads, 'word_frequency-rs.zip');
+  fs.rmSync(zip, { force: true });
+  await browser.js("document.querySelector('#download').click()");
+  for (let i = 0; i < 100 && !fs.existsSync(zip); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  const dest = path.join(temp, label);
+  execFileSync('unzip', ['-q', zip, '-d', dest]);
+  const project = path.join(dest, 'word_frequency-rs');
+  assert.ok(fs.readFileSync(path.join(project, 'src/main.rs'), 'utf8').includes(expected));
+  execFileSync('cargo', ['check', '--offline', '--quiet'], { cwd: project });
+  console.log('ok -', label, 'ZIP contains expected source and passes cargo check --offline');
+}
+
+let browser;
+try {
+  fs.mkdirSync(downloads);
+  fs.cpSync(current || path.join(root, 'site'), newSite, { recursive: true });
+  const newCache = stamp(newSite);
+  if (current) assert.equal(cacheName(current), newCache, 'Pages worker must match its assets');
+  assert.equal(stamp(newSite), newCache, 'stamping is reproducible');
+  if (previous) {
+    fs.cpSync(previous, oldSite, { recursive: true });
+  } else {
+    // CI changes only CSS, with no manual cache bump. Also check built-only changes.
+    fs.cpSync(newSite, oldSite, { recursive: true });
+    const wasm = path.join(oldSite, 'playground/pkg/unrattle_wasm_bg.wasm');
+    fs.appendFileSync(wasm, 'changed');
+    assert.notEqual(stamp(oldSite), newCache);
+    fs.copyFileSync(path.join(newSite, 'playground/pkg/unrattle_wasm_bg.wasm'), wasm);
+    const file = path.join(oldSite, css);
+    fs.appendFileSync(file, '\n:root { --cm: #6b6b7b !important; }\n');
+    stamp(oldSite);
+  }
+  const oldCache = cacheName(oldSite);
+  assert.notEqual(oldCache, newCache);
+  console.log('# upgrade', oldCache, '->', newCache);
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port + '/playground/?example=word_frequency';
+  async function open() {
+    browser = await launchChrome(chrome, profile, downloads);
+    await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await browser.send('Page.navigate', { url });
+    await browser.until(ready, 'controlled page with conversion');
+  }
+
+  await open();
+  assert.equal(await browser.js(color), '#6b6b7b');
+  await browser.js(`(async () => {
+    const lang = document.querySelector('#lang');
+    lang.value = 'zh-CN';
+    lang.dispatchEvent(new Event('change'));
+    document.querySelector('#update-auto').click();
+    localStorage.setItem('other-site-key', 'keep');
+    await (await caches.open('other-app-cache')).put('/marker', new Response('keep'));
+  })()`);
+  assert.ok(await browser.js(preferences));
+  assert.ok((await browser.js('caches.keys()')).includes(oldCache));
+  await browser.close();
+  browser = null;
+  await open();
+  const { js, until, send } = browser;
+  assert.equal(await js(color), '#6b6b7b');
+  assert.ok(await js(preferences));
+  assert.ok(await js(data));
+  console.log('ok - online reopen kept the original cache and profile');
+
+  site = newSite;
+  failCss = true;
+  await js(`(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    await reg.update().catch(() => {});
+  })()`);
+  await until('navigator.serviceWorker.getRegistration().then(r => !r.installing)', 'failed installation');
+  assert.ok(failures > 0, 'install requested the failing CSS');
+  assert.deepEqual((await js('caches.keys()')).sort(), [oldCache, 'other-app-cache'].sort());
+  assert.ok(await js('navigator.serviceWorker.getRegistration().then(r => !r.waiting)'));
+  const network = offline => send('Network.emulateNetworkConditions', {
+    offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+  });
+  await network(true);
+  await js('window.beforeReload = true');
+  await send('Page.reload');
+  await until('!window.beforeReload && ' + ready, 'offline reload after failed installation');
+  assert.equal(await js(color), '#6b6b7b');
+  assert.ok(await js(preferences));
+  console.log('ok - interrupted installation kept the old offline conversion and preferences');
+
+  failCss = false;
+  await network(false);
+  await js(`(() => {
+    window.editing = true;
+    document.querySelector('input[value=checked]').click();
+    const input = document.querySelector('#input');
+    input.value = input.value.replace('Words:', 'Upgraded words:');
+    input.dispatchEvent(new Event('input'));
+  })()`);
+  await until(edit, 'edited conversion');
+  await js('navigator.serviceWorker.getRegistration().then(r => r.update())');
+  await until("!document.querySelector('#update-banner').hidden && !document.querySelector('#update-refresh').hidden", 'refresh prompt');
+  assert.ok(await js('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'));
+  assert.ok(await js("document.querySelector('#update-message').textContent.includes('新版本')"));
+  await js('new Promise(resolve => setTimeout(resolve, 300))');
+  assert.equal(await js(color), '#6b6b7b');
+  assert.ok(await js('window.editing && ' + edit));
+  console.log('ok - waiting update prompts without interrupting edits');
+
+  await js("document.querySelector('#update-refresh').click()");
+  await until('!window.editing && ' + ready, 'explicit refresh');
+  assert.equal(await js(color), '#9da3b4');
+  assert.ok(await js(edit));
+  assert.ok(await js("document.querySelector('input[name=mode]:checked').value === 'checked'"));
+  assert.ok(await js(preferences));
+  assert.ok(await js(data));
+  assert.deepEqual((await js('caches.keys()')).sort(), [newCache, 'other-app-cache'].sort());
+  console.log('ok - explicit refresh preserved edits, mode, preferences and unrelated data');
+  await verifyZip(browser, 'updated', 'Upgraded words:');
+
+  await browser.close();
+  browser = null;
+  await new Promise(resolve => server.close(resolve));
+  await open();
+  assert.equal(await browser.js(color), '#9da3b4');
+  assert.ok(await browser.js(preferences));
+  assert.ok(await browser.js(data));
+  assert.ok(await browser.js("document.querySelector('#out').textContent.includes('count_words')"));
+  await verifyZip(browser, 'offline', 'Words:');
+  console.log('ok - fresh Chrome process reopened the new shell with the server stopped');
+} finally {
+  await browser?.close();
+  server.close();
+  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+}
