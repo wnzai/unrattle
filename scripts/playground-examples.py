@@ -16,7 +16,7 @@ GROUPS = [
       ["word_frequency", "prime_explorer", "rpn", "fraction_arithmetic", "game_of_life", "bank"]]),
     ("rejected", "Rejected on purpose",
      [ROOT / "tests/fixtures/rejected" / name for name in
-      ["linear_drop.rt", "contract.rt", "pinned.rt", "missing_module"]]),
+      ["linear_drop.rt", "contract.rt", "unsafe_code.rt", "pinned.rt", "missing_module"]]),
 ]
 
 examples = []

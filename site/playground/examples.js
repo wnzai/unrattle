@@ -204,6 +204,16 @@ export const EXAMPLES = [
   "build": null
  },
  {
+  "id": "rejected/unsafe_code",
+  "group": "Rejected on purpose",
+  "name": "unsafe_code",
+  "directory": false,
+  "files": {
+   "unsafe_code.rt": "#![dialect(Rust)]\n\nfn main() {\n    let values = [1, 2, 3];\n    let first = unsafe { *values.as_ptr() };\n    println!(\"{first}\");\n}\n"
+  },
+  "build": null
+ },
+ {
   "id": "rejected/pinned",
   "group": "Rejected on purpose",
   "name": "pinned",

@@ -15,6 +15,16 @@
 | `BUILD.bazel` `crate_edition`, `deps`, `crate_features`, `crate_env`, `debug_assertions` | Supported `crate_edition` (`"2015"`, `"2018"`, `"2021"`, `"2024"`) carries over to `Cargo.toml` for `.rs` crates (`.rt` crates require edition 2024). Built-in stdlib `deps` (`std`/`core`/`alloc`) and auxiliary `errors_test` rules are accepted; non-stdlib crate `deps`, mixed/unknown editions, `crate_features`, `crate_env`, and `debug_assertions` are rejected. |
 | Platform-specific libraries and Rattle standard-library differences | Review APIs and dependencies, migrate them manually, and test on relevant targets. |
 
+## Multi-platform context (`anthropics/rattle` PR #1704)
+
+Official `anthropics/rattle` targets `x86_64-linux` with Bazel and does not accept external contributions. Recent community discussions (including issues #48, #212, #267, #1642, and reference PR #1704 for Windows, ARM64 Linux/Android, and macOS via `qubitpage/rattle-windows`) highlight strong cross-platform demand alongside explicit verification boundaries (for example, PR #1704 documents unproved Windows OS/runtime layers and notes that the multi-target CLI no longer carries its own verdict).
+
+UnRattle addresses a complementary, narrower scope:
+
+- **In scope:** eligible `#![dialect(Rust)]` and plain `.rs` crates convert locally (Browser WASM, CLI on macOS/Linux/Windows, or offline Android APK) into standard Rust Cargo projects that you can compile and test with `cargo` across macOS, Linux, Windows, and ARM64.
+- **Out of scope (blocked with `file:line`):** plain-Rattle compiler and runtime internals without `#![dialect(Rust)]`, verification attributes (`#![total(derives)]`, `#[total]`), `.antt` proofs, `unsafe`, `&pin`, C/assembly FFI, and target-specific OS/syscall shims. For example, auditing PR #1704's `rattle/compiler/cli/windows/src/main.rt` rejects line 1 (missing `#![dialect(Rust)]`) and line 9 (`#![total(derives)]`).
+- **Conversion ≠ compilation or proof:** UnRattle checks Rust syntax only. Compile, run tests, and review platform-specific behavior with `cargo` on each target platform.
+
 ## Examples
 
 Each example is a crate directory under [`tests/fixtures/samples`](../tests/fixtures/samples)

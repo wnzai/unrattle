@@ -117,9 +117,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · 현재 릴리스 · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS
+- macOS arm64 · 현재 릴리스 · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
-- 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 192/192회, 원본 크레이트 690개에서 2,070/2,070회입니다.
+- 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 201/201회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
 ### 재현 방법
 
@@ -138,12 +138,13 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 
 ## 왜 UnRattle인가?
 
-Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt` 방언과 Bazel 빌드에 강하게 묶습니다. UnRattle은 종속성 없는 탈출구를 제공하며 바이트 단위로 검증된 표준 Rust / Cargo 프로젝트를 반환합니다:
+공식 [`anthropics/rattle`](https://github.com/anthropics/rattle)은 `x86_64-linux`와 Bazel을 대상으로 하며, PR #1704 같은 커뮤니티 멀티플랫폼 포팅도 OS 계층의 미증명 한계를 명시합니다. 지원 범위의 `#![dialect(Rust)]` 코드에 대해 UnRattle은 표준 Rust Cargo 프로젝트로의 로컬 변환을 제공합니다(구문 검사만 수행하며 `cargo` 빌드·테스트 필요, 증명은 이전되지 않음):
 
 | 비교 항목 | Rattle / Bazel 유지 | 수동 재작성 | **UnRattle (WASM + CLI + Android)** |
 | --- | --- | --- | --- |
+| **대상 플랫폼** | 공식 `x86_64-linux` 전용(커뮤니티 포팅 일부 미증명) | 모든 Rust 타깃 | **macOS / Linux / Windows / ARM64용 표준 Cargo 프로젝트** |
 | **설치 항목** | Bazel + Rattle 저장소 + C++/Rust 빌드 툴체인 | 에디터 + 수동 포팅 | **브라우저 무설치(WASM)** · 또는 **오프라인 단일 CLI** |
-| **다운로드 크기** | Bazel 바이너리 + Rattle 전체 소스 + 빌드 캐시 | 해당 없음 | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **다운로드 크기** | Bazel 바이너리 + Rattle 전체 소스 + 빌드 캐시 | 해당 없음 | **285 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
 | **변환 속도** | 환경 구성 + Bazel 콜드 빌드(수 분) | 수작업 수 시간~수일 | **3.92 s**에 **crate 690개(76,595줄)** · WASM **21.0 ms / 1,000줄** |
 | **공식 `first_programs`** | Rattle 전용 툴체인 | 수동 회귀 테스트 | **26/26 (100%)** 실행 가능한 표준 Rust 직접 변환 · **바이트 단위 일치** |
 | **업스트림 실행 코퍼스** | Rattle 전용 툴체인 | 누락 위험 | **84/97** 바이트 일치 · 빌드 실패 **0** · 출력 오차 **0** |
@@ -377,15 +378,4 @@ UnRattle은 MIT 라이선스이며 원본 테스트 데이터에는 Apache-2.0�
 
 ---
 
-<div align="center">
-
-### ⭐ 도움이 되셨다면 Star를 눌러 주세요!
-
-**UnRattle이 Bazel 설치 시간을 아껴 주거나 `.rt` 코드를 자유로운 표준 Rust로 옮겨 주었다면, [wnzai/unrattle](https://github.com/wnzai/unrattle)에 Star를 남겨 주세요!**
-
-[![Star on GitHub](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&label=Star%20UnRattle&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle)
-
-
-<sub>독립 오픈 소스 프로젝트이며 Anthropic과 제휴하거나 소속되어 있지 않습니다.</sub>
-
-</div>
+<sub>독립 오픈 소스 프로젝트이며 Anthropic과 제휴하거나 승인받지 않았습니다.</sub>

@@ -301,9 +301,10 @@ try {
 
   check(await js("document.getElementById('version').textContent") === 'v' + cliVersion, 'Playground version matches CLI');
 
-  // 1. Load: default sample converts and shows Rust.
+  // 1. Load: default sample converts and shows Rust with lowered diff markers.
   check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
   check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml.'), 'shows generated Rust');
+  check(await js(`document.querySelectorAll('#highlight .ln.changed').length >= 1 && document.querySelectorAll('#out .diff-note').length >= 1`), 'highlights lowered diff lines in source and output');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
   check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
 
@@ -329,6 +330,25 @@ try {
   await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
   await until(`document.getElementById('out').textContent.includes('Mode: checked.')`, 'checked mode');
   check(true, 'checked mode updates the report');
+
+  // 3b. Unsafe example highlights line 5 and reports unsafe blocker; linear_drop localizes accurately.
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'rejected/unsafe_code'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.getElementById('status').classList.contains('bad') && document.getElementById('problems').textContent.includes('unsafe_code.rt:5')`, 'unsafe rejection');
+  check(JSON.stringify(await js(`[...document.querySelectorAll('#highlight .ln.bad')].map(e => +e.dataset.line)`)) === '[5]', 'unsafe example highlights line 5');
+
+  // Deep-link ?example=rejected/contract and #import mobile auto-open.
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await send('Page.navigate', { url: url + '?lang=zh-CN&example=rejected/linear_drop#import' });
+  await until(`document.getElementById('status').classList.contains('bad') && document.getElementById('example').value === 'rejected/linear_drop'`, 'zh-CN linear_drop deep link');
+  check(await js(`document.getElementById('import-tools').open === true`), '#import auto-opens import tray on mobile');
+  check(await js(`document.getElementById('problems').textContent.includes('Drop') && !document.getElementById('problems').textContent.includes('拖入文件')`), 'zh-CN linear_drop shows Drop diagnostic instead of drag-drop label');
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), '390px Playground has no horizontal overflow');
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+  await sleep(150);
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), '320px Playground has no horizontal overflow');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: url + '?lang=en' });
+  await until(`document.getElementById('status').classList.contains('ok')`, 'return to English Playground');
 
   // Live editing: fixing the code clears the highlight.
   await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("hi"); }\\n'; a.dispatchEvent(new Event('input')); })()`);

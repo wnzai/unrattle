@@ -16,15 +16,30 @@ const $ = (id) => document.getElementById(id);
 const state = {
   lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
-  crates: null, crateIndex: 0, batchSummary: '',
+  crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
   mode: 'strict', tab: 'rust', result: null,
 };
 const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
 let wasm;
+let wasmPromise = null;
 let attempt = 0;
 let updater = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
+
+function startWasmFetch() {
+  const url = './pkg/unrattle_wasm.js' + (attempt ? '?retry=' + attempt : '');
+  attempt++;
+  wasmPromise = (async () => {
+    const engine = await import(url);
+    await engine.default();
+    return engine;
+  })();
+  // Prevent unhandled rejection before loadConverter awaits it.
+  wasmPromise.catch(() => {});
+  return wasmPromise;
+}
+startWasmFetch();
 
 function syncModeLabels() {
   document.querySelectorAll('.modes label').forEach((label) => {
@@ -50,17 +65,18 @@ async function loadConverter() {
   $('status').className = 'status';
   $('status').textContent = t().loading;
   try {
-    const url = './pkg/unrattle_wasm.js' + (attempt ? '?retry=' + attempt : '');
-    attempt++;
-    const engine = await import(url);
-    await engine.default();
+    const pendingEngine = wasmPromise || startWasmFetch();
+    wasmPromise = null;
+    const engine = await pendingEngine;
     wasm = engine;
     state.failed = false;
     const ver = wasm.version();
     $('version').textContent = `v${ver}`;
+    if (state.crates) fillCrates();
     convert();
     updater?.onWasmReady(ver);
   } catch {
+    wasmPromise = null;
     conversionError();
   } finally {
     $('retry').disabled = false;
@@ -80,11 +96,19 @@ function highlightLine(line) {
       return escape(m);
     });
 }
-function render(text, badLines) {
+function render(text, badLines, changedLines = new Set()) {
   const lines = text.split('\n');
-  $('highlight').innerHTML = lines.map((line, i) =>
-    `<span class="ln${badLines.has(i + 1) ? ' bad' : ''}" data-line="${i + 1}">${highlightLine(line) || ' '}</span>`).join('');
-  $('gutter').innerHTML = lines.map((_, i) => badLines.has(i + 1) ? `<span class="bad" title="${t().review}">${i + 1}</span>` : `${i + 1}`).join('\n');
+  $('highlight').innerHTML = lines.map((line, i) => {
+    const n = i + 1;
+    const cls = badLines.has(n) ? ' bad' : changedLines.has(n) ? ' changed' : '';
+    return `<span class="ln${cls}" data-line="${n}">${highlightLine(line) || ' '}</span>`;
+  }).join('');
+  $('gutter').innerHTML = lines.map((_, i) => {
+    const n = i + 1;
+    if (badLines.has(n)) return `<span class="bad" title="${t().review}">${n}</span>`;
+    if (changedLines.has(n)) return `<span class="changed" title="${t().review}">${n}</span>`;
+    return `${n}`;
+  }).join('\n');
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
@@ -94,7 +118,8 @@ function render(text, badLines) {
 // Keep the original diagnostic in the downloadable, CLI-identical report.
 function diagnostic(message) {
   if (state.lang === 'en') return message;
-  if (message.startsWith("Rattle's Drop derive")) return t().drop;
+  if (message.startsWith("Rattle's Drop derive")) return t().dropDerive;
+  if (message.startsWith('Unsafe Rust requires review')) return t().unsafeCode;
   if (message.startsWith('Unsupported Rattle attribute')) return t().attribute;
   if (/^(requires|ensures) /.test(message)) return t().contract;
   if (message.includes('pinned reference')) return t().pin;
@@ -104,14 +129,19 @@ function diagnostic(message) {
   return t().manual;
 }
 
-function convert() {
+function convert(cachedResult = null) {
   if (!wasm) {
     render(state.files[state.current] ?? '', new Set());
     return;
   }
-  const pairs = Object.entries(state.files).flat();
   try {
-    state.result = JSON.parse(wasm.migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
+    if (cachedResult && Array.isArray(cachedResult.entries)) {
+      state.result = cachedResult;
+    } else {
+      const pairs = Object.entries(state.files).flat();
+      state.result = JSON.parse(wasm.migrate(pairs, state.directory, state.name, state.build ?? undefined, state.mode));
+      if (state.crateResults && state.crates) state.crateResults[state.crateIndex] = state.result;
+    }
   } catch {
     wasm = undefined;
     render(state.files[state.current] ?? '', new Set());
@@ -143,7 +173,8 @@ function convert() {
   menu.setAttribute('aria-label', t().output);
   showOutput();
   const bad = new Set(problems.filter((e) => e.file === state.current).map((e) => e.line));
-  render(state.files[state.current] ?? '', bad);
+  const changed = new Set(state.result.entries.filter((e) => e.label === 'lowered' && e.file === state.current).map((e) => e.line));
+  render(state.files[state.current] ?? '', bad, changed);
   [...$('file').options].forEach((o) => {
     const n = problems.filter((e) => e.file === o.value).length;
     o.textContent = n ? `${o.value}  (${n} ✗)` : o.value;
@@ -174,7 +205,14 @@ function showOutput() {
   const totalOut = r.files.length + (r.extra_files?.length ?? 0);
   $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || totalOut < 2;
   const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
-  $('out').innerHTML = state.tab === 'rust' ? text.split('\n').map(highlightLine).join('\n') : escape(text);
+  if (state.tab === 'rust') {
+    $('out').innerHTML = text.split('\n').map((line) => {
+      const html = highlightLine(line);
+      return line.includes('/* UnRattle:') ? `<span class="diff-note">${html}</span>` : html;
+    }).join('\n');
+  } else {
+    $('out').innerHTML = escape(text);
+  }
 }
 
 // ---------- sharing via URL hash ----------
@@ -243,16 +281,19 @@ function fillCrates() {
   if (!state.crates || state.crates.length < 2) {
     select.hidden = true;
     select.innerHTML = '';
+    state.crateResults = null;
     state.batchSummary = '';
     return;
   }
   let okCount = 0;
   select.innerHTML = '';
+  state.crateResults = new Array(state.crates.length).fill(null);
   state.crates.forEach((crate, idx) => {
     let label = crate.id;
     if (wasm) {
       try {
         const res = JSON.parse(wasm.migrate(Object.entries(crate.files).flat(), true, crate.name, crate.build ?? undefined, state.mode));
+        state.crateResults[idx] = res;
         const rejected = res.entries.find((e) => e.label === 'rejected');
         if (res.write && !rejected) {
           okCount++;
@@ -280,7 +321,7 @@ function selectCrate(index) {
   state.name = c.name;
   loadFiles(c.files, c.current);
   $('generated').value = '';
-  convert();
+  convert(state.crateResults?.[index] ?? null);
 }
 function loadExample(id) {
   const ex = EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0];
@@ -333,7 +374,7 @@ function enableImports() {
       fillExamples();
       $('generated').value = '';
       $('tab-rust').click();
-      convert();
+      convert(state.crateResults?.[0] ?? null);
     } catch (cause) {
       if (id !== request) return;
       $('status').className = 'status bad';
@@ -428,7 +469,12 @@ async function main() {
     },
   });
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
-  if (!android && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
+  const wantImport = !android && location.hash === '#import';
+  if (!android && !wantImport && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
+  if (wantImport) {
+    $('import-tools').open = true;
+    if (!matchMedia('(max-width: 860px)').matches) requestAnimationFrame(() => $('url').focus());
+  }
   $('retry').onclick = loadConverter;
   const restored = !android && consumePendingReloadState();
   const shared = decodeHash();
@@ -439,8 +485,10 @@ async function main() {
     Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
     loadFiles(restored.files, restored.current);
   } else {
-    const featured = !android && new URLSearchParams(location.search).get('example') === 'word_frequency';
-    loadExample(featured ? 'upstream/word_frequency' : 'samples/structs_traits');
+    const param = !android ? new URLSearchParams(location.search).get('example') : null;
+    const requested = param === 'word_frequency' ? 'upstream/word_frequency'
+      : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
+    loadExample(requested);
   }
   document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
   syncModeLabels();
@@ -456,9 +504,9 @@ async function main() {
     state.files[state.current] = e.target.value;
     if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].files[state.current] = e.target.value;
     cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(convert);
+    pending = requestAnimationFrame(() => convert());
   });
-  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; syncModeLabels(); fillCrates(); convert(); }));
+  document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', (e) => { state.mode = e.target.value; syncModeLabels(); fillCrates(); convert(state.crateResults?.[state.crateIndex] ?? null); }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;
