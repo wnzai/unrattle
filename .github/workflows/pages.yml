@@ -47,6 +47,7 @@ jobs:
         run: |
           mkdir -p _site/demo _site/assets
           cp site/home.css site/language.js site/home.js site/stage.js site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png _site/
+          cp site/_headers _site/
           cp demo/index.html _site/demo/
           cp docs/assets/hero-*.webp docs/assets/playground-demo.gif docs/assets/social-preview.svg docs/assets/social-preview.png \
              docs/assets/hero.svg docs/assets/hero-dark.svg docs/assets/terminal.svg docs/assets/terminal.gif \
