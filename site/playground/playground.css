@@ -2,7 +2,7 @@
   color-scheme:light;
   --bg:#f8fafc;--panel:#ffffff;--code:#f5f5f7;--line:#e5e7eb;--line-strong:#d4d7dd;--fg:#0a0a0a;--mut:#52525b;
   --acc:#2563eb;--acc-soft:#eaf1fe;--acc-ink:#fff;--ok:#047857;--ok-bg:#e8f8f1;--bad:#dc2626;--bad-bg:#fdeeee;
-  --kw:#7c3aed;--st:#047857;--cm:#8e8e9e;--at:#2563eb;
+  --kw:#7c3aed;--st:#047857;--cm:#5c5c69;--at:#2563eb;
   --shadow:0 1px 2px rgb(15 23 42/.04),0 24px 64px rgb(15 23 42/.08);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
@@ -12,7 +12,7 @@
     color-scheme:dark;
     --bg:#0b0b0e;--panel:#141419;--code:#0f0f13;--line:rgb(255 255 255/.09);--line-strong:rgb(255 255 255/.16);--fg:#e6e6ec;--mut:#8e8e9e;
     --acc:#60a5fa;--acc-soft:rgb(96 165 250/.12);--acc-ink:#0b0b0e;--ok:#34d399;--ok-bg:rgb(16 185 129/.12);--bad:#f87171;--bad-bg:rgb(248 113 113/.12);
-    --kw:#c4b5fd;--st:#34d399;--cm:#6b6b7b;--at:#93c5fd;
+    --kw:#c4b5fd;--st:#34d399;--cm:#9da3b4;--at:#93c5fd;
     --shadow:0 1px 2px rgb(0 0 0/.4),0 24px 64px rgb(0 0 0/.45);
   }
 }
