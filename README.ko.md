@@ -25,6 +25,8 @@
 
 **[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.4 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
+**[설치 없이 체험](https://unrattle.pages.dev/playground/) · [첫 실행 및 보안 경고](docs/first-run.md)**
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
@@ -361,6 +363,10 @@ cargo fmt --check && cargo test --locked
 
 - **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — 바이트 단위 검증과 업스트림 벤치마크에 사용된 Rattle 언어·컴파일러·Apache-2.0 공식 테스트 코퍼스(`tests/first_programs`).
 - **Rust & WebAssembly 생태계** — 단일 순수 Rust 크레이트로 오프라인 CLI와 로컬 WASM을 구동하는 `rustc`, `cargo`, `wasm-bindgen`.
+
+커뮤니티 · [LINUX DO](https://linux.do/)
+
+[다른 도구 ↗](https://github.com/wnzai) · [PixelPatch](https://github.com/wnzai/pixelpatch) · [Kerf3D](https://github.com/wnzai/kerf3d)
 
 ## ⭐ Star History
 

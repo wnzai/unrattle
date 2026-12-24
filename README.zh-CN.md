@@ -25,6 +25,9 @@
 
 **[▶ 立即浏览器试用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.4 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ 为什么选 UnRattle](#why-unrattle)**
 
+**[免安装体验](https://unrattle.pages.dev/playground/) · [首次使用与系统拦截说明](docs/first-run.md#中文)**<br>
+macOS 未公证，Windows 未签名。受管设备可能禁止运行。
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
@@ -407,6 +410,10 @@ cargo fmt --check && cargo test --locked
 
 - **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — 感谢上游 Rattle 语言、编译器及 Apache-2.0 官方测试语料（`tests/first_programs`），让逐字节一致验证与回归基准得以公开复现。
 - **Rust 与 WebAssembly 生态** — 感谢 `rustc`、`cargo` 与 `wasm-bindgen`，让同一份纯 Rust 内核同时驱动离线 CLI 与浏览器零上传 Playground。
+
+社区友链 · [LINUX DO](https://linux.do/)
+
+[更多工具 ↗](https://github.com/wnzai) · [PixelPatch](https://github.com/wnzai/pixelpatch) · [Kerf3D](https://github.com/wnzai/kerf3d)
 
 ## ⭐ Star History
 

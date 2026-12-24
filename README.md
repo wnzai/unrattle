@@ -25,6 +25,9 @@ Drop a `.rt` file, folder, ZIP, or GitHub URL to export plain `Cargo.toml` + `sr
 
 **[▶ Launch Browser Playground](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Official Website](https://unrattle.online/?lang=en)** &nbsp;·&nbsp; **[📦 v0.6.4 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ Why UnRattle](#why-unrattle)**
 
+**[Try without installing](https://unrattle.pages.dev/playground/) · [First run & OS warnings](docs/first-run.md)**<br>
+macOS builds are not notarized. Windows builds are unsigned. Managed devices may block them.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
@@ -454,6 +457,10 @@ cargo fmt --check && cargo test --locked
 
 - **[`anthropics/rattle`](https://github.com/anthropics/rattle)** — Upstream Rattle language, compiler, and Apache-2.0 official test corpus (`tests/first_programs`) used for byte-for-byte verification.
 - **Rust & WebAssembly ecosystem** — `rustc`, `cargo`, and `wasm-bindgen` for powering identical native CLI and zero-upload browser execution from a single pure-Rust crate.
+
+Community · [LINUX DO](https://linux.do/)
+
+[More tools ↗](https://github.com/wnzai) · [PixelPatch](https://github.com/wnzai/pixelpatch) · [Kerf3D](https://github.com/wnzai/kerf3d)
 
 ## ⭐ Star History
 
