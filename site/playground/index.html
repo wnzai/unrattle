@@ -31,6 +31,17 @@
   </div>
 </header>
 
+<div id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+  <span id="update-message"></span>
+  <div class="update-actions">
+    <button type="button" id="update-refresh" hidden>Refresh now</button>
+    <a id="update-link" href="https://github.com/wnzai/unrattle/releases" target="_blank" rel="noopener">Release notes ↗</a>
+    <button type="button" id="update-skip">Skip</button>
+    <label class="update-auto"><input type="checkbox" id="update-auto" checked> <span data-i18n="updateAuto">Auto-check</span></label>
+    <button type="button" id="update-dismiss" aria-label="Dismiss">×</button>
+  </div>
+</div>
+
 <details id="import-tools" open>
 <summary data-first="own">Open your own project</summary>
 <form id="imports" novalidate>
@@ -99,6 +110,10 @@
 <footer class="foot">
   <span data-i18n="foot">Generated Rust carries none of Rattle's proofs. Review MIGRATION.md before use.</span>
   <a href="https://github.com/wnzai/unrattle">GitHub</a>
+  <span class="foot-updates">
+    <button type="button" id="check-updates" class="link-btn">Check updates</button>
+    <span id="update-status" class="update-status" role="status" aria-live="polite"></span>
+  </span>
   <span id="version"></span>
 </footer>
 <script type="module" src="playground.js"></script>

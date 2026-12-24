@@ -1059,3 +1059,214 @@ fn missing_cargo_prints_friendly_hint_and_preserves_converted_project() {
         "{stderr}"
     );
 }
+
+fn spawn_mock_http_once(status_line: &str, headers: &str, body: &str) -> String {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let response = format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
+        body.len()
+    );
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut req_buf = [0u8; 4096];
+            let _ = stream.read(&mut req_buf);
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    format!("http://127.0.0.1:{port}/releases/latest")
+}
+
+#[test]
+fn update_command_covers_newer_same_prerelease_rate_limit_offline_and_config_preservation() {
+    let tmp = Scratch::new();
+    let cfg_dir = tmp.0.join("config");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    // Seed a custom user comment & key to prove config is preserved across update operations.
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "# user note\ncustom_flag = \"keep\"\nauto_update_check = true\n",
+    )
+    .unwrap();
+
+    // 1. Old -> New stable release prints verified upgrade instructions without silent install.
+    let url = spawn_mock_http_once(
+        "200 OK",
+        "",
+        r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false,"html_url":"https://github.com/wnzai/unrattle/releases/tag/v9.9.9"}"#,
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("update")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(out.clone());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Latest stable:   unrattle 9.9.9")
+            && stdout.contains("https://github.com/wnzai/unrattle/releases/tag/v9.9.9")
+            && stdout.contains("SHA-256 verified")
+            && stdout.contains("preserved across upgrades"),
+        "{stdout}"
+    );
+    assert!(
+        out.stderr.is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // 2. Non-TTY pipe & --version never get polluted even when a newer version is cached.
+    let ver = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("--version")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .output()
+        .unwrap();
+    success(ver.clone());
+    assert_eq!(
+        String::from_utf8_lossy(&ver.stdout).trim(),
+        format!("unrattle {}", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(ver.stderr.is_empty());
+
+    let piped_out = tmp.0.join("piped-rs");
+    let piped = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("plain.rt").to_str().unwrap(),
+            "--out",
+            piped_out.to_str().unwrap(),
+        ])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env_remove("CI")
+        .env_remove("NO_UPDATE_NOTIFIER")
+        .env_remove("UNRATTLE_NO_UPDATE_CHECK")
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(piped.clone());
+    assert!(
+        !String::from_utf8_lossy(&piped.stderr).contains("Update available"),
+        "non-TTY pipe must not emit update reminders: {}",
+        String::from_utf8_lossy(&piped.stderr)
+    );
+
+    // 3. Same version reports up to date.
+    let same_url = spawn_mock_http_once(
+        "200 OK",
+        "",
+        &format!(
+            r#"{{"tag_name":"v{}","prerelease":false,"draft":false}}"#,
+            env!("CARGO_PKG_VERSION")
+        ),
+    );
+    let same = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("check-update")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &same_url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(same.clone());
+    assert!(
+        String::from_utf8_lossy(&same.stdout).contains("is up to date"),
+        "{}",
+        String::from_utf8_lossy(&same.stdout)
+    );
+
+    // 4. Prerelease is ignored.
+    let pre_url = spawn_mock_http_once(
+        "200 OK",
+        "",
+        r#"{"tag_name":"v9.9.9-rc.1","prerelease":true,"draft":false}"#,
+    );
+    let pre = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["update", "--check"])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &pre_url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(pre.clone());
+    assert!(
+        String::from_utf8_lossy(&pre.stdout).contains("prereleases are ignored"),
+        "{}",
+        String::from_utf8_lossy(&pre.stdout)
+    );
+
+    // 5. Rate limit (HTTP 429) gives friendly hint and exits 1.
+    let rl_url = spawn_mock_http_once(
+        "429 Too Many Requests",
+        "x-ratelimit-remaining: 0\r\n",
+        r#"{"message":"API rate limit exceeded"}"#,
+    );
+    let rl = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("update")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &rl_url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .env_remove("GITHUB_TOKEN")
+        .output()
+        .unwrap();
+    assert_eq!(rl.status.code(), Some(1));
+    let rl_err = String::from_utf8_lossy(&rl.stderr);
+    assert!(
+        rl_err.contains("rate limit exceeded") && rl_err.contains("GITHUB_TOKEN"),
+        "{rl_err}"
+    );
+
+    // 6. Offline mode skips network immediately and reports calmly.
+    let off = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("update")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_OFFLINE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(off.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&off.stderr).contains("Offline mode"),
+        "{}",
+        String::from_utf8_lossy(&off.stderr)
+    );
+
+    // 7. Config toggle --disable / --skip / --status preserves custom user keys & comments.
+    success(
+        Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args(["update", "--disable"])
+            .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+            .output()
+            .unwrap(),
+    );
+    success(
+        Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args(["update", "--skip", "v9.9.9"])
+            .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+            .output()
+            .unwrap(),
+    );
+    let cfg_text = fs::read_to_string(cfg_dir.join("config.toml")).unwrap();
+    assert!(
+        cfg_text.contains("# user note")
+            && cfg_text.contains("custom_flag = \"keep\"")
+            && cfg_text.contains("auto_update_check = false")
+            && cfg_text.contains("skip_version = \"9.9.9\""),
+        "{cfg_text}"
+    );
+    let st = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["update", "--status"])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .output()
+        .unwrap();
+    success(st.clone());
+    let st_out = String::from_utf8_lossy(&st.stdout);
+    assert!(
+        st_out.contains("Auto update check: disabled")
+            && st_out.contains("Skipped version:   9.9.9"),
+        "{st_out}"
+    );
+}

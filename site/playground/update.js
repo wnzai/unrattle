@@ -1,0 +1,389 @@
+// Non-intrusive stable release & Service Worker update helper for UnRattle Playground.
+// Privacy & offline guarantees:
+// - Never uploads user code, filenames, or telemetry.
+// - Automatic GitHub release checks run at most once per 24 hours, with a short timeout,
+//   skip prereleases/drafts, silently ignore offline/rate-limit errors, and can be disabled
+//   or skipped per version in localStorage.
+// - Never reloads or interrupts edits silently; users explicitly click Refresh.
+
+export const RELEASE_API_URL = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
+export const RELEASES_PAGE_URL = 'https://github.com/wnzai/unrattle/releases';
+export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const PREFS_KEY = 'unrattle-update-prefs';
+const AUTO_TIMEOUT_MS = 4000;
+const MANUAL_TIMEOUT_MS = 6000;
+
+export function parseStableVersion(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().replace(/^v/, '');
+  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(s);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+export function compareSemVer(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+export function isNewerVersion(latestRaw, currentRaw) {
+  const latest = parseStableVersion(latestRaw);
+  const current = parseStableVersion(currentRaw);
+  if (!latest || !current) return false;
+  return compareSemVer(latest, current) > 0;
+}
+
+export function isSafeReleaseUrl(url) {
+  return typeof url === 'string' && /^https:\/\/github\.com\/wnzai\/unrattle\/releases\/[^\s<>"']*$/.test(url);
+}
+
+export function loadUpdatePrefs(storage = globalThis.localStorage) {
+  const defaults = {
+    autoCheck: true,
+    skippedVersion: '',
+    skippedSw: '',
+    lastChecked: 0,
+    latestVersion: '',
+    latestUrl: '',
+  };
+  try {
+    const raw = storage?.getItem(PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      autoCheck: parsed.autoCheck !== false,
+      skippedVersion: typeof parsed.skippedVersion === 'string' && parseStableVersion(parsed.skippedVersion)
+        ? parsed.skippedVersion.replace(/^v/, '') : '',
+      skippedSw: typeof parsed.skippedSw === 'string' ? parsed.skippedSw : '',
+      lastChecked: Number.isFinite(parsed.lastChecked) && parsed.lastChecked > 0 ? parsed.lastChecked : 0,
+      latestVersion: typeof parsed.latestVersion === 'string' && parseStableVersion(parsed.latestVersion)
+        ? parsed.latestVersion.replace(/^v/, '') : '',
+      latestUrl: isSafeReleaseUrl(parsed.latestUrl) ? parsed.latestUrl : '',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveUpdatePrefs(prefs, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {}
+}
+
+export function parseReleasePayload(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.draft === true || data.prerelease === true) return null;
+  const parsed = parseStableVersion(data.tag_name);
+  if (!parsed) return null;
+  const version = parsed.join('.');
+  const url = isSafeReleaseUrl(data.html_url)
+    ? data.html_url
+    : `${RELEASES_PAGE_URL}/tag/v${version}`;
+  return { version, url };
+}
+
+export async function fetchLatestStable({
+  timeoutMs = AUTO_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  online = globalThis.navigator?.onLine !== false,
+  apiUrl = RELEASE_API_URL,
+} = {}) {
+  if (!online) return { kind: 'offline' };
+  if (typeof fetchImpl !== 'function') return { kind: 'error' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetchImpl(apiUrl, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (resp.status === 429 || (resp.status === 403 && resp.headers?.get('x-ratelimit-remaining') === '0')) {
+      return { kind: 'rate_limit' };
+    }
+    if (resp.status === 403) return { kind: 'rate_limit' };
+    if (resp.status === 404) return { kind: 'no_stable' };
+    if (resp.status !== 200) return { kind: 'error', status: resp.status };
+    const data = await resp.json();
+    const info = parseReleasePayload(data);
+    if (!info) return { kind: 'no_stable' };
+    return { kind: 'ok', version: info.version, url: info.url };
+  } catch (err) {
+    if (err?.name === 'AbortError') return { kind: 'timeout' };
+    if (globalThis.navigator?.onLine === false) return { kind: 'offline' };
+    return { kind: 'error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function shouldAutoCheck(prefs, now = Date.now(), intervalMs = CHECK_INTERVAL_MS) {
+  if (!prefs.autoCheck) return false;
+  if (!prefs.lastChecked) return true;
+  return now - prefs.lastChecked >= intervalMs;
+}
+
+export function shouldShowReleaseBanner(currentVersion, latestVersion, prefs, dismissed = false) {
+  if (dismissed) return false;
+  if (!latestVersion || !isNewerVersion(latestVersion, currentVersion)) return false;
+  if (prefs.skippedVersion && prefs.skippedVersion === latestVersion.replace(/^v/, '')) return false;
+  return true;
+}
+
+export function initPlaygroundUpdates({
+  android,
+  getVersion,
+  getText,
+  onBeforeReload,
+  elements,
+}) {
+  const {
+    banner,
+    message,
+    refreshBtn,
+    link,
+    skipBtn,
+    autoCheckbox,
+    dismissBtn,
+    checkBtn,
+    statusEl,
+  } = elements;
+
+  if (android) {
+    banner.hidden = true;
+    statusEl.textContent = '';
+    checkBtn.onclick = () => {
+      if (typeof android.openReleases === 'function') {
+        android.openReleases();
+      }
+    };
+    return {
+      refreshLabels() {
+        checkBtn.textContent = getText().androidReleases;
+      },
+      onWasmReady() {},
+    };
+  }
+
+  let prefs = loadUpdatePrefs();
+  let swReg = null;
+  let swWaiting = null;
+  let dismissed = false;
+  let reloading = false;
+  let checkInFlight = false;
+  let currentVersion = '';
+
+  const fmt = (tpl, args) => tpl.replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');
+
+  function swKey(worker) {
+    return worker?.scriptURL || 'sw-waiting';
+  }
+
+  function renderBanner() {
+    const t = getText();
+    autoCheckbox.checked = prefs.autoCheck;
+    const hasNewRelease = currentVersion && shouldShowReleaseBanner(currentVersion, prefs.latestVersion, prefs, dismissed);
+    const hasSwUpdate = !!swWaiting && !dismissed && prefs.skippedSw !== swKey(swWaiting);
+
+    if (!hasSwUpdate && !hasNewRelease) {
+      banner.hidden = true;
+      return;
+    }
+
+    if (hasSwUpdate && hasNewRelease) {
+      message.textContent = fmt(t.updateSwAndVersion, [prefs.latestVersion]);
+    } else if (hasSwUpdate) {
+      message.textContent = t.updateSwReady;
+    } else {
+      message.textContent = fmt(t.updateAvailable, [prefs.latestVersion, currentVersion]);
+    }
+
+    refreshBtn.hidden = !hasSwUpdate;
+    if (hasNewRelease) {
+      link.href = prefs.latestUrl || `${RELEASES_PAGE_URL}/tag/v${prefs.latestVersion}`;
+      link.hidden = false;
+    } else {
+      link.href = RELEASES_PAGE_URL;
+      link.hidden = false;
+    }
+    banner.hidden = false;
+  }
+
+  function setStatus(text, isError = false) {
+    statusEl.textContent = text;
+    statusEl.className = isError ? 'update-status bad' : 'update-status';
+  }
+
+  function attachRegistration(reg) {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      swWaiting = reg.waiting;
+      renderBanner();
+    }
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+          swWaiting = reg.waiting || installing;
+          dismissed = false;
+          renderBanner();
+        }
+      });
+    });
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then(attachRegistration)
+      .catch(() => {});
+  }
+
+  async function runCheck(manual) {
+    if (checkInFlight) return;
+    currentVersion = getVersion() || currentVersion;
+    if (!currentVersion) return;
+    const t = getText();
+    if (!manual && !shouldAutoCheck(prefs)) {
+      renderBanner();
+      return;
+    }
+
+    checkInFlight = true;
+    if (manual) {
+      checkBtn.disabled = true;
+      setStatus(t.updateChecking);
+    }
+
+    try {
+      if (manual && swReg && navigator.onLine !== false) {
+        try { await swReg.update(); } catch {}
+        if (swReg.waiting && navigator.serviceWorker.controller) {
+          swWaiting = swReg.waiting;
+          dismissed = false;
+        }
+      }
+
+      const res = await fetchLatestStable({
+        timeoutMs: manual ? MANUAL_TIMEOUT_MS : AUTO_TIMEOUT_MS,
+      });
+
+      const now = Date.now();
+      if (res.kind === 'ok') {
+        prefs = {
+          ...prefs,
+          lastChecked: now,
+          latestVersion: res.version,
+          latestUrl: res.url,
+        };
+        saveUpdatePrefs(prefs);
+        if (manual) {
+          dismissed = false;
+          if (isNewerVersion(res.version, currentVersion)) {
+            if (prefs.skippedVersion === res.version) {
+              prefs = { ...prefs, skippedVersion: '' };
+              saveUpdatePrefs(prefs);
+            }
+            setStatus(fmt(t.updateAvailable, [res.version, currentVersion]));
+          } else if (swWaiting) {
+            setStatus(t.updateSwReady);
+          } else {
+            setStatus(fmt(t.updateUpToDate, [currentVersion]));
+          }
+        }
+      } else {
+        if (!manual) {
+          prefs = { ...prefs, lastChecked: now };
+          saveUpdatePrefs(prefs);
+        } else if (res.kind === 'no_stable') {
+          setStatus(fmt(t.updateUpToDate, [currentVersion]));
+        } else if (res.kind === 'offline') {
+          setStatus(t.updateOffline, true);
+        } else if (res.kind === 'rate_limit') {
+          setStatus(t.updateRateLimit, true);
+        } else {
+          setStatus(t.updateError, true);
+        }
+      }
+      renderBanner();
+    } finally {
+      checkInFlight = false;
+      if (manual) checkBtn.disabled = false;
+    }
+  }
+
+  refreshBtn.onclick = () => {
+    if (!swWaiting) {
+      location.reload();
+      return;
+    }
+    try { onBeforeReload?.(); } catch {}
+    swWaiting.postMessage({ type: 'SKIP_WAITING' });
+    setTimeout(() => {
+      if (!reloading) {
+        reloading = true;
+        location.reload();
+      }
+    }, 1500);
+  };
+
+  skipBtn.onclick = () => {
+    prefs = {
+      ...prefs,
+      skippedVersion: prefs.latestVersion || prefs.skippedVersion,
+      skippedSw: swWaiting ? swKey(swWaiting) : prefs.skippedSw,
+    };
+    saveUpdatePrefs(prefs);
+    banner.hidden = true;
+    setStatus(getText().updateSkipped);
+  };
+
+  dismissBtn.onclick = () => {
+    dismissed = true;
+    banner.hidden = true;
+  };
+
+  autoCheckbox.onchange = () => {
+    prefs = { ...prefs, autoCheck: autoCheckbox.checked };
+    saveUpdatePrefs(prefs);
+    if (!prefs.autoCheck) {
+      setStatus(getText().updateAutoOff);
+    } else {
+      setStatus('');
+    }
+  };
+
+  checkBtn.onclick = () => {
+    runCheck(true);
+  };
+
+  return {
+    refreshLabels() {
+      const t = getText();
+      checkBtn.textContent = t.checkUpdates;
+      refreshBtn.textContent = t.updateRefresh;
+      link.textContent = t.updateNotes;
+      skipBtn.textContent = t.updateSkip;
+      dismissBtn.setAttribute('aria-label', t.updateDismiss);
+      renderBanner();
+    },
+    onWasmReady(version) {
+      currentVersion = version;
+      renderBanner();
+      if (prefs.autoCheck) {
+        runCheck(false);
+      }
+    },
+  };
+}

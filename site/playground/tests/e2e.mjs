@@ -68,11 +68,33 @@ try {
   await send('Network.enable'); await send('Runtime.enable'); await send('Page.enable');
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: download, eventsEnabled: true });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+  const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
+  const releaseApi = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
+  let releaseMock = {
+    status: 200,
+    headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    body: JSON.stringify({ tag_name: 'v' + cliVersion, prerelease: false, draft: false, html_url: 'https://github.com/wnzai/unrattle/releases/tag/v' + cliVersion }),
+  };
+  const onReleaseIntercept = (e) => {
+    const { method, params } = JSON.parse(e.data);
+    if (method === 'Fetch.requestPaused' && params.request.url === releaseApi) {
+      send('Fetch.fulfillRequest', {
+        requestId: params.requestId,
+        responseCode: releaseMock.status,
+        body: Buffer.from(releaseMock.body).toString('base64'),
+        responseHeaders: releaseMock.headers,
+      });
+    }
+  };
+  ws.addEventListener('message', onReleaseIntercept);
+  await send('Fetch.enable', { patterns: [{ urlPattern: releaseApi }] });
   // Browser language detection: zh-CN first, then en-US for the rest of the run.
   await send('Emulation.setLocaleOverride', { locale: 'zh-CN' });
   await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 UnRattle-e2e', acceptLanguage: 'zh-CN' });
   await send('Page.navigate', { url });
   await until(`document.getElementById('status').classList.contains('ok')`, 'zh conversion');
+  await until(`JSON.parse(localStorage.getItem('unrattle-update-prefs') || '{}').lastChecked > 0`, 'initial rate-limited update check');
+  await send('Fetch.disable');
   check(await js(`navigator.language`) === 'zh-CN' && await js(`document.documentElement.lang`) === 'zh-CN', 'Chinese UI for a zh-CN browser');
   check(await js(`document.querySelector('[data-i18n=share]').textContent`) === '分享链接', 'Chinese labels');
   await shot('playground-1280-light-zh.png', 'light', 1280);
@@ -82,7 +104,6 @@ try {
   await send('Page.navigate', { url });
   await until(`document.getElementById('status').classList.contains('ok')`, 'initial conversion');
 
-  const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
   check(await js("document.getElementById('version').textContent") === 'v' + cliVersion, 'Playground version matches CLI');
 
   // 1. Load: default sample converts and shows Rust.
@@ -390,7 +411,60 @@ try {
   check(spawnSync('unzip', ['-q', fallbackPath, '-d', fallbackDir]).status === 0, 'unpack cached recovery ZIP');
   const fallbackRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: fallbackDir, encoding: 'utf8' });
   check(fallbackRun.status === 0 && fallbackRun.stdout === expected, 'offline cargo run from recovery ZIP matches official expected.txt');
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle');
+
+  // Update check flows: offline, up-to-date, prerelease ignored, rate-limit, newer stable + skip + disable persisted.
+  await js("document.querySelector('#check-updates').click()");
+  await until("document.querySelector('#update-status').textContent.toLowerCase().includes('offline')", 'offline update status');
+  check(await js("document.querySelector('#update-banner').hidden === true"), 'offline check stays non-intrusive');
+
+  await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await send('Fetch.enable', { patterns: [{ urlPattern: releaseApi }] });
+
+  releaseMock = {
+    status: 200,
+    headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    body: JSON.stringify({ tag_name: 'v' + cliVersion, prerelease: false, draft: false }),
+  };
+  await js("document.querySelector('#check-updates').click()");
+  await until("document.querySelector('#update-status').textContent.includes('Up to date')", 'same-version update status');
+  check(await js("document.querySelector('#update-banner').hidden === true"), 'same version hides banner');
+
+  releaseMock = {
+    status: 200,
+    headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    body: JSON.stringify({ tag_name: 'v9.9.9-rc.1', prerelease: true, draft: false }),
+  };
+  await js("document.querySelector('#check-updates').click()");
+  await until("!document.querySelector('#check-updates').disabled", 'prerelease check done');
+  check(await js("document.querySelector('#update-banner').hidden === true"), 'prerelease is ignored');
+
+  releaseMock = {
+    status: 429,
+    headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'x-ratelimit-remaining', value: '0' }],
+    body: JSON.stringify({ message: 'rate limit exceeded' }),
+  };
+  await js("document.querySelector('#check-updates').click()");
+  await until("document.querySelector('#update-status').textContent.toLowerCase().includes('rate limit')", 'rate-limit status');
+
+  releaseMock = {
+    status: 200,
+    headers: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    body: JSON.stringify({ tag_name: 'v9.9.9', prerelease: false, draft: false, html_url: 'https://github.com/wnzai/unrattle/releases/tag/v9.9.9' }),
+  };
+  await js("document.querySelector('#check-updates').click()");
+  await until("document.querySelector('#update-banner').hidden === false && document.querySelector('#update-message').textContent.includes('9.9.9')", 'newer stable banner');
+  check(await js("document.querySelector('#update-link').href === 'https://github.com/wnzai/unrattle/releases/tag/v9.9.9'"), 'banner links to release');
+  await js("document.querySelector('#update-auto').click()");
+  check(await js("JSON.parse(localStorage.getItem('unrattle-update-prefs')).autoCheck === false"), 'GUI auto-check toggle persists');
+  await js("document.querySelector('#update-skip').click()");
+  check(await js("document.querySelector('#update-banner').hidden === true && JSON.parse(localStorage.getItem('unrattle-update-prefs')).skippedVersion === '9.9.9'"), 'GUI skip hides banner and persists');
+  await send('Page.reload');
+  await until("document.querySelector('#status.ok')", 'reload after skip');
+  check(await js("document.querySelector('#update-banner').hidden === true"), 'skipped version stays hidden across reload');
+  await send('Fetch.disable');
+  ws.removeEventListener('message', onReleaseIntercept);
+
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle' && r !== releaseApi);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
   console.log(`# ${passed} checks passed`);

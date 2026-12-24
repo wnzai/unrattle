@@ -1,9 +1,12 @@
-const cacheName = 'unrattle-playground-0.6.3-1';
+const cacheName = 'unrattle-playground-0.6.4-1';
 const shell = ['./', './index.html', './manifest.webmanifest', './logo-mark.svg',
-  '../favicon.ico', '../language.js', './playground.css', './playground.js', './messages.js',
+  '../favicon.ico', '../language.js', './playground.css', './playground.js', './update.js', './messages.js',
   './examples.js', './import.js', './archive.js', './zip.js', './pkg/unrattle_wasm.js', './pkg/unrattle_wasm_bg.wasm', './pkg/word_frequency-rs.zip'];
 self.addEventListener('install', event => event.waitUntil(
   caches.open(cacheName).then(cache => cache.addAll(shell.map(path => new Request(path, { cache: 'reload' }))))));
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) {
     if (key.startsWith('unrattle-playground-') && key !== cacheName) await caches.delete(key);

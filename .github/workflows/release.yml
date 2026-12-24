@@ -141,10 +141,12 @@ jobs:
           cat > release-notes.md <<NOTES
           ### What changed
 
-          Patch release aligning the published CLI binaries, WebAssembly Playground, and signed Android APK with the updated dialect comment and storefront polish:
+          Patch release adding non-intrusive stable release update checks across CLI, WebAssembly Playground, and Android APK, plus Android WebView rendering fixes:
 
-          - **Unified year-free generated dialect comment & `MIGRATION.md` wording**: `#![dialect(Rust)]` now lowers to `/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */` with the matching `MIGRATION.md` finding `#![dialect(Rust)] removed; edition is set in Cargo.toml.` (`Cargo.toml` `edition` remains unchanged, and all 26/26 official and 84/97 upstream runnable programs stay byte-identical).
-          - **Website & Playground polish**: refined 390 px / 360 px mobile navigation and horizontally scrollable code blocks, expanded desktop Playground panes to fill full viewport height down to the footer, fixed stat counter animation behavior, refreshed all demo GIFs and brand assets on the pure white/cool gray/obsidian palette, and re-measured the current WASM baseline (285 KB gzip -9).
+          - **CLI non-intrusive update check & manual upgrade entry (`unrattle update` / `unrattle check-update`)**: checks only stable GitHub Releases (ignoring prereleases and drafts), prints SHA-256-verified upgrade steps without silent installation, preserves user config (`config.toml`) across upgrades, supports `--status`, `--disable`, `--enable`, `--skip <version>`, and `--clear-skip`, rate-limits daily interactive TTY reminders with a 2-second timeout, never pollutes non-TTY pipes/CI/`--version`/`--help`, never blocks offline usage, and uploads zero user data.
+          - **Browser Playground & offline PWA update banner**: detects waiting Service Worker updates (`SKIP_WAITING` on explicit click) and newer stable releases with a non-intrusive banner offering **Refresh now** (preserving unsaved edits and language settings), **Release notes ↗**, **Skip**, **Dismiss**, an **Auto-check** toggle, and a manual **Check updates** button in all 8 languages.
+          - **Android release APK polish & zero-permission update entry**: fixes missing `image/svg+xml` MIME type in `MainActivity` so `logo-mark.svg` renders cleanly, improves Android 15 light status bar readability, fixes the Android-only converter fallback message, and adds a manual **Releases / Updates ↗** footer button that opens GitHub Releases in the system browser via `Intent.ACTION_VIEW` while keeping zero Android permissions.
+          - **Accurate installation & upgrade docs**: documents macOS Gatekeeper / Windows SmartScreen behavior and first-time upgrade steps for existing `v0.1.0`–`v0.6.3` users.
 
           Try a real upstream example directly from GitHub:
           \`unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run\`
@@ -163,7 +165,7 @@ jobs:
 
           ### Android release APK
 
-          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc603-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
+          Official offline-signed Android release APKs (\`unrattle-android-$GITHUB_REF_NAME-vc604-release.apk\` + \`.sha256\`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/SIGNING.md) (\`android/release-cert.sha256\`) for in-place upgrades. The APK processes local files and ZIPs without network permission. Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android/README.md).
 
           ### Install from source with Cargo
 

@@ -23,10 +23,10 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.3 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.3)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
+**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.4 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.4)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
@@ -79,7 +79,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="배포된 UnRattle Playground에서 contract.rt 3번 줄 (#[total])과 5번 줄 (ensures) 차단 항목 강조" />
   </picture>
   <br />
-  <sub>배포된 v0.6.3 Playground의 <code>rejected/contract</code>(엄격 모드): 3번 줄과 5번 줄을 차단 위치로 강조하며 파일을 생성하지 않습니다.</sub>
+  <sub>배포된 v0.6.4 Playground의 <code>rejected/contract</code>(엄격 모드): 3번 줄과 5번 줄을 차단 위치로 강조하며 파일을 생성하지 않습니다.</sub>
 </div>
 
 ```text
@@ -89,9 +89,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[v0.6.3 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.3) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.4 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.4) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.3
+## `unrattle <target>` · v0.6.4
 
 `--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
 
@@ -151,7 +151,7 @@ Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt`
 | **프라이버시·오프라인** | 로컬 툴체인 | 로컬 | **업로드 0 B** · 100% 로컬 WASM, 오프라인 CLI 및 오프라인 APK |
 | **종속성 및 이식성** | `.rt` + `BUILD.bazel` 고정 | 표준 Cargo 구성 | **표준 `Cargo.toml` + `src/*.rs` ZIP 원클릭 내보내기** — 어디서나 실행 |
 
-<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.3</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
+<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.4</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
 
 <a id="quick-start"></a>
 
@@ -164,7 +164,7 @@ Anthropic의 [`rattle`](https://github.com/anthropics/rattle)은 코드를 `.rt`
 변환기는 별도 의존성이 없는 단일 실행 파일입니다. Linux x86_64 및 Apple Silicon Mac에서는 아래 스크립트가 SHA-256을 확인하고 `~/.local/bin`에 설치합니다.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.4/scripts/install.sh | sh -s -- v0.6.4
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -173,7 +173,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.3에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.4에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello

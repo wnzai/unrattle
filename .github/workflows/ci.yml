@@ -55,6 +55,7 @@ jobs:
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs
+          node site/playground/tests/update.mjs
           node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
           ! node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
           unzip -q "$RUNNER_TEMP/modules.zip" -d "$RUNNER_TEMP/modules"

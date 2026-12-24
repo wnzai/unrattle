@@ -4,6 +4,19 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-24
+
+### Added
+
+- **CLI non-intrusive stable release update checker (`unrattle update` / `unrattle check-update`)**: performs read-only HTTPS GET checks against `https://api.github.com/repos/wnzai/unrattle/releases/latest` (ignoring prereleases and drafts) with zero user data or telemetry uploaded. Interactive TTY runs (`convert` / `new`) check at most once per 24 hours with a 2-second timeout and print a concise reminder to `stderr` only; non-TTY pipes, `--version`, `--help`, `CI=1`, `NO_UPDATE_NOTIFIER=1`, `UNRATTLE_NO_UPDATE_CHECK=1`, and `UNRATTLE_OFFLINE=1` produce zero network calls and zero extra output. Never performs silent installs — prints SHA-256-verified upgrade instructions instead. Supports `--status`, `--disable`, `--enable`, `--skip <version>`, and `--clear-skip` persisted in `config.toml` across binary upgrades.
+- **Browser Playground & offline PWA update banner**: adds `site/playground/update.js` and `SKIP_WAITING` Service Worker messaging (`unrattle-playground-0.6.4-1`) to detect waiting Service Worker bundles and newer stable GitHub releases, showing a non-intrusive banner with **Refresh now** (preserving unsaved editor edits and language preference), **Release notes ↗**, **Skip**, **Dismiss**, an **Auto-check** toggle, and a manual **Check updates** footer button across all 8 languages.
+- **Android APK manual update entry**: adds a **Releases / Updates ↗** footer button that opens `https://github.com/wnzai/unrattle/releases/latest` in the device's system browser via `Intent.ACTION_VIEW` without adding any Android permissions (preserving zero network permissions and strictly offline local processing).
+
+### Fixed
+
+- **Android APK broken SVG logo & status bar readability**: added `image/svg+xml` (plus `.webmanifest` and `.ico`) to `MainActivity.shouldInterceptRequest` so `logo-mark.svg` renders cleanly instead of a broken image icon, improved Android 15 light status bar icon contrast, added `.modes label.active` fallback for WebViews without CSS `:has()`, and replaced the Android-only converter fallback message so it no longer references the hidden web recovery ZIP link.
+- **Installation, signature & upgrade documentation**: documented macOS Gatekeeper (linker ad-hoc signing) and Windows SmartScreen prompts without bypassing OS protections, updated release artifact descriptions, and added explicit first-time upgrade instructions for existing `v0.1.0`–`v0.6.3` users.
+
 ## [0.6.3] - 2026-12-24
 
 ### Changed
@@ -128,7 +141,11 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/wnzai/unrattle/compare/v0.6.3...v0.6.4
+[0.6.3]: https://github.com/wnzai/unrattle/compare/v0.6.2...v0.6.3
+[0.6.2]: https://github.com/wnzai/unrattle/compare/v0.6.1...v0.6.2
+[0.6.1]: https://github.com/wnzai/unrattle/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/wnzai/unrattle/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/wnzai/unrattle/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wnzai/unrattle/compare/v0.4.0...v0.5.0
