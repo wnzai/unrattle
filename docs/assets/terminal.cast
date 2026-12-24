@@ -1,5 +1,5 @@
 {"version": 2, "width": 84, "height": 11, "title": "unrattle \u2014 recorded session", "env": {"TERM": "xterm-256color"}}
-[0.5, "o", "\u001b[90m# 1. UnRattle  /  Rattle \u2192 Rust 2024\u001b[0m\r\n"]
+[0.5, "o", "\u001b[90m# 1. UnRattle  /  Rattle \u2192 Standard Rust Cargo\u001b[0m\r\n"]
 [1.1, "o", "\u001b[38;5;75m$ \u001b[0m"]
 [1.35, "o", "\u001b[97mu\u001b[0m"]
 [1.385, "o", "\u001b[97mn\u001b[0m"]
