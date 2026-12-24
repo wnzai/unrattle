@@ -123,7 +123,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 体积 | macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS |
+| WebAssembly 体积 | macOS arm64 · 当前版本 · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS |
 | 浏览器内速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 为 30.2 ms） |
 | wasm 与 CLI 一致性 | 三种模式下报告、`Cargo.toml` 和源码逐字节一致：全部 fixture 共 192/192 次（CI 中检查），690 个上游 crate 目录共 2,070/2,070 次 |
 
@@ -149,7 +149,7 @@ Anthropic 的 [`rattle`](https://github.com/anthropics/rattle) 把代码强绑�
 | 对比项 | 留在 Rattle / Bazel | 人工逐行重写 | **UnRattle（WASM + CLI + Android）** |
 | --- | --- | --- | --- |
 | **需要安装的东西** | Bazel + Rattle 仓库 + C++/Rust 构建工具链 | 编辑器 + 人工移植 | **浏览器零安装（WASM）** · 或 **单个离线 CLI 二进制** |
-| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **270 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
 | **转换速度** | 环境配置 + Bazel 冷编译（数分钟） | 数小时至数天人工改写 | **3.92 s** 扫完 **690 个 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 仅限 Rattle 工具链 | 需手动写回归测试 | **26/26 (100%)** 直转可运行 Rust，**输出逐字节一致** |
 | **上游可运行程序实测** | 仅限 Rattle 工具链 | 人工核对易遗漏 | **84/97** 逐字节一致 · **0** 编译失败 · **0** 输出偏差 |
@@ -289,7 +289,7 @@ panic = "abort"
 模式下的报告片段：
 
 ```text
-contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
 contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 

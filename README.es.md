@@ -117,7 +117,7 @@ Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.tom
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS
+- macOS arm64 · versión actual · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - El informe, `Cargo.toml` y los archivos fuente coinciden byte a byte con la CLI en los tres modos. Se verificaron 192/192 ejecuciones con todos los casos de CI y 2,070/2,070 con los 690 crates originales.
 
@@ -143,7 +143,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | Dimensión | Seguir en Rattle / Bazel | Reescritura manual | **UnRattle (WASM + CLI + Android)** |
 | --- | --- | --- | --- |
 | **Qué necesitas instalar** | Bazel + repo Rattle + toolchain C++/Rust | Editor + port manual | **Nada en navegador (WASM)** · o **1 CLI sin conexión** |
-| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **270 KB** WASM gzip · **596 KB** CLI macOS · **689 KB** CLI Linux · **442 KB** APK |
+| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **285 KB** WASM gzip · **596 KB** CLI macOS · **689 KB** CLI Linux · **442 KB** APK |
 | **Velocidad de conversión** | Configuración + build Bazel (minutos) | Horas o días a mano | **3,92 s** para **690 crates (76.595 líneas)** · WASM **21,0 ms / 1k líneas** |
 | **`first_programs` oficiales** | Solo toolchain Rattle | Pruebas manuales | **26/26 (100%)** directo a Rust ejecutable, **idéntico byte a byte** |
 | **Corpus upstream ejecutable** | Solo toolchain Rattle | Propenso a omisiones | **84/97** byte a byte · **0** fallos de compilación · **0** desvíos |
@@ -229,7 +229,7 @@ panic = "abort"
 El informe detalla los atributos conservados, los marcadores de dialecto transformados, las aserciones añadidas y las construcciones rechazadas, con ruta relativa a la entrada, línea y motivo. Ejemplo en modo estricto · `tests/fixtures/contracts.rt`
 
 ```text
-contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
 contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 

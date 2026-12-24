@@ -87,7 +87,7 @@ try {
 
   // 1. Load: default sample converts and shows Rust.
   check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
-  check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: Rust dialect (edition 2024)'), 'shows generated Rust');
+  check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml.'), 'shows generated Rust');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
   check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
 

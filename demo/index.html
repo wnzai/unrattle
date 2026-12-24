@@ -80,7 +80,7 @@ fn main() {
     }
 }
 </pre></div>
-    <div class="pane report"><h2><span>stderr: migration report</span><span>strict</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+    <div class="pane report"><h2><span>stderr: migration report</span><span>strict</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]</span>
 <span class="rej">contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: &quot;x ≡ 7&quot; [rejected]</span>
 <span class="rej">contracts.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span>
 <span class="rej">contracts.rt:9: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span></pre></div>
@@ -109,7 +109,7 @@ fn main() {
     }
 }
 </pre></div>
-    <div class="pane"><h2><span>checked/src/main.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: Rust dialect (edition 2024). */
+    <div class="pane"><h2><span>checked/src/main.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */
 
 fn only_seven(x: u8) -&gt; u8
     /* UnRattle: requires checked at runtime. */
@@ -130,7 +130,7 @@ fn main() {
     }
 }
 </pre></div>
-    <div class="pane report"><h2><span>checked/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+    <div class="pane report"><h2><span>checked/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]</span>
 <span class="low">contracts.rt:4: Added runtime requires assertion for &quot;x ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
 <span class="low">contracts.rt:5: Added runtime ensures assertion for &quot;result ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
 <span class="low">contracts.rt:9: Added runtime ensures assertion for &quot;result ≡ 7&quot;; supported unsigned equality becomes an assertion on executed calls. [lowered]</span>
@@ -169,7 +169,7 @@ fn unsupported(x: u8) -&gt; u8
     x
 }
 </pre></div>
-    <div class="pane report"><h2><span>audit/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">unsupported.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]</span>
+    <div class="pane report"><h2><span>audit/MIGRATION.md</span><span>findings</span></h2><pre><span class="low">unsupported.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]</span>
 <span class="rej">unsupported.rt:2: Unsupported ghost/proof-only syntax. [rejected]</span>
 <span class="rej">unsupported.rt:2: Unsupported or invalid Rust syntax: expected `!`. [rejected]</span>
 <span class="rej">unsupported.rt:4: Unsupported Rattle attribute &quot;#[total]&quot;; Rust cannot enforce its verification obligations. [rejected]</span>
@@ -191,7 +191,7 @@ pub fn c_literal() -&gt; &amp;&#x27;static core::ffi::CStr {
     cr#&quot;quote &quot; and ghost and ensures { ignored }&quot;#
 }
 </pre></div>
-    <div class="pane"><h2><span>plain/src/lib.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: Rust dialect (edition 2024). */ pub fn add_one(value: u32) -&gt; u32 { value + 1 }
+    <div class="pane"><h2><span>plain/src/lib.rs</span><span>generated Rust</span></h2><pre>/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */ pub fn add_one(value: u32) -&gt; u32 { value + 1 }
 
 pub fn literal() -&gt; &amp;&#x27;static str {
     /* Nested /* ghost requires { ignored } */ comment */

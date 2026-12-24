@@ -41,7 +41,7 @@
 <text x="670" y="176" class="mono" font-size="13" fill="#4a505b">wf-rs/src/main.rs · Standard Rust</text>
 <line x1="652" y1="190" x2="1152" y2="190" stroke="#e5e7eb"/>
 <rect x="653" y="199.5" width="498" height="16.5" fill="#eaf1fe"/>
-<text x="670" y="212" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 4</text><text x="698" y="212" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve"><tspan class="cm">/* UnRattle: Rust dialect (edition 2024). */</tspan></text>
+<text x="670" y="212" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 4</text><text x="698" y="212" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve"><tspan class="cm">/* UnRattle: #![dialect(Rust)] removed; edition is …</tspan></text>
 <text x="670" y="228.5" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 5</text><text x="698" y="228.5" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve"></text>
 <text x="670" y="245.0" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 6</text><text x="698" y="245.0" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve"><tspan class="kw">const</tspan> TEXT: &amp;str = <tspan class="st">&quot;The rain fell on the roof, and …</tspan></text>
 <text x="670" y="261.5" class="mono" font-size="12.5" fill="#4a505b" opacity=".7"> 7</text><text x="698" y="261.5" class="mono" font-size="12.5" fill="#17191d" xml:space="preserve">The road was long, and the night was longer. \</text>

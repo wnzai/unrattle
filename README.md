@@ -126,7 +126,7 @@ Baseline measured on Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | macOS arm64 · v0.4.0 · `unrattle_wasm_bg.wasm` · 848,571 B → **270 KB** (270,495 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | macOS arm64 · current release · `unrattle_wasm_bg.wasm` · 1,129,105 B → **285 KB** (285,211 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 192/192 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
@@ -152,7 +152,7 @@ Anthropic’s [`rattle`](https://github.com/anthropics/rattle) ties code to the 
 | Dimension | Stay in Rattle / Bazel | Manual Rewrite | **UnRattle (WASM + CLI + Android)** |
 | --- | --- | --- | --- |
 | **What you install** | Bazel + Rattle checkout + C++/Rust build toolchain | Editor + manual porting | **Nothing in browser (WASM)** · or **1 offline CLI binary** |
-| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **270 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
+| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **285 KB** gzip WASM · **596 KB** macOS CLI · **689 KB** Linux CLI · **442 KB** APK |
 | **Conversion speed** | Cold Bazel setup (minutes) | Hours to days by hand | **3.92 s** for **690 crates (76,595 lines)** · **21.0 ms / 1k lines** in WASM |
 | **Official `first_programs`** | Rattle toolchain only | Manual regression tests | **26/26 (100%)** direct to runnable Rust, **byte-for-byte identical** |
 | **Upstream runnable corpus** | Rattle toolchain only | Error-prone manual pass | **84/97** byte-identical · **0** build failures · **0** output mismatches |
@@ -291,7 +291,7 @@ and rejected constructs with input-relative file paths, line numbers, and reason
 Example lines from `tests/fixtures/contracts.rt` in strict mode:
 
 ```text
-contracts.rt:1: #![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment. [lowered]
+contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
 contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 

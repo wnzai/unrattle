@@ -56,7 +56,7 @@
 <text x="1184" y="257" text-anchor="end" class="sans" font-size="16" font-weight="600" fill="#34d399">Standard Rust · Cargo.toml</text>
 
 <rect x="684" y="294" width="508" height="34" rx="6" fill="#3b82f6" fill-opacity="0.1"/>
-<text x="692" y="318" class="mono" font-size="19" fill="#8e8e9e">/* UnRattle: standard Rust Cargo. */</text>
+<text x="692" y="316" class="mono" font-size="11.2" fill="#8e8e9e">/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */</text>
 <text x="692" y="362" class="mono" font-size="20" fill="#a1a1aa">#[derive(Debug)]</text>
 <text x="692" y="394" class="mono" font-size="20" fill="#f4f4f8"><tspan fill="#c4b5fd">struct</tspan> WordCount {</text>
 <text x="716" y="426" class="mono" font-size="20" fill="#d4d4de">word: String, count: usize,</text>

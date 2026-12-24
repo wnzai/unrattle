@@ -353,13 +353,15 @@ pub(crate) fn convert_with_dialect(
                     {
                         dialect = true;
                         mask(&mut masked, range.clone());
-                        changes
-                            .push((range, "/* UnRattle: Rust dialect (edition 2024). */".into()));
+                        changes.push((
+                            range,
+                            "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */".into(),
+                        ));
                         findings.push(finding(
                             source,
                             start,
                             Lowered,
-                            "#![dialect(Rust)] expressed by the Cargo Rust 2024 edition and replaced with a source comment.",
+                            "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
                         ));
                     } else {
                         findings.push(finding(
