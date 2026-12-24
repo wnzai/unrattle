@@ -23,10 +23,10 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 立即瀏覽器試用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方網站](https://unrattle.online/?lang=zh-TW)** &nbsp;·&nbsp; **[📦 v0.6.2 發布頁](https://github.com/wnzai/unrattle/releases/tag/v0.6.2)** &nbsp;·&nbsp; **[⚡ 為什麼選 UnRattle](#why-unrattle)**
+**[▶ 立即瀏覽器試用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方網站](https://unrattle.online/?lang=zh-TW)** &nbsp;·&nbsp; **[📦 v0.6.3 發布頁](https://github.com/wnzai/unrattle/releases/tag/v0.6.3)** &nbsp;·&nbsp; **[⚡ 為什麼選 UnRattle](#why-unrattle)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.2/scripts/install.sh | sh -s -- v0.6.2
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
@@ -79,7 +79,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="線上 UnRattle Playground 高亮標出 contract.rt 第 3 行 (#[total]) 與第 5 行 (ensures) 阻礙原因" />
   </picture>
   <br />
-  <sub>線上 v0.6.2 Playground 執行 <code>rejected/contract</code>（嚴格模式）：高亮定位第 3 行與第 5 行阻礙原因，不寫出不完整產物。</sub>
+  <sub>線上 v0.6.3 Playground 執行 <code>rejected/contract</code>（嚴格模式）：高亮定位第 3 行與第 5 行阻礙原因，不寫出不完整產物。</sub>
 </div>
 
 ```text
@@ -89,9 +89,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **證明不隨遷移保留。** 產生的 Rust 不帶有 Rattle 的任何形式化保證。AnTT 檔案、ghost 語法、驗證屬性與複雜證明必須人工遷移；UnRattle 按檔案、行號與原因標註已識別的阻礙項，不做翻譯也不會靜默丟棄。
 
-**[v0.6.2 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.2) · [官方網站](https://unrattle.online/?lang=zh-TW) ([GitHub Pages 備用鏡像](https://wnzai.github.io/unrattle/?lang=zh-TW)) · [儲存庫 / ZIP 匯入](docs/repository-import.md) · [Android APK（正式簽章）](android/README.md) · [快速開始](#快速開始) · [安裝](docs/installation.md) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html) · [更新紀錄](CHANGELOG.md) · [討論區](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.3 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.3) · [官方網站](https://unrattle.online/?lang=zh-TW) ([GitHub Pages 備用鏡像](https://wnzai.github.io/unrattle/?lang=zh-TW)) · [儲存庫 / ZIP 匯入](docs/repository-import.md) · [Android APK（正式簽章）](android/README.md) · [快速開始](#快速開始) · [安裝](docs/installation.md) · [支援矩陣](docs/support-matrix.md) · [上游實測](#上游實測) · [離線示範](demo/index.html) · [更新紀錄](CHANGELOG.md) · [討論區](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.2
+## `unrattle <target>` · v0.6.3
 
 省略 `--out` 會建立同層資料夾（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），網址輸入則寫入目前目錄下。若目標已存在，請用 `--out` 另選目錄。轉換後可用 `--check` 檢查編譯，或用 `--run` 直接執行。Cargo 失敗時回傳 1 並保留專案。兩者皆不能與 `--audit` 併用。
 
@@ -157,7 +157,7 @@ Anthropic 的 [`rattle`](https://github.com/anthropics/rattle) 將程式碼強�
 | **隱私與離線能力** | 本機工具鏈 | 本機 | **0 位元組上傳** · 100% 本機 WASM、離線 CLI 與離線 Android APK |
 | **生態鎖定與匯出** | 鎖死在 `.rt` + `BUILD.bazel` | 標準 Cargo 專案 | **一鍵匯出標準 `Cargo.toml` + `src/*.rs` ZIP** —— 隨處編譯執行 |
 
-<sub>以上數字皆真實可重現：上游數據實測於（<code>anthropics/rattle@3237c14</code>），執行 <code>sh scripts/measure-upstream.sh</code> 即可重現；發行檔體積見 <code>gh release view v0.6.2</code>；WASM gzip 體積見 <code>sh scripts/build-wasm.sh</code>。</sub>
+<sub>以上數字皆真實可重現：上游數據實測於（<code>anthropics/rattle@3237c14</code>），執行 <code>sh scripts/measure-upstream.sh</code> 即可重現；發行檔體積見 <code>gh release view v0.6.3</code>；WASM gzip 體積見 <code>sh scripts/build-wasm.sh</code>。</sub>
 
 ## 範圍與邊界
 
@@ -203,7 +203,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 ```sh
 # 1. 安裝釋出版（Linux x86_64、macOS Apple Silicon），會驗證 SHA-256
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.2/scripts/install.sh | sh -s -- v0.6.2
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.3/scripts/install.sh | sh -s -- v0.6.3
 export PATH="$HOME/.local/bin:$PATH"
 # 2. 產生範例 Rattle crate（也可以用你自己的 crate 目錄）
 unrattle new hello
@@ -212,7 +212,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-v0.6.2 包含 `unrattle new` 和移轉修正。
+v0.6.3 包含 `unrattle new` 和移轉修正。
 
 遇到無法翻譯的寫法時，`convert` 不寫任何檔案，按 `檔案:行號: 原因 [rejected]`
 逐條報告並以狀態 1 退出；用法或 I/O 錯誤退出碼為 2。`--out` 必須是輸入目錄之外的

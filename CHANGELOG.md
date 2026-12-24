@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-24
+
+### Changed
+
+- **Unified year-free generated dialect comment & `MIGRATION.md` wording**: `src/convert.rs` now replaces `#![dialect(Rust)]` with `/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */` and records `#![dialect(Rust)] removed; edition is set in Cargo.toml.` in `MIGRATION.md` (preserving `edition = "2024"` in `Cargo.toml` and keeping all byte-identical upstream stdout results intact). Synced the CLI, WebAssembly Playground, site hero stage, offline demo, SVG/GIF brand assets, tests, and all 8 READMEs.
+- **Website & Playground polish**: refined 390 px / 360 px mobile layout with a single-row scrollable nav strip and right-edge fade on horizontally scrollable install/command code blocks across EN/CJK/EU locales; prevented above-the-fold stat counters from resetting on initial load; expanded desktop Playground panes to fill full viewport height down to the pinned footer with internal scrolling; refreshed terminal/Playground demo GIFs and hero/social preview assets on the pure white `#FFFFFF` / cool gray `#F8FAFC` / obsidian `#0B0B0E` palette; and re-measured the current WebAssembly build baseline (`1,129,105 B` raw → **285 KB** gzip -9).
+
 ## [0.6.2] - 2026-12-23
 
 ### Changed
