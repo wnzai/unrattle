@@ -288,6 +288,7 @@ try {
   await send('Page.navigate', { url });
   await until(`navigator.serviceWorker.controller && document.getElementById('status')?.classList.contains('ok')`, 'zh conversion');
   await until(`JSON.parse(localStorage.getItem('unrattle-update-prefs') || '{}').lastChecked > 0`, 'initial rate-limited update check');
+  check(await js("performance.getEntriesByType('navigation')[0].type") === 'navigate', 'first service worker install keeps the original page');
   await send('Fetch.disable');
   check(await js(`navigator.language`) === 'zh-CN' && await js(`document.documentElement.lang`) === 'zh-CN', 'Chinese UI for a zh-CN browser');
   check(await js(`document.querySelector('[data-i18n=share]').textContent`) === '分享链接', 'Chinese labels');
