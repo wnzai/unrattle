@@ -158,8 +158,8 @@ jobs:
             ```
           - **CLI (Windows x86_64):** Download `unrattle-__GITHUB_REF_NAME__-x86_64-pc-windows-msvc.zip` and its `.sha256`, verify SHA-256, and extract with `Expand-Archive -Force` into `%LOCALAPPDATA%\Programs\UnRattle`.
           - **CLI (source build):** Clone tag `__GITHUB_REF_NAME__` and re-run `cargo install --locked --offline --path .`.
-          - **Browser Playground / offline PWA:** Visit the Playground while online and close/reopen the tab once so the pre-`v0.6.4` Service Worker hands over to `unrattle-playground-0.6.4-1` (subsequent updates show the in-page **Refresh now** banner).
-          - **Android APK:** Official release APK users (`v0.6.0`–`v0.6.3`) can download `unrattle-android-__GITHUB_REF_NAME__-vc604-release.apk` + `.sha256`, verify the checksum, and install directly in place; disposable CI `unrattle-test.apk` users must export open work and uninstall the test APK first.
+          - **Browser Playground / offline PWA:** First export or save any open edits (pre-`v0.6.4` tabs do not preserve unsaved edits across reload). While online, close **all** old Playground tabs, reopen the Playground, and confirm the footer version shows `__GITHUB_REF_NAME__` (if the initial load is still updating or times out, reload once while online and re-check the footer version; from `v0.6.4` onward, future updates show the in-page **Refresh now** banner).
+          - **Android APK:** Official release APK users (`v0.6.0`–`v0.6.3` and later) can download the matching `unrattle-android-__GITHUB_REF_NAME__-vc*-release.apk` and its `.sha256` checksum from **Assets** below, verify the checksum, and install directly in place; disposable CI `unrattle-test.apk` users must export open work and uninstall the test APK first.
 
           Try a real upstream example directly from GitHub:
           `unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run`
@@ -178,7 +178,7 @@ jobs:
 
           ### Android release APK
 
-          Official offline-signed Android release APKs (`unrattle-android-__GITHUB_REF_NAME__-vc604-release.apk` + `.sha256`) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/SIGNING.md) (`android/release-cert.sha256`) for in-place upgrades. The APK processes local files and ZIPs without network permission (no background update checks; the footer button only opens GitHub Releases manually in the system browser). Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/README.md).
+          Official offline-signed Android release APKs (see the matching `unrattle-android-__GITHUB_REF_NAME__-vc*-release.apk` and `.sha256` files in **Assets** below) are signed with the pinned long-term release key documented in [android/SIGNING.md](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/SIGNING.md) (`android/release-cert.sha256`) for in-place upgrades. The APK processes local files and ZIPs without network permission (no background update checks; the footer button only opens GitHub Releases manually in the system browser). Use Android 8+ with an updated Android System WebView (Chromium 114+ recommended for deflated ZIPs). See the [Android guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/android/README.md).
 
           ### Install from source with Cargo
 
