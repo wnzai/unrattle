@@ -62,6 +62,8 @@ export const TEXT = {
     "updateOffline": "Offline — could not check for updates.",
     "updateRateLimit": "GitHub rate limit reached — check Releases directly.",
     "updateError": "Update check timed out or failed.",
+    "draftRestored": "Restored unsaved draft for this tab (isolated from other tabs).",
+    "draftReset": "Reset",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -134,6 +136,8 @@ export const TEXT = {
     "updateOffline": "当前处于离线状态，未能检查更新。",
     "updateRateLimit": "GitHub 接口限流，请稍后再试或直接查看发布页。",
     "updateError": "检查更新超时或失败。",
+    "draftRestored": "已恢复当前标签页的未保存草稿（与其他标签页隔离）。",
+    "draftReset": "恢复默认",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -206,6 +210,8 @@ export const TEXT = {
     "updateOffline": "目前處於離線狀態，無法檢查更新。",
     "updateRateLimit": "GitHub API 已達速率限制，請稍後再試或直接查看發佈頁。",
     "updateError": "檢查更新逾時或失敗。",
+    "draftRestored": "已還原此分頁的未儲存草稿（與其他分頁隔離）。",
+    "draftReset": "重設",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -278,6 +284,8 @@ export const TEXT = {
     "updateOffline": "オフラインのため更新を確認できませんでした。",
     "updateRateLimit": "GitHub API のレート制限に達しました。Releases ページを直接確認してください。",
     "updateError": "更新確認がタイムアウトまたは失敗しました。",
+    "draftRestored": "このタブの未保存の下書きを復元しました（他のタブとは独立）。",
+    "draftReset": "リセット",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -350,6 +358,8 @@ export const TEXT = {
     "updateOffline": "오프라인 상태라 업데이트를 확인할 수 없습니다.",
     "updateRateLimit": "GitHub API 요청 한도에 도달했습니다. 릴리스 페이지에서 직접 확인하세요.",
     "updateError": "업데이트 확인 시간이 초과되었거나 실패했습니다.",
+    "draftRestored": "이 탭의 저장되지 않은 초안을 복원했습니다(다른 탭과 격리됨).",
+    "draftReset": "초기화",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -422,6 +432,8 @@ export const TEXT = {
     "updateOffline": "Sin conexión — no se pudo comprobar si hay actualizaciones.",
     "updateRateLimit": "Límite de GitHub alcanzado — revisa Releases directamente.",
     "updateError": "La comprobación agotó el tiempo o falló.",
+    "draftRestored": "Se restauró el borrador sin guardar de esta pestaña (aislado de otras pestañas).",
+    "draftReset": "Restablecer",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -494,6 +506,8 @@ export const TEXT = {
     "updateOffline": "Offline — Updates konnten nicht geprüft werden.",
     "updateRateLimit": "GitHub-Limit erreicht — bitte Releases direkt prüfen.",
     "updateError": "Update-Prüfung fehlgeschlagen oder Zeitüberschreitung.",
+    "draftRestored": "Ungespeicherter Entwurf dieses Tabs wurde wiederhergestellt (von anderen Tabs isoliert).",
+    "draftReset": "Zurücksetzen",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -566,6 +580,8 @@ export const TEXT = {
     "updateOffline": "Hors ligne — impossible de vérifier les mises à jour.",
     "updateRateLimit": "Limite GitHub atteinte — consultez directement Releases.",
     "updateError": "La vérification a expiré ou échoué.",
+    "draftRestored": "Brouillon non enregistré restauré pour cet onglet (isolé des autres onglets).",
+    "draftReset": "Réinitialiser",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };

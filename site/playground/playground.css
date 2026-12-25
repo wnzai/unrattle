@@ -46,6 +46,9 @@ button:disabled{cursor:default;opacity:.55}
 
 /* Update banner & footer controls */
 .update-banner:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .8rem;margin:.6rem 1.25rem 0;padding:.5rem .85rem;border:1px solid var(--acc);border-radius:12px;background:var(--acc-soft);font-size:.83rem}
+.draft-banner:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .8rem;margin:.6rem 1.25rem 0;padding:.45rem .85rem;border:1px solid var(--line-strong);border-radius:12px;background:var(--panel);font-size:.82rem;color:var(--mut)}
+.draft-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+.draft-actions button{font-size:.76rem;padding:.22rem .6rem}
 .update-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem}
 .update-actions button{font-size:.78rem;padding:.25rem .65rem}
 #update-refresh{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:650}
@@ -139,7 +142,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   .controls{gap:.45rem .75rem}
   .controls select,.modes label{min-height:36px}
   .modes>span{display:none}
-  #import-tools,.workspace-bar,.status,#recovery:not([hidden]),.update-banner:not([hidden]){margin-inline:.75rem}
+  #import-tools,.workspace-bar,.status,#recovery:not([hidden]),.update-banner:not([hidden]),.draft-banner:not([hidden]){margin-inline:.75rem}
   .panes{padding-inline:.75rem}
   .tabs button{padding-inline:.5rem;font-size:.76rem}
   #imports button,#url,#file,#generated,.actions button{min-height:44px}

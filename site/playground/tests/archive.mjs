@@ -113,3 +113,27 @@ await assert.rejects(github('https://github.com/a/b/blob/main/src/main.rt?plain=
 // Direct Uint8Array inputs work without File wrapping.
 const direct = await local([['main.rt', new TextEncoder().encode('#![dialect(Rust)]\nfn main() {}\n')]]);
 assert.equal(direct.current, 'main.rt');
+
+// Unicode + space filenames in zip() use UNIX version-made-by (0x0314) + UTF-8 flag (0x0800)
+// and extract cleanly with both Playground unzip() and system `unzip`.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const unicodeBody = '#![dialect(Rust)]\nfn main() { println!("你好 世界"); }\n';
+const unicodeZip = zip([['中文 项目/src/你好 世界.rt', unicodeBody]]);
+const cdirOffset = new DataView(unicodeZip.buffer).getUint32(unicodeZip.length - 6, true);
+assert.equal(new DataView(unicodeZip.buffer).getUint16(cdirOffset + 4, true), 0x0314);
+const parsedUnicode = await read(unicodeZip);
+assert.equal(parsedUnicode.name, '中文 项目');
+assert.equal(parsedUnicode.files['src/你好 世界.rt'], unicodeBody);
+const unicodeTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-unicode-zip-'));
+try {
+  const zipFile = path.join(unicodeTmp, '中文 项目.zip');
+  const outDir = path.join(unicodeTmp, 'out');
+  fs.writeFileSync(zipFile, unicodeZip);
+  fs.mkdirSync(outDir);
+  execFileSync('unzip', ['-q', zipFile, '-d', outDir]);
+  assert.equal(fs.readFileSync(path.join(outDir, '中文 项目/src/你好 世界.rt'), 'utf8'), unicodeBody);
+} finally {
+  fs.rmSync(unicodeTmp, { recursive: true, force: true });
+}
