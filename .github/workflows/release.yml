@@ -60,8 +60,9 @@ jobs:
           binary="target/$TARGET/release/$EXECUTABLE"
           PYTHON=python3
           "$PYTHON" -c 'import sys' 2>/dev/null || PYTHON=python
-          "$binary" --help | tr -d '\r' | grep -Fx '  unrattle convert <file-or-dir> --out <dir> [--checked | --audit]'
+          "$binary" --help | tr -d '\r' | grep -Fx '  unrattle convert <file-or-dir> --out <dir> [--checked | --audit] [--offline] [--quiet] [--json]'
           "$binary" --help | tr -d '\r' | grep -Fx '  unrattle new <dir>'
+          "$binary" --help | tr -d '\r' | grep -Fx '  unrattle doctor [--offline] [--json]'
           VERSION="$(cargo +"$RUST_VERSION" metadata --offline --locked --no-deps --format-version 1 | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           export VERSION
           test "$("$binary" --version | tr -d '\r')" = "unrattle $VERSION"
