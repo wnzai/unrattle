@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-25
+
+### Fixed
+
+- **CLI concurrent `--out` conflict guidance**: when two `unrattle convert` processes race on the same `--out` directory, atomic staging still guarantees uncorrupted output and preserves user files, and the losing process now reports an actionable next step (`output already exists and is not an empty directory (possibly written by another process); choose a new --out path or remove it yourself (UnRattle never overwrites files)`) instead of a raw OS `Directory not empty` error.
+- **Playground resilience under restricted browser storage**: resolved `globalThis.localStorage` inside `try/catch` in `site/playground/update.js` so disabled storage (`SecurityError` getter in hardened/privacy profiles) no longer crashes Playground startup; when browser storage is disabled or quota-full (`QuotaExceededError`), editing, converting, and ZIP download remain fully functional while `#draft-banner` displays a clear localized warning (all 8 languages) with a one-click **Save source ZIP** button and `beforeunload` protection against silent edit loss.
+
 ## [0.6.5] - 2026-12-25
 
 ### Fixed

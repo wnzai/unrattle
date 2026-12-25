@@ -75,6 +75,30 @@ assert.equal(shouldShowReleaseBanner('0.6.4', '0.6.6', reloaded, false), true);
 assert.equal(shouldShowReleaseBanner('0.6.4', '0.6.6', reloaded, true), false);
 assert.equal(shouldAutoCheck({ ...reloaded, autoCheck: false }, 10_000 + CHECK_INTERVAL_MS * 2), false);
 
+// 3b. Restricted storage: throwing localStorage getter (SecurityError) and full quota (QuotaExceededError)
+const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+try {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    },
+  });
+  assert.equal(loadUpdatePrefs().autoCheck, true);
+  assert.equal(saveUpdatePrefs({ autoCheck: false }), false);
+} finally {
+  if (origDesc) Object.defineProperty(globalThis, 'localStorage', origDesc);
+  else delete globalThis.localStorage;
+}
+const quotaStorage = {
+  getItem: () => null,
+  setItem: () => {
+    throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+  },
+};
+assert.equal(loadUpdatePrefs(quotaStorage).autoCheck, true);
+assert.equal(saveUpdatePrefs({ autoCheck: false }, quotaStorage), false);
+
 // 4. Network handling: offline, rate-limit (429 / 403), timeout, prerelease, ok
 assert.deepEqual(await fetchLatestStable({ online: false }), { kind: 'offline' });
 assert.deepEqual(

@@ -817,10 +817,31 @@ impl StageDirGuard {
     fn commit(mut self) -> io::Result<()> {
         let stage = self.stage.take().expect("staging directory active");
         let res = fs::rename(&stage, &self.target);
-        if res.is_err() {
+        if let Err(err) = res {
             let _ = fs::remove_dir_all(&stage);
+            let conflict = matches!(
+                err.kind(),
+                io::ErrorKind::AlreadyExists
+                    | io::ErrorKind::DirectoryNotEmpty
+                    | io::ErrorKind::NotADirectory
+                    | io::ErrorKind::IsADirectory
+            ) || (err.kind() == io::ErrorKind::PermissionDenied
+                && fs::symlink_metadata(&self.target).is_ok_and(|meta| {
+                    !meta.is_dir()
+                        || fs::read_dir(&self.target)
+                            .ok()
+                            .and_then(|mut entries| entries.next())
+                            .is_some()
+                }));
+            if conflict {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "output already exists and is not an empty directory (possibly written by another process); choose a new --out path or remove it yourself (UnRattle never overwrites files)",
+                ));
+            }
+            return Err(err);
         }
-        res
+        Ok(())
     }
 }
 
@@ -1645,5 +1666,29 @@ mod archive_tests {
             "{}",
             rofs.0
         );
+    }
+
+    #[test]
+    fn stage_dir_guard_commit_conflict_reports_next_step_and_preserves_files() {
+        let tmp = TempDirGuard::new("unrattle-stage-conflict-test").unwrap();
+        let out = tmp.0.join("raced-out");
+        let guard = StageDirGuard::new(&out).unwrap();
+        let stage_path = guard.path().to_path_buf();
+        fs::write(stage_path.join("MIGRATION.md"), b"staged").unwrap();
+
+        // Simulate a concurrent process populating --out before commit().
+        fs::create_dir(&out).unwrap();
+        let keep = out.join("winner.txt");
+        fs::write(&keep, b"winner data").unwrap();
+
+        let err = guard.commit().unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        let msg = err.to_string();
+        assert!(
+            msg.contains("choose a new --out path") && msg.contains("never overwrites files"),
+            "{msg}"
+        );
+        assert!(!stage_path.exists(), "staging directory must be cleaned up");
+        assert_eq!(fs::read(&keep).unwrap(), b"winner data");
     }
 }
