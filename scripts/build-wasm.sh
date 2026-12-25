@@ -15,7 +15,7 @@ out=${1:-"$root/site/playground/pkg"}
     export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$root=."
     cargo build --offline --locked --release --target wasm32-unknown-unknown
 )
-wasm-bindgen --target web --no-typescript --out-dir "$out" \
+wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$out" \
     "$root/wasm/target/wasm32-unknown-unknown/release/unrattle_wasm.wasm"
 for file in "$out"/unrattle_wasm.js "$out"/unrattle_wasm_bg.wasm; do
     printf '%s: %s bytes, %s gzip -9\n' "$(basename "$file")" "$(wc -c < "$file" | tr -d ' ')" "$(gzip -9c "$file" | wc -c | tr -d ' ')"

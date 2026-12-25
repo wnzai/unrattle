@@ -112,12 +112,18 @@
       </div>
     </div>
     <div id="readiness" class="readiness" hidden>
-      <div class="readiness-metrics">
-        <span id="readiness-pct" class="pill"></span>
-        <button type="button" id="readiness-blockers" class="pill pill-btn" aria-pressed="true"></button>
-        <button type="button" id="readiness-reviews" class="pill pill-btn" aria-pressed="false"></button>
+      <div class="readiness-bar" aria-hidden="true"><span id="readiness-fill"></span></div>
+      <div class="readiness-row">
+        <div class="readiness-metrics">
+          <span id="readiness-pct" class="pill status-pill"></span>
+          <button type="button" id="readiness-blockers" class="pill pill-btn" aria-pressed="true" aria-expanded="false"></button>
+          <button type="button" id="readiness-reviews" class="pill pill-btn" aria-pressed="false" aria-expanded="false"></button>
+        </div>
+        <div class="readiness-actions">
+          <button type="button" id="readiness-collapse" class="readiness-collapse" aria-label="Collapse list" hidden>×</button>
+          <button type="button" id="copy-report" class="readiness-copy" data-i18n="copyReport">Copy report (.md)</button>
+        </div>
       </div>
-      <button type="button" id="copy-report" class="readiness-copy" data-i18n="copyReport">Copy report (.md)</button>
     </div>
     <ul id="problems" class="problems"></ul>
     <div class="output-view" id="output-view">

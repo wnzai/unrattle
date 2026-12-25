@@ -12,8 +12,26 @@ pub enum Mode {
 
 pub struct Finding {
     pub line: usize,
+    pub col: Option<usize>,
+    pub snippet: Option<String>,
     pub disposition: Disposition,
     pub message: String,
+}
+
+impl Finding {
+    pub(crate) fn simple(
+        line: usize,
+        disposition: Disposition,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            line,
+            col: None,
+            snippet: None,
+            disposition,
+            message: message.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,7 +102,7 @@ impl<'a> Visit<'a> for Functions<'a> {
     }
 
     fn visit_type_trait_object(&mut self, object: &'a syn::TypeTraitObject) {
-        if let Some(token) = object.dyn_token {
+        if let Some(ref token) = object.dyn_token {
             for bound in &object.bounds {
                 if let syn::TypeParamBound::Trait(t) = bound {
                     self.1.objects.push((
@@ -174,7 +192,7 @@ fn tokens(source: &str) -> Vec<Token<'_>> {
             offset = source.find('\n').unwrap_or(source.len());
         }
     }
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity((source.len() / 4).max(16));
     while offset < source.len() {
         let rest = &source[offset..];
         // rustc_lexer 0.1 predates raw C strings. Their interior uses the
@@ -231,27 +249,91 @@ fn find_close(tokens: &[Token<'_>], start: usize, open: &str, close: &str) -> Op
     None
 }
 
+/// Precomputed byte offsets of each line start, enabling O(log L) line/column
+/// lookups and O(1) source-line snippet extraction for diagnostics.
+pub(crate) struct LineIndex {
+    starts: Vec<usize>,
+}
+
+impl LineIndex {
+    pub(crate) fn new(source: &str) -> Self {
+        let mut starts = Vec::with_capacity((source.len() / 32).max(8));
+        starts.push(0);
+        for (i, &b) in source.as_bytes().iter().enumerate() {
+            if b == b'\n' {
+                starts.push(i + 1);
+            }
+        }
+        Self { starts }
+    }
+
+    pub(crate) fn line_at(&self, offset: usize) -> usize {
+        self.starts.partition_point(|&start| start <= offset).max(1)
+    }
+
+    pub(crate) fn line_col_at(&self, source: &str, offset: usize) -> (usize, usize) {
+        let line = self.line_at(offset);
+        let line_start = self.starts[line - 1];
+        let clamped = offset.min(source.len());
+        let prefix = if source.is_char_boundary(clamped) && clamped >= line_start {
+            &source[line_start..clamped]
+        } else {
+            ""
+        };
+        let col = prefix.chars().count() + 1;
+        (line, col)
+    }
+
+    pub(crate) fn snippet_at(&self, source: &str, line: usize) -> Option<String> {
+        let start = *self.starts.get(line.checked_sub(1)?)?;
+        let end = self
+            .starts
+            .get(line)
+            .copied()
+            .unwrap_or(source.len())
+            .min(source.len());
+        let raw = source.get(start..end)?.trim_end_matches(['\r', '\n']);
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        const MAX_CHARS: usize = 120;
+        let mut chars = trimmed.chars();
+        let taken: String = chars.by_ref().take(MAX_CHARS).collect();
+        if chars.next().is_some() {
+            Some(format!("{taken}…"))
+        } else {
+            Some(taken)
+        }
+    }
+}
+
 fn finding(
     source: &str,
+    lines: &LineIndex,
     offset: usize,
     disposition: Disposition,
     message: impl Into<String>,
 ) -> Finding {
+    let (line, col) = lines.line_col_at(source, offset);
     Finding {
-        line: line_at(source, offset),
+        line,
+        col: Some(col),
+        snippet: lines.snippet_at(source, line),
         disposition,
         message: message.into(),
     }
 }
 
 fn line_at(source: &str, offset: usize) -> usize {
-    1 + source.as_bytes()[..offset]
+    1 + source.as_bytes()[..offset.min(source.len())]
         .iter()
         .filter(|&&b| b == b'\n')
         .count()
 }
 
-fn mask(bytes: &mut [u8], range: Range<usize>) {
+fn mask_lazy(masked: &mut Option<Vec<u8>>, source: &str, range: Range<usize>) {
+    let bytes = masked.get_or_insert_with(|| source.as_bytes().to_vec());
     for byte in &mut bytes[range] {
         if !matches!(*byte, b'\n' | b'\r') {
             *byte = b' ';
@@ -260,8 +342,16 @@ fn mask(bytes: &mut [u8], range: Range<usize>) {
 }
 
 fn edit(source: &str, changes: &mut [(Range<usize>, String)]) -> String {
+    if changes.is_empty() {
+        return source.to_owned();
+    }
     changes.sort_by_key(|(range, _)| range.start);
-    let mut output = String::new();
+    let extra: isize = changes
+        .iter()
+        .map(|(r, s)| s.len() as isize - (r.end - r.start) as isize)
+        .sum();
+    let cap = (source.len() as isize + extra).max(0) as usize;
+    let mut output = String::with_capacity(cap);
     let mut cursor = 0;
     for (range, replacement) in changes {
         output.push_str(&source[cursor..range.start]);
@@ -291,28 +381,61 @@ pub fn convert(source: &str, is_rt: bool, entry: bool, mode: Mode) -> Conversion
 }
 
 /// Returns true if a `.rt` crate root explicitly starts with `#![dialect(Rust)]`.
+/// Streams only the leading inner attributes without lexing the rest of the file.
 pub(crate) fn has_rust_dialect(source: &str) -> bool {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let tokens = tokens(source);
-    let token_at = |i: usize| tokens.get(i).map(|t| t.text);
-    let mut i = 0;
-    while i < tokens.len() {
-        let token = &tokens[i];
-        let inner = token_at(i + 1) == Some("!");
-        let bracket = i + if inner { 2 } else { 1 };
-        if token.text == "#"
-            && token_at(bracket) == Some("[")
-            && inner
-            && let Some(end) = find_close(&tokens, bracket, "[", "]")
-        {
-            let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
-            if names == ["dialect", "(", "Rust", ")"] {
-                return true;
-            }
-            i = end + 1;
-            continue;
+    let mut offset = 0;
+    if let Some(rest) = source.strip_prefix("#!") {
+        let first = rustc_lexer::tokenize(rest).find(|token| !trivia(token.kind));
+        if !first.is_some_and(|token| token.kind == TokenKind::OpenBracket) {
+            offset = source.find('\n').unwrap_or(source.len());
         }
-        break;
+    }
+    let next_tok = |off: &mut usize| -> Option<&str> {
+        while *off < source.len() {
+            let rest = &source[*off..];
+            let c_prefix = usize::from(rest.starts_with("cr\"") || rest.starts_with("cr#"));
+            let tok = rustc_lexer::first_token(&rest[c_prefix..]);
+            let end = *off + tok.len + c_prefix;
+            let text = &source[*off..end];
+            *off = end;
+            if !trivia(tok.kind) {
+                return Some(text);
+            }
+        }
+        None
+    };
+    while let Some(first) = next_tok(&mut offset) {
+        if first != "#" {
+            break;
+        }
+        if next_tok(&mut offset) != Some("!") || next_tok(&mut offset) != Some("[") {
+            break;
+        }
+        let mut depth = 1usize;
+        let mut names = Vec::new();
+        while let Some(tok) = next_tok(&mut offset) {
+            match tok {
+                "[" => {
+                    depth += 1;
+                    names.push(tok);
+                }
+                "]" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                    names.push(tok);
+                }
+                _ => names.push(tok),
+            }
+        }
+        if depth != 0 {
+            break;
+        }
+        if names == ["dialect", "(", "Rust", ")"] {
+            return true;
+        }
     }
     false
 }
@@ -326,6 +449,7 @@ pub(crate) fn convert_with_dialect(
 ) -> Conversion {
     // Match the BOM handling in syn without invalidating its byte ranges.
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let lines = LineIndex::new(source);
     let tokens = tokens(source);
     let token_at = |i: usize| tokens.get(i).map(|t| t.text);
     let mut findings = Vec::new();
@@ -333,9 +457,12 @@ pub(crate) fn convert_with_dialect(
     let mut changes = Vec::new();
     let mut path_attrs: Vec<(usize, String)> = Vec::new();
     let mut pin_ref_lines = std::collections::BTreeSet::new();
-    let mut masked = source.as_bytes().to_vec();
+    let mut masked: Option<Vec<u8>> = None;
     let mut leading = true;
     let mut dialect = false;
+    let mut saw_async = false;
+    let mut saw_send_or_spawn = false;
+    let mut has_structural_edits = false;
     let mut i = 0;
     while i < tokens.len() {
         let token = &tokens[i];
@@ -352,7 +479,7 @@ pub(crate) fn convert_with_dialect(
             if names.first() == Some(&"dialect") {
                 if is_rt && inner && leading && !dialect && names == ["dialect", "(", "Rust", ")"] {
                     dialect = true;
-                    mask(&mut masked, range.clone());
+                    mask_lazy(&mut masked, source, range.clone());
                     changes.push((
                         range,
                         "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */"
@@ -360,6 +487,7 @@ pub(crate) fn convert_with_dialect(
                     ));
                     findings.push(finding(
                         source,
+                        &lines,
                         start,
                         Lowered,
                         "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
@@ -367,6 +495,7 @@ pub(crate) fn convert_with_dialect(
                 } else {
                     findings.push(finding(
                         source,
+                        &lines,
                         start,
                         Rejected,
                         format!(
@@ -379,6 +508,7 @@ pub(crate) fn convert_with_dialect(
             }) {
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Rejected,
                     format!(
@@ -390,6 +520,7 @@ pub(crate) fn convert_with_dialect(
             {
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Rejected,
                     format!(
@@ -399,6 +530,7 @@ pub(crate) fn convert_with_dialect(
             } else if is_rt && names.first() == Some(&"cfg_attr") {
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Rejected,
                     format!(
@@ -408,6 +540,7 @@ pub(crate) fn convert_with_dialect(
             } else if names.contains(&"unsafe") {
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Rejected,
                     format!(
@@ -418,6 +551,7 @@ pub(crate) fn convert_with_dialect(
                 if is_rt || inner {
                     findings.push(finding(
                         source,
+                        &lines,
                         start,
                         Rejected,
                         format!(
@@ -430,6 +564,7 @@ pub(crate) fn convert_with_dialect(
             } else {
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Retained,
                     format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
@@ -442,6 +577,8 @@ pub(crate) fn convert_with_dialect(
         }
         leading = false;
         match token.text {
+            "async" => saw_async = true,
+            "Send" | "spawn" => saw_send_or_spawn = true,
             kind if is_rt
                 && (matches!(kind, "requires" | "ensures")
                     || (matches!(
@@ -474,7 +611,7 @@ pub(crate) fn convert_with_dialect(
                     let proposition = &source[tokens[brace].range.end..tokens[end].range.start];
                     let qualifier = source[token.range.end..tokens[brace].range.start].trim();
                     let range = token.range.start..tokens[end].range.end;
-                    mask(&mut masked, range.clone());
+                    mask_lazy(&mut masked, source, range.clone());
                     clauses.push(Clause {
                         kind,
                         qualifier,
@@ -486,6 +623,7 @@ pub(crate) fn convert_with_dialect(
                 }
                 findings.push(finding(
                     source,
+                    &lines,
                     token.range.start,
                     Rejected,
                     format!("{kind}: expected a supported braced contract clause."),
@@ -493,6 +631,7 @@ pub(crate) fn convert_with_dialect(
             }
             "ghost" if is_rt => findings.push(finding(
                 source,
+                &lines,
                 token.range.start,
                 Rejected,
                 "Unsupported ghost/proof-only syntax.",
@@ -500,9 +639,10 @@ pub(crate) fn convert_with_dialect(
             "&" if token_at(i + 1) == Some("pin")
                 && matches!(token_at(i + 2), Some("mut" | "const")) =>
             {
-                pin_ref_lines.insert(line_at(source, token.range.start));
+                pin_ref_lines.insert(lines.line_at(token.range.start));
                 findings.push(finding(
                     source,
+                    &lines,
                     token.range.start,
                     Rejected,
                     "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
@@ -510,6 +650,7 @@ pub(crate) fn convert_with_dialect(
             }
             "unsafe" => findings.push(finding(
                 source,
+                &lines,
                 token.range.start,
                 Rejected,
                 "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
@@ -519,6 +660,7 @@ pub(crate) fn convert_with_dialect(
             {
                 findings.push(finding(
                     source,
+                    &lines,
                     token.range.start,
                     Rejected,
                     "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
@@ -531,14 +673,16 @@ pub(crate) fn convert_with_dialect(
     if is_rt && !dialect && !inherited_dialect {
         findings.push(finding(
             source,
+            &lines,
             0,
             Rejected,
             "Each .rt file needs an explicit #![dialect(Rust)] in this converter.",
         ));
     }
 
-    let masked = String::from_utf8(masked).expect("mask preserves UTF-8");
-    let parsed = syn::parse_file(&masked);
+    let masked_owned = masked.map(|bytes| String::from_utf8(bytes).expect("mask preserves UTF-8"));
+    let parse_input = masked_owned.as_deref().unwrap_or(source);
+    let parsed = syn::parse_file(parse_input);
     let mut main = false;
     let mut modules = Vec::new();
     let mut module_refs = Vec::new();
@@ -547,6 +691,7 @@ pub(crate) fn convert_with_dialect(
         let mut valid_path_offsets = std::collections::BTreeSet::new();
         collect_modules(
             source,
+            &lines,
             is_rt,
             false,
             &file.items,
@@ -561,6 +706,7 @@ pub(crate) fn convert_with_dialect(
             if valid_path_offsets.contains(offset) {
                 findings.push(finding(
                     source,
+                    &lines,
                     *offset,
                     Retained,
                     format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
@@ -568,6 +714,7 @@ pub(crate) fn convert_with_dialect(
             } else {
                 findings.push(finding(
                     source,
+                    &lines,
                     *offset,
                     Rejected,
                     format!(
@@ -583,11 +730,10 @@ pub(crate) fn convert_with_dialect(
             main = true;
             if entry
                 && let syn::ReturnType::Type(_, ty) = &main_fn.sig.output
-                && let Some(int_ty) = integer_primitive(ty)
+                && let Some((int_ty, ty_span)) = integer_primitive(ty)
             {
-                use syn::spanned::Spanned;
                 let has_no_std = file.attrs.iter().any(|attr| attr.path().is_ident("no_std"));
-                let sig_end = main_fn.sig.span().byte_range().end;
+                let sig_end = ty_span.byte_range().end;
                 let open_start = main_fn.block.brace_token.span.open().byte_range().start;
                 let has_clause = clauses
                     .iter()
@@ -605,7 +751,7 @@ pub(crate) fn convert_with_dialect(
                     && !references_ident(file, "main");
                 if eligible {
                     let helper = unique_ident(source, "__unrattle_main");
-                    let ty_range = ty.span().byte_range();
+                    let ty_range = ty_span.byte_range();
                     let open_end = main_fn.block.brace_token.span.open().byte_range().end;
                     let close_start = main_fn.block.brace_token.span.close().byte_range().start;
                     changes.push((ty_range, "::std::process::ExitCode".into()));
@@ -617,9 +763,11 @@ pub(crate) fn convert_with_dialect(
                         close_start..close_start,
                         format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
                     ));
+                    has_structural_edits = true;
                     findings.push(finding(
                         source,
-                        position(ty.span()),
+                        &lines,
+                        position(ty_span),
                         Lowered,
                         "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
                     ));
@@ -629,23 +777,26 @@ pub(crate) fn convert_with_dialect(
                     } else {
                         "Rattle's numeric main exit status needs migration to Rust's ExitCode."
                     };
-                    findings.push(finding(source, position(ty.span()), Rejected, reason));
+                    findings.push(finding(source, &lines, position(ty_span), Rejected, reason));
                 }
             }
         }
         let mut functions = Functions(Vec::new(), Default::default());
         functions.visit_file(file);
         traits = functions.1;
-        traits.send_bound = has_send_bound(&tokens);
-        traits.async_send_issues = async_send_reassignments(source, &tokens);
+        if saw_send_or_spawn {
+            traits.send_bound = has_send_bound(&tokens);
+        }
+        if saw_async {
+            traits.async_send_issues = async_send_reassignments(&lines, &tokens);
+        }
         // Entry assertions must precede tail rewrites even if the tail starts
         // immediately after the opening brace and the clauses appear reversed.
         clauses.sort_by_key(|clause| clause.kind != "requires");
         for clause in clauses {
             let start = clause.range.start;
             let checked = functions.0.iter().copied().find(|function| {
-                use syn::spanned::Spanned;
-                function.sig.span().byte_range().end <= start
+                function.sig.paren_token.span.close().byte_range().end <= start
                     && clause.range.end <= function.block.brace_token.span.open().byte_range().start
             });
             if mode == Mode::Checked
@@ -657,8 +808,10 @@ pub(crate) fn convert_with_dialect(
                     format!("/* UnRattle: {} checked at runtime. */", clause.kind),
                 ));
                 changes.append(&mut edits);
+                has_structural_edits = true;
                 findings.push(finding(
                     source,
+                    &lines,
                     start,
                     Lowered,
                     format!(
@@ -688,6 +841,7 @@ pub(crate) fn convert_with_dialect(
             };
             findings.push(finding(
                 source,
+                &lines,
                 start,
                 Rejected,
                 format!(
@@ -701,6 +855,7 @@ pub(crate) fn convert_with_dialect(
         for (offset, attribute) in &path_attrs {
             findings.push(finding(
                 source,
+                &lines,
                 *offset,
                 Rejected,
                 format!(
@@ -711,6 +866,7 @@ pub(crate) fn convert_with_dialect(
         for clause in clauses {
             findings.push(finding(
                 source,
+                &lines,
                 clause.range.start,
                 Rejected,
                 format!(
@@ -725,6 +881,7 @@ pub(crate) fn convert_with_dialect(
             diagnosed_rattle = true;
             findings.push(finding(
                 source,
+                &lines,
                 offset,
                 Rejected,
                 "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
@@ -734,6 +891,7 @@ pub(crate) fn convert_with_dialect(
             diagnosed_rattle = true;
             findings.push(finding(
                 source,
+                &lines,
                 offset,
                 Rejected,
                 "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
@@ -741,9 +899,10 @@ pub(crate) fn convert_with_dialect(
         }
         if !diagnosed_rattle {
             let err_offset = error.span().byte_range().start;
-            if !pin_ref_lines.contains(&line_at(source, err_offset)) {
+            if !pin_ref_lines.contains(&lines.line_at(err_offset)) {
                 findings.push(finding(
                     source,
+                    &lines,
                     err_offset,
                     Rejected,
                     format!("Unsupported or invalid Rust syntax: {error}."),
@@ -751,7 +910,7 @@ pub(crate) fn convert_with_dialect(
             }
         }
     }
-    findings.sort_by_key(|item| item.line);
+    findings.sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
     if findings.iter().any(|item| item.disposition == Rejected) {
         return Conversion {
             traits,
@@ -763,9 +922,13 @@ pub(crate) fn convert_with_dialect(
         };
     }
     let rust = edit(source, &mut changes);
-    if let Err(error) = syn::parse_file(&rust) {
+    // When only trivia-equivalent edits occurred (no edits, or only replacing
+    // `#![dialect(Rust)]` with a block comment), `rust` has the exact same token
+    // stream as `parse_input`, which already passed `syn::parse_file` above.
+    if has_structural_edits && let Err(error) = syn::parse_file(&rust) {
         findings.push(finding(
             source,
+            &lines,
             0,
             Rejected,
             format!("Generated Rust did not parse: {error}."),
@@ -838,6 +1001,7 @@ fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
 #[allow(clippy::too_many_arguments)]
 fn collect_modules(
     source: &str,
+    lines: &LineIndex,
     is_rt: bool,
     parent_cfg_gated: bool,
     items: &[syn::Item],
@@ -861,7 +1025,7 @@ fn collect_modules(
         if !is_rt {
             for attr in &module.attrs {
                 let offset = attr.pound_token.span.byte_range().start;
-                let line = line_at(source, offset);
+                let line = lines.line_at(offset);
                 if let Some(res) = parse_path_meta(&attr.meta) {
                     match res {
                         Ok(raw) => {
@@ -880,6 +1044,7 @@ fn collect_modules(
                                 bad_path = true;
                                 findings.push(finding(
                                     source,
+                                    lines,
                                     offset,
                                     Rejected,
                                     "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
@@ -894,6 +1059,7 @@ fn collect_modules(
                 let (offset, _, _) = explicit_paths[1];
                 findings.push(finding(
                     source,
+                    lines,
                     offset,
                     Rejected,
                     "Multiple #[path] attributes on one module require manual migration.",
@@ -902,7 +1068,7 @@ fn collect_modules(
         }
 
         let name = module.ident.to_string();
-        let mod_line = line_at(source, position(module.ident.span()));
+        let mod_line = lines.line_at(position(module.ident.span()));
         inline.push(name.clone());
         match &module.content {
             None => {
@@ -971,6 +1137,7 @@ fn collect_modules(
                 }
                 collect_modules(
                     source,
+                    lines,
                     is_rt,
                     cfg_gated,
                     nested_items,
@@ -994,7 +1161,6 @@ pub(crate) fn insert_mod_path_attrs(
     rust: &str,
     targets: &[(Vec<String>, String)],
 ) -> Result<String, String> {
-    use syn::spanned::Spanned;
     let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
     let mut changes: Vec<(Range<usize>, String)> = Vec::new();
 
@@ -1021,7 +1187,12 @@ pub(crate) fn insert_mod_path_attrs(
                                 syn::Visibility::Inherited => {
                                     module.mod_token.span.byte_range().start
                                 }
-                                vis => vis.span().byte_range().start,
+                                syn::Visibility::Public(pub_token) => {
+                                    pub_token.span.byte_range().start
+                                }
+                                syn::Visibility::Restricted(restricted) => {
+                                    restricted.pub_token.span.byte_range().start
+                                }
                             });
                         let line_start = rust[..insert_at].rfind('\n').map_or(0, |idx| idx + 1);
                         let prefix = &rust[line_start..insert_at];
@@ -1054,16 +1225,21 @@ pub(crate) fn insert_mod_path_attrs(
 
 /// Extracts `ModuleRef`s from a `.rs` file for CLI file discovery without full conversion.
 pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
+    if !source.contains("path") {
+        return Vec::new();
+    }
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let Ok(file) = syn::parse_file(source) else {
         return Vec::new();
     };
+    let lines = LineIndex::new(source);
     let mut modules = Vec::new();
     let mut refs = Vec::new();
     let mut valid_offsets = std::collections::BTreeSet::new();
     let mut findings = Vec::new();
     collect_modules(
         source,
+        &lines,
         false,
         false,
         &file.items,
@@ -1111,11 +1287,12 @@ fn references_ident(file: &syn::File, target: &str) -> bool {
     visitor.1
 }
 
-fn integer_primitive(ty: &syn::Type) -> Option<String> {
+fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
     let syn::Type::Path(path) = ty else {
         return None;
     };
-    let name = path.path.get_ident()?.to_string();
+    let ident = path.path.get_ident()?;
+    let name = ident.to_string();
     (path.qself.is_none()
         && matches!(
             name.as_str(),
@@ -1131,11 +1308,14 @@ fn integer_primitive(ty: &syn::Type) -> Option<String> {
                 | "i128"
                 | "isize"
         ))
-    .then_some(name)
+    .then_some((name, ident.span()))
 }
 
 /// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
 pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
+    if !source.contains(name) {
+        return None;
+    }
     // rustc_lexer emits `::` as two `:` tokens.
     let tokens = tokens(source);
     let text = |i: usize| tokens.get(i).map(|token| token.text);
@@ -1183,7 +1363,6 @@ fn check_clause(
     function: &syn::ItemFn,
     clause: &Clause<'_>,
 ) -> Option<Vec<(Range<usize>, String)>> {
-    use syn::spanned::Spanned;
     if !clause.qualifier.is_empty() || !matches!(clause.kind, "requires" | "ensures") {
         return None;
     }
@@ -1254,19 +1433,19 @@ fn check_clause(
     let [syn::Stmt::Expr(expression, None)] = function.block.stmts.as_slice() else {
         return None;
     };
-    match expression {
+    let expr_range = match expression {
         syn::Expr::Lit(syn::ExprLit {
             attrs,
-            lit: syn::Lit::Int(_),
+            lit: syn::Lit::Int(lit),
             ..
-        }) if attrs.is_empty() => {}
-        syn::Expr::Path(path)
-            if path.attrs.is_empty() && path.qself.is_none() && path.path.get_ident().is_some() => {
+        }) if attrs.is_empty() => lit.span().byte_range(),
+        syn::Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() => {
+            path.path.get_ident()?.span().byte_range()
         }
         _ => return None,
-    }
-    let start = position(expression.span());
-    let end = expression.span().byte_range().end;
+    };
+    let start = expr_range.start;
+    let end = expr_range.end;
     let prefix = format!("{{ let value: ::core::primitive::{ty} = ");
     let suffix = format!(
         "; ::core::assert!(value as ::core::primitive::u128 == {number}u128, {message:?}); value }}"
@@ -1390,7 +1569,7 @@ fn is_plain_assign(tokens: &[Token<'_>], i: usize) -> bool {
 /// `!Send` value (such as `Rc` or a raw pointer) is reassigned after an `.await`.
 /// Rattle uses precise liveness and allows this when moved out before `.await`,
 /// whereas `rustc` conservatively keeps the local in the generator's `Send` check.
-fn async_send_reassignments(source: &str, tokens: &[Token<'_>]) -> Vec<AsyncSendIssue> {
+fn async_send_reassignments(lines: &LineIndex, tokens: &[Token<'_>]) -> Vec<AsyncSendIssue> {
     let mut issues = Vec::new();
     let token_at = |i: usize| tokens.get(i).map(|t| t.text);
     let mut i = 0;
@@ -1434,14 +1613,14 @@ fn async_send_reassignments(source: &str, tokens: &[Token<'_>]) -> Vec<AsyncSend
             i += 1;
             continue;
         };
-        scan_async_body(source, tokens, open + 1, close, &mut issues);
+        scan_async_body(lines, tokens, open + 1, close, &mut issues);
         i = open + 1;
     }
     issues
 }
 
 fn scan_async_body(
-    source: &str,
+    lines: &LineIndex,
     tokens: &[Token<'_>],
     start: usize,
     end: usize,
@@ -1602,9 +1781,9 @@ fn scan_async_body(
                                     {
                                         b.reported = true;
                                         issues.push(AsyncSendIssue {
-                                            await_line: line_at(source, await_off),
+                                            await_line: lines.line_at(await_off),
                                             name: b.name.clone(),
-                                            assign_line: line_at(source, part[0].range.start),
+                                            assign_line: lines.line_at(part[0].range.start),
                                             non_send_type: ns,
                                         });
                                     }
@@ -1624,9 +1803,9 @@ fn scan_async_body(
                             {
                                 b.reported = true;
                                 issues.push(AsyncSendIssue {
-                                    await_line: line_at(source, await_off),
+                                    await_line: lines.line_at(await_off),
                                     name: b.name.clone(),
-                                    assign_line: line_at(source, lhs[0].range.start),
+                                    assign_line: lines.line_at(lhs[0].range.start),
                                     non_send_type: ns,
                                 });
                             }
@@ -1641,7 +1820,7 @@ fn scan_async_body(
     }
 }
 
-/// Detects Rattle's `pin` parameter modifier (`fn f(pin self, ...)` or `fn f(pin x: T)`).
+/// Detects Rattle's `pin` parameter modifier (`fn f(pin self, ...)`, `fn f(pin mut self)`, or `fn f(pin x: T)`).
 fn rattle_pin_param_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
     let mut offsets = Vec::new();
     let mut i = 0;
@@ -1664,6 +1843,8 @@ fn rattle_pin_param_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
                             if depth == 0
                                 && matches!(tokens[k - 1].text, "(" | ",")
                                 && (tokens.get(k + 1).map(|t| t.text) == Some("self")
+                                    || (tokens.get(k + 1).map(|t| t.text) == Some("mut")
+                                        && tokens.get(k + 2).map(|t| t.text) == Some("self"))
                                     || (tokens.get(k + 1).is_some_and(|t| is_ident(t.text))
                                         && tokens.get(k + 2).map(|t| t.text) == Some(":"))) =>
                         {
@@ -1691,9 +1872,14 @@ fn rattle_named_impl_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
             let mut saw_for = false;
             let mut depth = 0usize;
             while j < tokens.len() {
+                let is_arrow = tokens[j].text == ">"
+                    && j > 0
+                    && tokens[j - 1].text == "-"
+                    && tokens[j - 1].range.end == tokens[j].range.start;
                 match tokens[j].text {
                     "(" | "[" | "<" => depth += 1,
-                    ")" | "]" | ">" => depth = depth.saturating_sub(1),
+                    ")" | "]" => depth = depth.saturating_sub(1),
+                    ">" if !is_arrow => depth = depth.saturating_sub(1),
                     "for" if depth == 0 => saw_for = true,
                     "as" if depth == 0 && saw_for => {
                         offsets.push(tokens[j].range.start);
@@ -1708,4 +1894,64 @@ fn rattle_named_impl_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
         i += 1;
     }
     offsets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_index_computes_exact_line_col_and_snippet_with_unicode() {
+        let src = "#![dialect(Rust)]\nfn 数学() {\n    let x = unsafe { 1 };\n}\n";
+        let idx = LineIndex::new(src);
+        let unsafe_off = src.find("unsafe").unwrap();
+        assert_eq!(idx.line_col_at(src, unsafe_off), (3, 13));
+        assert_eq!(
+            idx.snippet_at(src, 3).as_deref(),
+            Some("let x = unsafe { 1 };")
+        );
+        let fn_off = src.find("数学").unwrap();
+        assert_eq!(idx.line_col_at(src, fn_off), (2, 4));
+    }
+
+    #[test]
+    fn streaming_has_rust_dialect_matches_leading_inner_attrs() {
+        assert!(has_rust_dialect("#![dialect(Rust)]\nfn main() {}\n"));
+        assert!(has_rust_dialect(
+            "#!/usr/bin/env rattle\n// comment\n#![allow(dead_code)]\n#![dialect(Rust)]\nfn main() {}\n"
+        ));
+        assert!(!has_rust_dialect(
+            "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
+        ));
+        assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn boundary_rattle_diagnostics_handle_arrow_in_impl_and_pin_mut_self() {
+        let impl_src = "#![dialect(Rust)]\nimpl<F: Fn() -> usize> Trait for Wrap<F> as Named {}\n";
+        let res = convert(impl_src, true, false, Mode::Strict);
+        let rej = res
+            .findings
+            .iter()
+            .find(|f| f.disposition == Disposition::Rejected)
+            .expect("expected named impl rejection");
+        assert_eq!(rej.line, 2);
+        assert!(rej.col.is_some());
+        assert!(rej.message.contains("named impl alias"), "{}", rej.message);
+
+        let pin_src = "#![dialect(Rust)]\nstruct S;\nimpl S { fn f(pin mut self) {} }\n";
+        let pin_res = convert(pin_src, true, false, Mode::Strict);
+        let pin_rej = pin_res
+            .findings
+            .iter()
+            .find(|f| f.disposition == Disposition::Rejected)
+            .expect("expected pin mut self rejection");
+        assert_eq!(pin_rej.line, 3);
+        assert_eq!(pin_rej.col, Some(15));
+        assert!(
+            pin_rej.message.contains("`pin` parameter modifier"),
+            "{}",
+            pin_rej.message
+        );
+    }
 }

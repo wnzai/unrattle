@@ -12,9 +12,9 @@ categories = ["command-line-utilities", "development-tools"]
 publish = false
 
 [dependencies]
-proc-macro2 = { version = "1", features = ["span-locations"] }
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
 rustc_lexer = "0.1"
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "2", default-features = false, features = ["parsing", "full", "visit"] }
 
 [profile.release]
 opt-level = 2

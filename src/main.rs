@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, extension, json_quote, slash};
+use unrattle::project::{self, Input, SourceFile, extension, push_json_quoted, slash};
 use zip_read::{Limits, ZipArchive};
 
 #[derive(Clone, Copy, Default)]
@@ -302,25 +302,42 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
         })
         .collect();
     if kind.is_dir() {
-        for _ in 0..16 {
-            let readable: Vec<(PathBuf, String)> = files
-                .iter()
-                .filter_map(|f| f.text.as_ref().ok().map(|t| (f.path.clone(), t.clone())))
-                .collect();
-            let extra = project::extra_path_targets(&readable);
-            let mut added = false;
-            for rel in extra {
-                let full = input.join(&rel);
-                if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
-                    files.push(SourceFile {
-                        text: fs::read_to_string(&full).map_err(|error| error.to_string()),
-                        path: rel,
-                    });
-                    added = true;
+        let mut any_rs_path = files.iter().any(|f| {
+            !matches!(extension(&f.path), Some("rt" | "antt"))
+                && f.text.as_ref().is_ok_and(|t| t.contains("path"))
+        });
+        if any_rs_path {
+            for _ in 0..16 {
+                let readable: Vec<(PathBuf, String)> = files
+                    .iter()
+                    .filter_map(|f| {
+                        let text = f.text.as_ref().ok()?;
+                        if !matches!(extension(&f.path), Some("rt" | "antt"))
+                            && text.contains("path")
+                        {
+                            Some((f.path.clone(), text.clone()))
+                        } else {
+                            Some((f.path.clone(), String::new()))
+                        }
+                    })
+                    .collect();
+                let extra = project::extra_path_targets(&readable);
+                let mut added = false;
+                any_rs_path = false;
+                for rel in extra {
+                    let full = input.join(&rel);
+                    if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
+                        let text = fs::read_to_string(&full).map_err(|error| error.to_string());
+                        if text.as_ref().is_ok_and(|t| t.contains("path")) {
+                            any_rs_path = true;
+                        }
+                        files.push(SourceFile { text, path: rel });
+                        added = true;
+                    }
                 }
-            }
-            if !added {
-                break;
+                if !added || !any_rs_path {
+                    break;
+                }
             }
         }
     }
@@ -471,68 +488,101 @@ fn migrate(
 
 fn print_convert_json(
     migration: &project::Migration,
+    readiness: &project::Readiness,
     out: &Path,
     mode: Mode,
     cargo_ok: Option<bool>,
 ) {
-    let r = migration.readiness();
-    let md = migration.readiness_markdown();
+    use std::fmt::Write as _;
+    let md = project::Migration::readiness_markdown_from(readiness);
     let mode_name = match mode {
         Mode::Strict => "strict",
         Mode::Checked => "checked",
         Mode::Audit => "audit",
     };
-    let entries: Vec<String> = migration
-        .entries
-        .iter()
-        .map(|entry| {
-            format!(
-                "{{\"file\":{},\"line\":{},\"label\":{},\"message\":{}}}",
-                json_quote(&entry.file),
-                entry.line.map_or_else(|| "null".into(), |n| n.to_string()),
-                json_quote(entry.label),
-                json_quote(&entry.message)
-            )
-        })
-        .collect();
-    let files: Vec<String> = migration
-        .files
-        .iter()
-        .map(|(p, _)| json_quote(&slash(p)))
-        .collect();
-    let extra_files: Vec<String> = migration
-        .extra_files
-        .iter()
-        .map(|(p, _)| json_quote(&slash(p)))
-        .collect();
-    let cargo_field = cargo_ok.map_or_else(|| "null".to_owned(), |ok| ok.to_string());
-    let out_field = if migration.write {
-        json_quote(&slash(out))
-    } else {
-        "null".to_owned()
-    };
-    println!(
-        "{{\"write\":{},\"mode\":{},\"out\":{},\"cargo_ok\":{},\"summary\":{},\"counts\":{:?},\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":{}}},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}]}}",
-        migration.write,
-        json_quote(mode_name),
-        out_field,
-        cargo_field,
-        json_quote(&migration.summary),
-        migration.counts,
-        r.ready_to_compile,
-        r.convertible_files,
-        r.blocked_files,
-        r.total_source_files,
-        r.proof_files,
-        r.project_issues,
-        r.convertible_pct,
-        r.review_items,
-        r.blocker_items,
-        json_quote(&md),
-        files.join(","),
-        extra_files.join(","),
-        entries.join(","),
+    let mut json = String::with_capacity(
+        512 + migration.summary.len() + md.len() + migration.entries.len() * 128,
     );
+    let _ = write!(json, "{{\"write\":{},\"mode\":", migration.write);
+    push_json_quoted(&mut json, mode_name);
+    json.push_str(",\"out\":");
+    if migration.write {
+        push_json_quoted(&mut json, &slash(out));
+    } else {
+        json.push_str("null");
+    }
+    json.push_str(",\"cargo_ok\":");
+    match cargo_ok {
+        Some(ok) => {
+            let _ = write!(json, "{ok}");
+        }
+        None => json.push_str("null"),
+    }
+    json.push_str(",\"summary\":");
+    push_json_quoted(&mut json, &migration.summary);
+    let _ = write!(
+        json,
+        ",\"counts\":{:?},\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
+        migration.counts,
+        readiness.ready_to_compile,
+        readiness.convertible_files,
+        readiness.blocked_files,
+        readiness.total_source_files,
+        readiness.proof_files,
+        readiness.project_issues,
+        readiness.convertible_pct,
+        readiness.review_items,
+        readiness.blocker_items,
+    );
+    push_json_quoted(&mut json, &md);
+    json.push_str("},\"files\":[");
+    for (idx, (p, _)) in migration.files.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        push_json_quoted(&mut json, &slash(p));
+    }
+    json.push_str("],\"extra_files\":[");
+    for (idx, (p, _)) in migration.extra_files.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        push_json_quoted(&mut json, &slash(p));
+    }
+    json.push_str("],\"entries\":[");
+    for (idx, entry) in migration.entries.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        json.push_str("{\"file\":");
+        push_json_quoted(&mut json, &entry.file);
+        json.push_str(",\"line\":");
+        match entry.line {
+            Some(line) => {
+                let _ = write!(json, "{line}");
+            }
+            None => json.push_str("null"),
+        }
+        json.push_str(",\"col\":");
+        match entry.col {
+            Some(col) => {
+                let _ = write!(json, "{col}");
+            }
+            None => json.push_str("null"),
+        }
+        json.push_str(",\"snippet\":");
+        match &entry.snippet {
+            Some(snippet) => push_json_quoted(&mut json, snippet),
+            None => json.push_str("null"),
+        }
+        json.push_str(",\"label\":");
+        push_json_quoted(&mut json, entry.label);
+        json.push_str(",\"message\":");
+        push_json_quoted(&mut json, &entry.message);
+        json.push('}');
+    }
+    json.push_str("]}");
+    println!("{json}");
 }
 
 fn migrate_single_input(
@@ -546,7 +596,7 @@ fn migrate_single_input(
     let readiness = migration.readiness();
     if !migration.write {
         if opts.json {
-            print_convert_json(&migration, out, mode, None);
+            print_convert_json(&migration, &readiness, out, mode, None);
         } else {
             eprintln!("{}\nNo project written.", migration.report);
         }
@@ -563,7 +613,7 @@ fn migrate_single_input(
     .map_err(|error| out_io_failure(out, error))?;
     if mode == Mode::Audit {
         if opts.json {
-            print_convert_json(&migration, out, mode, None);
+            print_convert_json(&migration, &readiness, out, mode, None);
         } else if !opts.quiet {
             println!(
                 "{} Readiness: {}% ({} blocker(s), {} review item(s)). Wrote {}.",
@@ -582,7 +632,7 @@ fn migrate_single_input(
     if let Some(cmd) = action {
         if !check_cargo_available() {
             if opts.json {
-                print_convert_json(&migration, out, mode, Some(false));
+                print_convert_json(&migration, &readiness, out, mode, Some(false));
             } else {
                 print_missing_cargo_hint(out, cmd, None);
             }
@@ -610,7 +660,7 @@ fn migrate_single_input(
         status = format!(" cargo {cmd}: {}.", if ok { "OK" } else { "failed" });
     }
     if opts.json {
-        print_convert_json(&migration, out, mode, cargo_ok);
+        print_convert_json(&migration, &readiness, out, mode, cargo_ok);
         return Ok(ok);
     }
     if !ok {
