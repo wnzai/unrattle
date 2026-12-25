@@ -174,6 +174,11 @@ try {
   await js(`document.querySelectorAll('#problems li')[1].click()`);
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
   check(await js(`document.getElementById('problems').querySelector('li.selected')?.dataset.line === '5' && document.querySelector('#problems li.selected .entry-snippet')?.textContent.includes('ensures')`), 'clicking blocker highlights line 5 with snippet preview');
+  // Clicking a quoted diagnostic (#[total]) must preserve selection across full re-renders (no quote breakout in data-key).
+  await js(`document.querySelectorAll('#problems li')[0].click()`);
+  await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '3'`, 'jump to quoted blocker line 3');
+  await js(`document.getElementById('readiness-blockers').click(); document.getElementById('readiness-blockers').click();`);
+  check(await js(`document.querySelectorAll('#problems li.selected').length === 1 && document.querySelector('#problems li.selected')?.dataset.line === '3' && document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`), 'quoted diagnostic (#[total]) preserves selected and aria-current after re-render');
   await shot('playground-1280-light-error.png', 'light', 1280);
   await js(`(() => { const r = document.querySelector('input[name=mode][value=audit]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
   await until(`document.getElementById('status').textContent.includes('Audit')`, 'audit mode');
@@ -206,6 +211,18 @@ try {
   await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("hi"); }\\n'; a.dispatchEvent(new Event('input')); })()`);
   await until(`document.getElementById('status').classList.contains('ok')`, 'edited code converts');
   check(await js(`document.querySelectorAll('#highlight .ln.bad').length`) === 0, 'editing to valid code clears highlights');
+
+  // Attribute-injection guard: quotes and attribute bait in Rattle attributes must stay escaped inside data-key/HTML.
+  await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\n#[total( hidden onclick="alert(1)" data-x=\\'1\\' )]\\nfn main() {}\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until(`document.getElementById('status').classList.contains('bad') && document.querySelectorAll('#problems li').length >= 1`, 'attribute bait rejected');
+  check(await js(`(() => {
+    const li = document.querySelector('#problems li');
+    return !!li && !li.hidden && !li.hasAttribute('hidden') && !li.hasAttribute('onclick') && !li.hasAttribute('data-x') && li.dataset.key.includes('hidden');
+  })()`), 'attribute bait in diagnostics cannot inject hidden/onclick/data-x attributes onto li');
+  await js(`document.querySelector('#problems li').click()`);
+  await until(`document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`, 'select attribute-bait diagnostic');
+  await js(`document.getElementById('readiness-blockers').click(); document.getElementById('readiness-blockers').click();`);
+  check(await js(`document.querySelectorAll('#problems li.selected').length === 1 && document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`), 'attribute-bait diagnostic keeps selected state across re-render');
 
   // 5. Zip download: unpack and compare with the CLI on the same input.
   await js(`(() => { const r = document.querySelector('input[name=mode][value=strict]'); r.checked = true; r.dispatchEvent(new Event('change')); const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()`);

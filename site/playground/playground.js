@@ -240,7 +240,7 @@ async function loadConverter() {
 
 // ---------- highlighting ----------
 const KEYWORDS = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while requires ensures ghost'.split(' '));
-const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 function highlightLine(line) {
   return line.replace(/(\/\/.*$)|(\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"?)|(#!?\[[^\]]*\]?)|([A-Za-z_][A-Za-z0-9_]*)|([^A-Za-z_"#/]+|.)/g,
     (m, lc, bc, st, at, id, other) => {
@@ -260,8 +260,9 @@ function render(text, badLines, changedLines = new Set()) {
   }).join('');
   $('gutter').innerHTML = lines.map((_, i) => {
     const n = i + 1;
-    if (badLines.has(n)) return `<span class="g-ln bad" data-line="${n}" title="${t().review}">${n}</span>`;
-    if (changedLines.has(n)) return `<span class="g-ln changed" data-line="${n}" title="${t().review}">${n}</span>`;
+    const title = escape(t().review);
+    if (badLines.has(n)) return `<span class="g-ln bad" data-line="${n}" title="${title}">${n}</span>`;
+    if (changedLines.has(n)) return `<span class="g-ln changed" data-line="${n}" title="${title}">${n}</span>`;
     return `<span class="g-ln" data-line="${n}">${n}</span>`;
   }).join('\n');
   const input = $('input');
@@ -401,7 +402,8 @@ function renderProblemsAndReadiness() {
     const colHtml = Number.isInteger(e.col) && e.col > 0 ? `<span class="entry-col">:${e.col}</span>` : '';
     const snippetHtml = e.snippet ? `<code class="entry-snippet">${escape(e.snippet)}</code>` : '';
     const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${e.line ?? 1}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
+    const safeLine = Number.isInteger(e.line) ? e.line : 1;
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
   }).join('');
 }
 
@@ -1038,11 +1040,12 @@ async function main() {
     return Math.min(end, idx + targetCol - 1);
   }
   function focusSourceLine(lineNum, colNum) {
+    const safeLine = Number.parseInt(lineNum, 10) || 1;
     document.querySelectorAll('#highlight .ln.jump-target, #gutter .g-ln.jump-target').forEach((el) => {
       el.classList.remove('jump-target', 'jump-pulse');
     });
-    const lineEl = document.querySelector(`#highlight .ln[data-line="${lineNum}"]`);
-    const gutterEl = document.querySelector(`#gutter .g-ln[data-line="${lineNum}"]`);
+    const lineEl = document.querySelector(`#highlight .ln[data-line="${safeLine}"]`);
+    const gutterEl = document.querySelector(`#gutter .g-ln[data-line="${safeLine}"]`);
     if (lineEl) {
       lineEl.classList.add('jump-target', 'jump-pulse');
       lineEl.scrollIntoView({ block: 'center' });
@@ -1050,7 +1053,7 @@ async function main() {
     if (gutterEl) gutterEl.classList.add('jump-target');
     const input = $('input');
     if (input) {
-      const pos = lineColToOffset(input.value, lineNum, colNum);
+      const pos = lineColToOffset(input.value, safeLine, colNum);
       try { input.setSelectionRange(pos, pos); } catch {}
     }
   }
