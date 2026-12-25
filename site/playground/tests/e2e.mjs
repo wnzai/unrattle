@@ -90,6 +90,21 @@ try {
   check(await js(`!document.getElementById('out-gutter').hidden && document.querySelectorAll('#out-gutter .changed').length >= 1 && !document.getElementById('out').textContent.startsWith('1')`), 'shows separate output line-number gutter without polluting Rust text');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
   check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
+  check(await js(`!document.getElementById('readiness').hidden && document.getElementById('readiness-pct').textContent.includes('100%') && document.getElementById('readiness-reviews').textContent.includes('2')`), 'shows readiness strip with 100% ready and review item count');
+  await js(`document.getElementById('readiness-reviews').click()`);
+  check(await js(`document.querySelectorAll('#problems li.review').length >= 1 && document.getElementById('problems').textContent.includes('dialect(Rust)')`), 'clicking review pill toggles automated rewrite items');
+  await js(`document.getElementById('readiness-reviews').click()`);
+  check(await js(`document.querySelectorAll('#problems li').length === 0`), 'clicking review pill again collapses review list');
+  await js(`(() => {
+    window.__copiedMd = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => { window.__copiedMd = text; } },
+    });
+  })()`);
+  await js(`document.getElementById('copy-report').click()`);
+  await until(`window.__copiedMd.includes('# UnRattle Migration Readiness')`, 'copy readiness Markdown report');
+  check(await js(`window.__copiedMd.includes('100%') && window.__copiedMd.includes('## Automated rewrites')`), 'copied Markdown readiness report has metrics and grouped rewrites');
 
   // 2. Example switch, including a multi-file crate.
   await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
@@ -105,6 +120,7 @@ try {
   check(JSON.stringify(badLines) === '[3,5]', `highlights rejected lines 3 and 5 (got ${badLines})`);
   check(await js(`[...document.querySelectorAll('#gutter .bad')].map(e => e.textContent).join()`) === '3,5', 'gutter marks lines 3 and 5');
   check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
+  check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2')`), 'blocked contract shows 0% ready and 2 blockers in readiness strip');
   await shot('playground-1280-light-error.png', 'light', 1280);
   await js(`(() => { const r = document.querySelector('input[name=mode][value=audit]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
   await until(`document.getElementById('status').textContent.includes('Audit')`, 'audit mode');

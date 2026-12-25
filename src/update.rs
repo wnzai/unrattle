@@ -1,10 +1,11 @@
-//! Non-intrusive stable release update checker and user config store.
+//! Non-intrusive stable release update checker, toolchain doctor, and user config store.
 //!
 //! Privacy & offline guarantees:
 //! - Only contacts `https://api.github.com/repos/wnzai/unrattle/releases/latest` (read-only GET).
 //! - Uploads zero user data, source code, filenames, machine IDs, or version telemetry.
-//! - Automatic reminders run only on interactive TTY sessions, at most once per 24 hours,
-//!   with a short timeout, never in pipes/CI/scripts, never on `--version`/`--help`,
+//! - Automatic reminders run only on interactive TTY sessions, at most once per 6 hours
+//!   (cached in the user's cache directory), with a <= 2s timeout, never in pipes/CI/scripts,
+//!   never with `--json`/`--offline`/`--quiet`, never on `--version`/`--help`,
 //!   and never fail or block offline usage.
 //! - Never performs silent installation; only prints verified upgrade instructions.
 
@@ -16,13 +17,20 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use unrattle::project::json_quote;
 
 pub const DEFAULT_RELEASE_API_URL: &str =
     "https://api.github.com/repos/wnzai/unrattle/releases/latest";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/wnzai/unrattle/releases";
-pub const DEFAULT_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
+pub const DEFAULT_CHECK_INTERVAL_SECS: u64 = 6 * 60 * 60;
+const MIN_RUST_VERSION: SemVer = SemVer {
+    major: 1,
+    minor: 88,
+    patch: 0,
+};
 const RELEASE_JSON_LIMIT: u64 = 256 * 1024;
 const AUTO_CONNECT_TIMEOUT_SECS: u64 = 1;
 const AUTO_MAX_TIME_SECS: u64 = 2;
@@ -171,6 +179,84 @@ pub fn config_dir() -> Option<PathBuf> {
         }
         None
     }
+}
+
+/// Directory for transient cached release metadata (`update-state.toml`).
+/// Honors `UNRATTLE_CACHE_DIR`, then `UNRATTLE_CONFIG_DIR` (for isolated tests/envs),
+/// then the OS standard user cache directory.
+pub fn cache_dir() -> Option<PathBuf> {
+    if let Ok(dir) = env::var("UNRATTLE_CACHE_DIR") {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    if let Ok(dir) = env::var("UNRATTLE_CONFIG_DIR") {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(local) = env::var("LOCALAPPDATA")
+            && !local.trim().is_empty()
+        {
+            return Some(PathBuf::from(local).join("unrattle").join("cache"));
+        }
+        if let Ok(profile) = env::var("USERPROFILE")
+            && !profile.trim().is_empty()
+        {
+            return Some(PathBuf::from(profile).join(".cache").join("unrattle"));
+        }
+        config_dir()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(xdg) = env::var("XDG_CACHE_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return Some(PathBuf::from(xdg).join("unrattle"));
+        }
+        if let Ok(home) = env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return Some(
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Caches")
+                    .join("unrattle"),
+            );
+        }
+        config_dir()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        if let Ok(xdg) = env::var("XDG_CACHE_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return Some(PathBuf::from(xdg).join("unrattle"));
+        }
+        if let Ok(home) = env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return Some(PathBuf::from(home).join(".cache").join("unrattle"));
+        }
+        config_dir()
+    }
+}
+
+fn load_state_with_fallback(cache: &Path, config: Option<&Path>) -> UpdateState {
+    if state_file_path(cache).is_file() {
+        return load_state_from(cache);
+    }
+    if let Some(cfg) = config
+        && cfg != cache
+        && state_file_path(cfg).is_file()
+    {
+        return load_state_from(cfg);
+    }
+    UpdateState::default()
 }
 
 fn config_file_path(dir: &Path) -> PathBuf {
@@ -520,24 +606,39 @@ pub fn evaluate_release(current: SemVer, latest: Option<ReleaseInfo>) -> CheckOu
     }
 }
 
-/// Performs a bounded, rate-limited, non-intrusive update reminder on interactive TTY sessions.
-/// Never prints to stdout, never blocks offline work, never fails the command, never silently installs.
-pub fn maybe_notify_interactive() {
-    if !io::stdout().is_terminal() || !io::stderr().is_terminal() {
+fn format_interactive_notice(current: SemVer, latest: SemVer, url: &str) -> String {
+    #[cfg(windows)]
+    {
+        format!(
+            "Update available: unrattle {current} -> {latest} | Run `unrattle update` or visit {url}"
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let tag = format!("v{latest}");
+        format!(
+            "Update available: unrattle {current} -> {latest} | Upgrade: curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/{tag}/scripts/install.sh | sh -s -- {tag} | {url}"
+        )
+    }
+}
+
+/// Core interactive reminder implementation, factored for deterministic unit tests.
+fn maybe_notify_with(
+    is_tty: bool,
+    suppressed: bool,
+    cfg_dir: &Path,
+    cache_path: &Path,
+    out: &mut dyn Write,
+) {
+    if !is_tty || suppressed || auto_check_suppressed_by_env() {
         return;
     }
-    if auto_check_suppressed_by_env() {
-        return;
-    }
-    let Some(dir) = config_dir() else {
-        return;
-    };
-    let cfg = load_config_from(&dir);
+    let cfg = load_config_from(cfg_dir);
     if !cfg.auto_update_check {
         return;
     }
     let current = current_version();
-    let mut state = load_state_from(&dir);
+    let mut state = load_state_with_fallback(cache_path, Some(cfg_dir));
     let now = now_unix();
     let interval = check_interval_secs();
 
@@ -558,8 +659,8 @@ pub fn maybe_notify_interactive() {
                 }
             }
         }
-        // Best-effort save: never fail or warn on read-only/unwritable config directories.
-        let _ = save_state_to(&dir, &state);
+        // Best-effort save: never fail or warn on read-only/unwritable cache directories.
+        let _ = save_state_to(cache_path, &state);
     }
 
     if let Some(latest) = state.latest_version
@@ -569,16 +670,369 @@ pub fn maybe_notify_interactive() {
         let url = state
             .latest_url
             .unwrap_or_else(|| format!("{RELEASES_PAGE_URL}/tag/v{latest}"));
-        let mut err = io::stderr().lock();
-        let _ = writeln!(
-            err,
-            "Update available: unrattle {current} -> {latest} ({url})"
+        let _ = writeln!(out, "{}", format_interactive_notice(current, latest, &url));
+    }
+}
+
+/// Performs a bounded, rate-limited, non-intrusive update reminder on interactive TTY sessions.
+/// Never prints to stdout, never blocks offline work, never fails the command, never silently installs.
+pub fn maybe_notify_interactive(suppressed: bool) {
+    if suppressed || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
+        return;
+    }
+    if auto_check_suppressed_by_env() {
+        return;
+    }
+    let Some(cfg_dir) = config_dir() else {
+        return;
+    };
+    let cache_path = cache_dir().unwrap_or_else(|| cfg_dir.clone());
+    let mut err = io::stderr().lock();
+    maybe_notify_with(true, false, &cfg_dir, &cache_path, &mut err);
+}
+
+#[derive(Debug, Clone)]
+struct ToolProbe {
+    available: bool,
+    version_line: Option<String>,
+    semver: Option<SemVer>,
+}
+
+fn parse_first_semver(line: &str) -> Option<SemVer> {
+    for token in line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')) {
+        let base = token.split('-').next().unwrap_or(token);
+        if let Some(v) = SemVer::parse_stable(base) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn probe_tool(cmd: &str) -> ToolProbe {
+    let output = Command::new(cmd)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    match output {
+        Ok(out) if out.status.success() => {
+            let line = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let semver = line.as_deref().and_then(parse_first_semver);
+            ToolProbe {
+                available: true,
+                version_line: line,
+                semver,
+            }
+        }
+        _ => ToolProbe {
+            available: false,
+            version_line: None,
+            semver: None,
+        },
+    }
+}
+
+fn quick_upgrade_command(version: SemVer) -> String {
+    let tag = format!("v{version}");
+    #[cfg(windows)]
+    {
+        format!("unrattle update  # then download unrattle-{tag}-x86_64-pc-windows-msvc.zip")
+    }
+    #[cfg(not(windows))]
+    {
+        format!(
+            "curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/{tag}/scripts/install.sh | sh -s -- {tag}"
+        )
+    }
+}
+
+pub fn run_check_update_command(args: &[OsString]) -> Result<bool, Failure> {
+    let mut offline = false;
+    let mut json = false;
+    for arg in args {
+        match arg.to_str() {
+            Some("--offline") => offline = true,
+            Some("--json") => json = true,
+            _ => {
+                return Err(usage(
+                    "check-update accepts optional --offline and --json flags",
+                ));
+            }
+        }
+    }
+    run_check_action(offline, json)
+}
+
+fn run_check_action(offline_flag: bool, json: bool) -> Result<bool, Failure> {
+    let current = current_version();
+    let cache = cache_dir();
+    let dir = config_dir();
+    let offline = offline_flag || is_offline_env();
+    if offline {
+        if json {
+            println!(
+                "{{\"current\":{},\"status\":\"offline\",\"update_available\":false,\"releases_url\":{}}}",
+                json_quote(&current.to_string()),
+                json_quote(RELEASES_PAGE_URL)
+            );
+        } else {
+            eprintln!(
+                "Offline mode (--offline / UNRATTLE_OFFLINE): skipped network update check. Check {RELEASES_PAGE_URL} when online."
+            );
+        }
+        return Ok(false);
+    }
+    let fetched = match fetch_latest_stable(MANUAL_CONNECT_TIMEOUT_SECS, MANUAL_MAX_TIME_SECS) {
+        Ok(info) => info,
+        Err(Failure(msg)) => {
+            if json {
+                println!(
+                    "{{\"current\":{},\"status\":\"error\",\"error\":{},\"update_available\":false,\"releases_url\":{}}}",
+                    json_quote(&current.to_string()),
+                    json_quote(&msg),
+                    json_quote(RELEASES_PAGE_URL)
+                );
+            } else {
+                eprintln!("Could not check for updates: {msg}");
+                eprintln!("Releases page: {RELEASES_PAGE_URL}");
+            }
+            return Ok(false);
+        }
+    };
+    if let Some(c) = &cache {
+        let state = UpdateState {
+            last_checked_unix: now_unix(),
+            latest_version: fetched.as_ref().map(|r| r.version),
+            latest_url: fetched.as_ref().map(|r| r.url.clone()),
+        };
+        let _ = save_state_to(c, &state);
+    }
+    match evaluate_release(current, fetched) {
+        CheckOutcome::UpdateAvailable(info) => {
+            if json {
+                println!(
+                    "{{\"current\":{},\"latest\":{},\"status\":\"update_available\",\"update_available\":true,\"release_url\":{},\"upgrade_command\":{}}}",
+                    json_quote(&current.to_string()),
+                    json_quote(&info.version.to_string()),
+                    json_quote(&info.url),
+                    json_quote(&quick_upgrade_command(info.version))
+                );
+            } else {
+                print_upgrade_instructions(current, &info, dir.as_deref());
+            }
+        }
+        CheckOutcome::UpToDate { current, latest } => {
+            if json {
+                println!(
+                    "{{\"current\":{},\"latest\":{},\"status\":\"up_to_date\",\"update_available\":false,\"releases_url\":{}}}",
+                    json_quote(&current.to_string()),
+                    json_quote(&latest.to_string()),
+                    json_quote(RELEASES_PAGE_URL)
+                );
+            } else {
+                println!("unrattle {current} is up to date (latest stable: {latest}).");
+            }
+        }
+        CheckOutcome::NoStableRelease => {
+            if json {
+                println!(
+                    "{{\"current\":{},\"latest\":null,\"status\":\"no_stable_release\",\"update_available\":false,\"releases_url\":{}}}",
+                    json_quote(&current.to_string()),
+                    json_quote(RELEASES_PAGE_URL)
+                );
+            } else {
+                println!(
+                    "unrattle {current}: no newer stable release found (prereleases are ignored). Releases: {RELEASES_PAGE_URL}"
+                );
+            }
+        }
+    }
+    Ok(true)
+}
+
+pub fn run_doctor_command(args: &[OsString]) -> Result<bool, Failure> {
+    let mut offline = false;
+    let mut json = false;
+    for arg in args {
+        match arg.to_str() {
+            Some("--offline") => offline = true,
+            Some("--json") => json = true,
+            _ => {
+                return Err(usage("doctor accepts optional --offline and --json flags"));
+            }
+        }
+    }
+
+    let current = current_version();
+    let cfg_dir = config_dir();
+    let cache = cache_dir();
+    let cfg = cfg_dir.as_deref().map(load_config_from).unwrap_or_default();
+    let rustc = probe_tool("rustc");
+    let cargo = probe_tool("cargo");
+    let curl = probe_tool("curl");
+    let rustc_meets_min = rustc.semver.is_some_and(|v| v >= MIN_RUST_VERSION);
+    let toolchain_ready = rustc.available && rustc_meets_min && cargo.available;
+
+    let offline_mode = offline || is_offline_env();
+    let (update_status, latest_ver, release_url, update_err) = if offline_mode {
+        ("offline", None, None, None)
+    } else {
+        match fetch_latest_stable(MANUAL_CONNECT_TIMEOUT_SECS, MANUAL_MAX_TIME_SECS) {
+            Ok(fetched) => {
+                if let Some(c) = &cache {
+                    let state = UpdateState {
+                        last_checked_unix: now_unix(),
+                        latest_version: fetched.as_ref().map(|r| r.version),
+                        latest_url: fetched.as_ref().map(|r| r.url.clone()),
+                    };
+                    let _ = save_state_to(c, &state);
+                }
+                match evaluate_release(current, fetched) {
+                    CheckOutcome::UpdateAvailable(info) => {
+                        ("update_available", Some(info.version), Some(info.url), None)
+                    }
+                    CheckOutcome::UpToDate { latest, .. } => {
+                        ("up_to_date", Some(latest), None, None)
+                    }
+                    CheckOutcome::NoStableRelease => ("no_stable_release", None, None, None),
+                }
+            }
+            Err(Failure(msg)) => ("error", None, None, Some(msg)),
+        }
+    };
+
+    if json {
+        let opt_str = |v: Option<&str>| v.map_or_else(|| "null".to_owned(), json_quote);
+        let latest_s = latest_ver.map(|v| v.to_string());
+        let upgrade_cmd = latest_ver
+            .filter(|_| update_status == "update_available")
+            .map(quick_upgrade_command);
+        let cfg_path = cfg_dir
+            .as_deref()
+            .map(|d| config_file_path(d).display().to_string());
+        let cache_path = cache
+            .as_deref()
+            .map(|d| state_file_path(d).display().to_string());
+        let skip_s = cfg.skip_version.map(|v| v.to_string());
+        println!(
+            "{{\"version\":{},\"update\":{{\"status\":{},\"latest\":{},\"release_url\":{},\"upgrade_command\":{},\"error\":{}}},\"toolchain\":{{\"ready\":{},\"min_rust_version\":{},\"rustc\":{{\"available\":{},\"version\":{},\"meets_min\":{}}},\"cargo\":{{\"available\":{},\"version\":{}}},\"curl\":{{\"available\":{},\"version\":{}}}}},\"config\":{{\"config_file\":{},\"cache_file\":{},\"auto_update_check\":{},\"check_interval_secs\":{},\"skip_version\":{}}}}}",
+            json_quote(&current.to_string()),
+            json_quote(update_status),
+            opt_str(latest_s.as_deref()),
+            opt_str(release_url.as_deref()),
+            opt_str(upgrade_cmd.as_deref()),
+            opt_str(update_err.as_deref()),
+            toolchain_ready,
+            json_quote(&MIN_RUST_VERSION.to_string()),
+            rustc.available,
+            opt_str(rustc.version_line.as_deref()),
+            rustc_meets_min,
+            cargo.available,
+            opt_str(cargo.version_line.as_deref()),
+            curl.available,
+            opt_str(curl.version_line.as_deref()),
+            opt_str(cfg_path.as_deref()),
+            opt_str(cache_path.as_deref()),
+            cfg.auto_update_check,
+            check_interval_secs(),
+            opt_str(skip_s.as_deref()),
         );
-        let _ = writeln!(
-            err,
-            "Run `unrattle update` for verified upgrade steps, or `unrattle update --skip {latest}` / `--disable`."
+        return Ok(toolchain_ready);
+    }
+
+    println!("UnRattle Doctor");
+    println!("  unrattle:  {current}");
+    match update_status {
+        "up_to_date" => println!(
+            "  updates:   OK (up to date; latest stable: {})",
+            latest_ver.unwrap()
+        ),
+        "update_available" => {
+            let latest = latest_ver.unwrap();
+            let url = release_url.as_deref().unwrap_or(RELEASES_PAGE_URL);
+            println!("  updates:   UPDATE AVAILABLE ({current} -> {latest}, {url})");
+            println!("             Upgrade: {}", quick_upgrade_command(latest));
+        }
+        "offline" => println!("  updates:   skipped (offline mode)"),
+        "no_stable_release" => println!("  updates:   no newer stable release found"),
+        _ => println!(
+            "  updates:   unavailable ({})",
+            update_err.as_deref().unwrap_or("network error")
+        ),
+    }
+
+    if rustc.available && rustc_meets_min {
+        println!(
+            "  rustc:     OK ({})",
+            rustc.version_line.as_deref().unwrap_or("available")
+        );
+    } else if rustc.available {
+        println!(
+            "  rustc:     WARN ({}; Rust {MIN_RUST_VERSION}+ required for edition 2024 — run `rustup update stable`)",
+            rustc.version_line.as_deref().unwrap_or("unknown")
+        );
+    } else {
+        println!(
+            "  rustc:     MISSING (install Rust {MIN_RUST_VERSION}+ via `curl https://sh.rustup.rs -sSf | sh`)"
         );
     }
+
+    if cargo.available {
+        println!(
+            "  cargo:     OK ({})",
+            cargo.version_line.as_deref().unwrap_or("available")
+        );
+    } else {
+        println!(
+            "  cargo:     MISSING (install Rust via `curl https://sh.rustup.rs -sSf | sh` or run `rustup default stable`)"
+        );
+    }
+
+    if curl.available {
+        println!(
+            "  curl:      OK ({})",
+            curl.version_line.as_deref().unwrap_or("available")
+        );
+    } else {
+        println!(
+            "  curl:      MISSING (local conversion still works offline; curl is needed for GitHub URL import and update checks)"
+        );
+    }
+
+    let ttl_hours = check_interval_secs() / 3600;
+    println!(
+        "  auto-check: {} (TTL: {}h, config: {}, cache: {})",
+        if cfg.auto_update_check {
+            "enabled"
+        } else {
+            "disabled"
+        },
+        ttl_hours,
+        cfg_dir
+            .as_deref()
+            .map(|d| config_file_path(d).display().to_string())
+            .unwrap_or_else(|| "(unavailable)".to_owned()),
+        cache
+            .as_deref()
+            .map(|d| state_file_path(d).display().to_string())
+            .unwrap_or_else(|| "(unavailable)".to_owned()),
+    );
+    if toolchain_ready {
+        println!(
+            "Status: ready (local Rust/Cargo toolchain can build converted projects offline)."
+        );
+    } else {
+        println!(
+            "Status: Rust {MIN_RUST_VERSION}+ and Cargo are required to compile converted projects."
+        );
+    }
+    Ok(toolchain_ready)
 }
 
 pub fn run_update_command(args: &[OsString]) -> Result<bool, Failure> {
@@ -591,66 +1045,133 @@ pub fn run_update_command(args: &[OsString]) -> Result<bool, Failure> {
         ClearSkip,
     }
 
-    let action = match args {
-        [] => Action::Check,
-        [flag] if flag == "--check" => Action::Check,
-        [flag] if flag == "--status" => Action::Status,
-        [flag] if flag == "--enable" => Action::Enable,
-        [flag] if flag == "--disable" => Action::Disable,
-        [flag] if flag == "--clear-skip" => Action::ClearSkip,
-        [flag, ver] if flag == "--skip" => {
-            let text = ver
-                .to_str()
-                .ok_or_else(|| usage("invalid UTF-8 version for --skip"))?;
-            let parsed = SemVer::parse_stable(text).ok_or_else(|| {
-                usage(format!(
-                    "invalid stable version '{text}' for --skip (expected MAJOR.MINOR.PATCH)"
-                ))
-            })?;
-            Action::Skip(parsed)
+    let mut action: Option<Action> = None;
+    let mut offline = false;
+    let mut json = false;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.to_str() {
+            Some("--offline") => offline = true,
+            Some("--json") => json = true,
+            Some("--check") => {
+                if action.replace(Action::Check).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some("--status") => {
+                if action.replace(Action::Status).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some("--enable") => {
+                if action.replace(Action::Enable).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some("--disable") => {
+                if action.replace(Action::Disable).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some("--clear-skip") => {
+                if action.replace(Action::ClearSkip).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some("--skip") => {
+                let ver = iter
+                    .next()
+                    .ok_or_else(|| usage("--skip requires a version (MAJOR.MINOR.PATCH)"))?;
+                let text = ver
+                    .to_str()
+                    .ok_or_else(|| usage("invalid UTF-8 version for --skip"))?;
+                let parsed = SemVer::parse_stable(text).ok_or_else(|| {
+                    usage(format!(
+                        "invalid stable version '{text}' for --skip (expected MAJOR.MINOR.PATCH)"
+                    ))
+                })?;
+                if action.replace(Action::Skip(parsed)).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            Some(s) if s.starts_with("--skip=") => {
+                let text = &s[7..];
+                let parsed = SemVer::parse_stable(text).ok_or_else(|| {
+                    usage(format!(
+                        "invalid stable version '{text}' for --skip (expected MAJOR.MINOR.PATCH)"
+                    ))
+                })?;
+                if action.replace(Action::Skip(parsed)).is_some() {
+                    return Err(usage("update accepts only one action flag"));
+                }
+            }
+            _ => {
+                return Err(usage(
+                    "update accepts --check, --status, --enable, --disable, --skip <version>, --clear-skip, --offline, or --json",
+                ));
+            }
         }
-        [arg] if arg.to_str().is_some_and(|s| s.starts_with("--skip=")) => {
-            let text = &arg.to_str().unwrap()[7..];
-            let parsed = SemVer::parse_stable(text).ok_or_else(|| {
-                usage(format!(
-                    "invalid stable version '{text}' for --skip (expected MAJOR.MINOR.PATCH)"
-                ))
-            })?;
-            Action::Skip(parsed)
-        }
-        _ => {
-            return Err(usage(
-                "update accepts --check, --status, --enable, --disable, --skip <version>, or --clear-skip",
-            ));
-        }
-    };
+    }
 
+    let action = action.unwrap_or(Action::Check);
     let current = current_version();
     let dir = config_dir();
+    let cache = cache_dir();
 
     match action {
         Action::Status => {
-            let (cfg, state, cfg_display) = match &dir {
-                Some(d) => (
+            let (cfg, state, cfg_display, cache_display) = match (&dir, &cache) {
+                (Some(d), Some(c)) => (
+                    load_config_from(d),
+                    load_state_with_fallback(c, Some(d)),
+                    config_file_path(d).display().to_string(),
+                    state_file_path(c).display().to_string(),
+                ),
+                (Some(d), None) => (
                     load_config_from(d),
                     load_state_from(d),
                     config_file_path(d).display().to_string(),
+                    state_file_path(d).display().to_string(),
                 ),
-                None => (
+                _ => (
                     UserConfig::default(),
                     UpdateState::default(),
                     "(unavailable)".to_owned(),
+                    "(unavailable)".to_owned(),
                 ),
             };
+            if json {
+                let skip = cfg
+                    .skip_version
+                    .map_or_else(|| "null".to_owned(), |v| json_quote(&v.to_string()));
+                let latest = state
+                    .latest_version
+                    .map_or_else(|| "null".to_owned(), |v| json_quote(&v.to_string()));
+                println!(
+                    "{{\"current\":{},\"config_file\":{},\"cache_file\":{},\"auto_update_check\":{},\"suppressed_by_env\":{},\"check_interval_secs\":{},\"skip_version\":{},\"last_checked_unix\":{},\"cached_latest\":{}}}",
+                    json_quote(&current.to_string()),
+                    json_quote(&cfg_display),
+                    json_quote(&cache_display),
+                    cfg.auto_update_check,
+                    auto_check_suppressed_by_env(),
+                    check_interval_secs(),
+                    skip,
+                    state.last_checked_unix,
+                    latest
+                );
+                return Ok(true);
+            }
             println!("Current version:   unrattle {current}");
             println!("Config file:       {cfg_display}");
+            println!("Cache file:        {cache_display}");
             println!(
-                "Auto update check: {}",
+                "Auto update check: {} (TTL: {}h)",
                 if cfg.auto_update_check {
                     "enabled"
                 } else {
                     "disabled"
-                }
+                },
+                check_interval_secs() / 3600
             );
             if auto_check_suppressed_by_env() {
                 println!(
@@ -715,45 +1236,7 @@ pub fn run_update_command(args: &[OsString]) -> Result<bool, Failure> {
             );
             Ok(true)
         }
-        Action::Check => {
-            if is_offline_env() {
-                eprintln!(
-                    "Offline mode (UNRATTLE_OFFLINE is set): skipped network update check. Check {RELEASES_PAGE_URL} when online."
-                );
-                return Ok(false);
-            }
-            let fetched =
-                match fetch_latest_stable(MANUAL_CONNECT_TIMEOUT_SECS, MANUAL_MAX_TIME_SECS) {
-                    Ok(info) => info,
-                    Err(Failure(msg)) => {
-                        eprintln!("Could not check for updates: {msg}");
-                        eprintln!("Releases page: {RELEASES_PAGE_URL}");
-                        return Ok(false);
-                    }
-                };
-            if let Some(d) = &dir {
-                let state = UpdateState {
-                    last_checked_unix: now_unix(),
-                    latest_version: fetched.as_ref().map(|r| r.version),
-                    latest_url: fetched.as_ref().map(|r| r.url.clone()),
-                };
-                let _ = save_state_to(d, &state);
-            }
-            match evaluate_release(current, fetched) {
-                CheckOutcome::UpdateAvailable(info) => {
-                    print_upgrade_instructions(current, &info, dir.as_deref());
-                }
-                CheckOutcome::UpToDate { current, latest } => {
-                    println!("unrattle {current} is up to date (latest stable: {latest}).");
-                }
-                CheckOutcome::NoStableRelease => {
-                    println!(
-                        "unrattle {current}: no newer stable release found (prereleases are ignored). Releases: {RELEASES_PAGE_URL}"
-                    );
-                }
-            }
-            Ok(true)
-        }
+        Action::Check => run_check_action(offline, json),
     }
 }
 
@@ -907,5 +1390,212 @@ mod tests {
         assert!(rendered.contains("skip_version = \"0.6.4\""));
         let reparsed = parse_config_text(&rendered);
         assert_eq!(reparsed, cfg);
+    }
+
+    #[test]
+    fn parse_first_semver_extracts_toolchain_versions() {
+        assert_eq!(
+            parse_first_semver("rustc 1.88.0 (6b00bc388 2025-06-23)"),
+            Some(SemVer {
+                major: 1,
+                minor: 88,
+                patch: 0
+            })
+        );
+        assert_eq!(
+            parse_first_semver("rustc 1.90.0-nightly (abc1234 2025-08-01)"),
+            Some(SemVer {
+                major: 1,
+                minor: 90,
+                patch: 0
+            })
+        );
+        assert_eq!(
+            parse_first_semver("cargo 1.100.1 (3acc79c0c 2026-11-05)"),
+            Some(SemVer {
+                major: 1,
+                minor: 100,
+                patch: 1
+            })
+        );
+        assert_eq!(parse_first_semver("no version here"), None);
+    }
+
+    #[test]
+    fn maybe_notify_handles_new_cache_hit_same_404_timeout_and_suppression() {
+        use std::io::Read;
+        use std::net::TcpListener;
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use std::time::Duration;
+
+        // Serialize env mutations within this test function.
+        static ENV_LOCK: Mutex<()> = Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+
+        struct EnvReset(Vec<(&'static str, Option<OsString>)>);
+        impl EnvReset {
+            fn clear(keys: &[&'static str]) -> Self {
+                let mut saved = Vec::new();
+                for &k in keys {
+                    saved.push((k, env::var_os(k)));
+                    // SAFETY: guarded by ENV_LOCK in single test.
+                    unsafe { env::remove_var(k) };
+                }
+                Self(saved)
+            }
+            fn set(&self, k: &str, v: &str) {
+                // SAFETY: guarded by ENV_LOCK in single test.
+                unsafe { env::set_var(k, v) };
+            }
+        }
+        impl Drop for EnvReset {
+            fn drop(&mut self) {
+                for (k, v) in &self.0 {
+                    // SAFETY: guarded by ENV_LOCK in single test.
+                    unsafe {
+                        match v {
+                            Some(val) => env::set_var(k, val),
+                            None => env::remove_var(k),
+                        }
+                    }
+                }
+            }
+        }
+
+        fn spawn_counting_server(
+            status_line: &'static str,
+            body: String,
+            delay: Duration,
+        ) -> (String, Arc<AtomicUsize>) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_bg = Arc::clone(&hits);
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().take(2).flatten() {
+                    hits_bg.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 1024];
+                    let _ = stream.read(&mut buf);
+                    if !delay.is_zero() {
+                        std::thread::sleep(delay);
+                    }
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                }
+            });
+            (format!("http://127.0.0.1:{port}/releases/latest"), hits)
+        }
+
+        let _env = EnvReset::clear(&[
+            "CI",
+            "NO_UPDATE_NOTIFIER",
+            "UNRATTLE_NO_UPDATE_CHECK",
+            "UNRATTLE_OFFLINE",
+            "UNRATTLE_UPDATE_API_URL",
+            "UNRATTLE_UPDATE_INTERVAL_SECS",
+        ]);
+        let base = env::temp_dir().join(format!("unrattle-update-unit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let cfg_dir = base.join("cfg");
+        let cache = base.join("cache");
+        fs::create_dir_all(&cfg_dir).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+
+        // 1. Newer release -> prints single actionable line, caches state, second call hits cache (no HTTP).
+        let (url_new, hits_new) = spawn_counting_server(
+            "200 OK",
+            r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false,"html_url":"https://github.com/wnzai/unrattle/releases/tag/v9.9.9"}"#.into(),
+            Duration::ZERO,
+        );
+        _env.set("UNRATTLE_UPDATE_API_URL", &url_new);
+        let mut buf1 = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache, &mut buf1);
+        let msg1 = String::from_utf8(buf1).unwrap();
+        assert_eq!(msg1.lines().count(), 1, "{msg1}");
+        assert!(
+            msg1.contains(&format!("{} -> 9.9.9", current_version()))
+                && msg1.contains("https://github.com/wnzai/unrattle/releases/tag/v9.9.9"),
+            "{msg1}"
+        );
+        assert_eq!(hits_new.load(Ordering::SeqCst), 1);
+
+        // Cache hit: zero additional HTTP requests, still emits cached notice.
+        let mut buf2 = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache, &mut buf2);
+        let msg2 = String::from_utf8(buf2).unwrap();
+        assert_eq!(msg2, msg1);
+        assert_eq!(hits_new.load(Ordering::SeqCst), 1);
+
+        // Suppressed (--json/--offline/--quiet) & non-TTY stay completely silent.
+        let mut buf_sup = Vec::new();
+        maybe_notify_with(true, true, &cfg_dir, &cache, &mut buf_sup);
+        assert!(buf_sup.is_empty());
+        let mut buf_pipe = Vec::new();
+        maybe_notify_with(false, false, &cfg_dir, &cache, &mut buf_pipe);
+        assert!(buf_pipe.is_empty());
+
+        // 2. Same version -> silent.
+        let cache_same = base.join("cache_same");
+        let (url_same, _) = spawn_counting_server(
+            "200 OK",
+            format!(
+                r#"{{"tag_name":"v{}","prerelease":false,"draft":false}}"#,
+                current_version()
+            ),
+            Duration::ZERO,
+        );
+        _env.set("UNRATTLE_UPDATE_API_URL", &url_same);
+        let mut buf_same = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache_same, &mut buf_same);
+        assert!(buf_same.is_empty());
+
+        // 3. 404 -> silent graceful degradation.
+        let cache_404 = base.join("cache_404");
+        let (url_404, _) = spawn_counting_server(
+            "404 Not Found",
+            r#"{"message":"Not Found"}"#.into(),
+            Duration::ZERO,
+        );
+        _env.set("UNRATTLE_UPDATE_API_URL", &url_404);
+        let mut buf_404 = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache_404, &mut buf_404);
+        assert!(buf_404.is_empty());
+
+        // 4. Timeout (> AUTO_MAX_TIME_SECS) -> silent and bounded.
+        let cache_slow = base.join("cache_slow");
+        let (url_slow, _) = spawn_counting_server(
+            "200 OK",
+            r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false}"#.into(),
+            Duration::from_secs(4),
+        );
+        _env.set("UNRATTLE_UPDATE_API_URL", &url_slow);
+        let started = std::time::Instant::now();
+        let mut buf_slow = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache_slow, &mut buf_slow);
+        assert!(buf_slow.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(4));
+
+        // 5. Env suppression (UNRATTLE_NO_UPDATE_CHECK=1 / CI=true) prevents HTTP & output.
+        let cache_env = base.join("cache_env");
+        let (url_unused, hits_unused) = spawn_counting_server(
+            "200 OK",
+            r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false}"#.into(),
+            Duration::ZERO,
+        );
+        _env.set("UNRATTLE_UPDATE_API_URL", &url_unused);
+        _env.set("UNRATTLE_NO_UPDATE_CHECK", "1");
+        let mut buf_env = Vec::new();
+        maybe_notify_with(true, false, &cfg_dir, &cache_env, &mut buf_env);
+        assert!(buf_env.is_empty());
+        assert_eq!(hits_unused.load(Ordering::SeqCst), 0);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -17,7 +17,7 @@ const state = {
   lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
-  mode: 'strict', tab: 'rust', result: null,
+  mode: 'strict', tab: 'rust', result: null, problemView: 'blockers',
 };
 const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
@@ -210,6 +210,7 @@ function conversionError() {
   $('copy').disabled = $('download').disabled = true;
   $('out').textContent = '';
   if ($('out-gutter')) { $('out-gutter').textContent = ''; $('out-gutter').hidden = true; }
+  if ($('readiness')) $('readiness').hidden = true;
   $('problems').replaceChildren();
   $('generated').hidden = true;
 }
@@ -292,6 +293,89 @@ function diagnostic(message) {
   return t().manual;
 }
 
+function computeReadiness(result) {
+  if (result.readiness && typeof result.readiness.convertible_pct === 'number') {
+    return result.readiness;
+  }
+  const [convertible, blocked, proofs, issues] = result.counts ?? [0, 0, 0, 0];
+  const total = convertible + blocked;
+  const ready = total > 0 && blocked === 0 && proofs === 0 && issues === 0;
+  const pct = total === 0 ? 0 : ready ? 100 : blocked === 0
+    ? Math.min(99, Math.floor((convertible * 100) / (total + proofs + issues)))
+    : Math.floor((convertible * 100) / total);
+  const blockerItems = result.entries.filter((e) => e.label === 'rejected').length;
+  const reviewItems = result.entries.filter((e) => e.label === 'lowered' || e.label === 'retained').length;
+  return {
+    ready_to_compile: ready,
+    convertible_files: convertible,
+    total_source_files: total,
+    convertible_pct: pct,
+    review_items: reviewItems,
+    blocker_items: blockerItems,
+    markdown: result.report,
+  };
+}
+
+function renderProblemsAndReadiness() {
+  const r = state.result;
+  const strip = $('readiness');
+  if (!r) {
+    if (strip) strip.hidden = true;
+    $('problems').replaceChildren();
+    return;
+  }
+  const problems = r.entries.filter((e) => e.label === 'rejected');
+  const reviews = r.entries.filter((e) => e.label === 'lowered' || e.label === 'retained');
+  const info = computeReadiness(r);
+
+  if (state.problemView === 'blockers' && problems.length === 0) {
+    state.problemView = 'none';
+  } else if (state.problemView === 'none' && problems.length > 0) {
+    state.problemView = 'blockers';
+  } else if (state.problemView === 'reviews' && reviews.length === 0) {
+    state.problemView = problems.length > 0 ? 'blockers' : 'none';
+  }
+
+  if (strip) {
+    const pctEl = $('readiness-pct');
+    const blockBtn = $('readiness-blockers');
+    const revBtn = $('readiness-reviews');
+    pctEl.textContent = format(t().readyPct, [info.convertible_pct, info.convertible_files, info.total_source_files]);
+    pctEl.className = info.ready_to_compile ? 'pill ok' : 'pill bad';
+
+    blockBtn.textContent = format(t().blockersCount, [problems.length]);
+    blockBtn.className = problems.length ? 'pill pill-btn bad' : 'pill pill-btn';
+    blockBtn.disabled = problems.length === 0;
+    blockBtn.setAttribute('aria-pressed', String(state.problemView === 'blockers'));
+
+    revBtn.textContent = format(t().reviewsCount, [reviews.length]);
+    revBtn.className = reviews.length ? 'pill pill-btn info' : 'pill pill-btn';
+    revBtn.disabled = reviews.length === 0;
+    revBtn.setAttribute('aria-pressed', String(state.problemView === 'reviews'));
+
+    strip.hidden = false;
+  }
+
+  const active = state.problemView === 'blockers'
+    ? problems
+    : state.problemView === 'reviews'
+      ? reviews
+      : [];
+  const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)));
+  let prevFile = null;
+  $('problems').innerHTML = grouped.map((e) => {
+    const isGroupStart = prevFile !== null && prevFile !== e.file;
+    prevFile = e.file;
+    const isReview = e.label !== 'rejected';
+    const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : ''].filter(Boolean).join(' ');
+    const badge = isReview
+      ? `<span class="entry-tag">${escape(e.label === 'lowered' ? t().tagLowered : t().tagRetained)}</span>`
+      : '';
+    const msg = isReview ? e.message : diagnostic(e.message);
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0" data-file="${escape(e.file)}" data-line="${e.line ?? 1}">${badge}<b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(msg)}</li>`;
+  }).join('');
+}
+
 function convert(cachedResult = null) {
   cancelPendingConvert();
   if (!wasm) {
@@ -325,8 +409,7 @@ function convert(cachedResult = null) {
   if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
-  $('problems').innerHTML = problems.map((e) =>
-    `<li tabindex="0" data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
+  renderProblemsAndReadiness();
   const menu = $('generated');
   const selected = menu.value;
   menu.replaceChildren(new Option(t().all, ''));
@@ -657,9 +740,13 @@ function downloadZip(filename, entries) {
 
 function savePendingReloadState() {
   try {
-    // The reload snapshot covers one project, not a batch of independent crates.
-    if (state.crates?.length > 1 || !Object.keys(state.files).every(safePath)) return false;
-    const payload = JSON.stringify({
+    if (!Object.keys(state.files).every(safePath)) return false;
+    const otherDrafts = [];
+    for (const [id, draft] of exampleDrafts.entries()) {
+      if (id === state.example) continue;
+      if (Object.keys(draft.files).every(safePath)) otherDrafts.push([id, draft]);
+    }
+    const snapshot = {
       example: state.example,
       mode: state.mode,
       directory: state.directory,
@@ -667,8 +754,17 @@ function savePendingReloadState() {
       build: state.build,
       files: state.files,
       current: state.current,
-    });
+    };
+    if (state.crates?.length > 1) {
+      snapshot.crates = state.crates;
+      snapshot.crateIndex = state.crateIndex;
+    }
+    let payload = JSON.stringify(snapshot);
     if (payload.length > 256 * 1024) return false;
+    if (otherDrafts.length) {
+      const withDrafts = JSON.stringify({ ...snapshot, drafts: otherDrafts });
+      if (withDrafts.length <= 256 * 1024) payload = withDrafts;
+    }
     sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
     if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) {
       reloadingForUpdate = true;
@@ -689,6 +785,22 @@ function consumePendingReloadState() {
     if (!data || typeof data.files !== 'object') return null;
     const files = Object.fromEntries(Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
     if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
+    const drafts = [];
+    if (Array.isArray(data.drafts)) {
+      for (const item of data.drafts) {
+        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
+        const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
+        if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
+        const dc = df[item[1].current] !== undefined ? item[1].current : Object.keys(df)[0];
+        drafts.push([item[0], { files: df, current: dc }]);
+      }
+    }
+    let crates = null;
+    if (Array.isArray(data.crates) && data.crates.length > 1) {
+      const validCrates = data.crates.every((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object' && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath));
+      if (validCrates) crates = data.crates;
+    }
+    const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length ? data.crateIndex : 0;
     return {
       example: typeof data.example === 'string' ? data.example : null,
       mode: ['strict', 'checked', 'audit'].includes(data.mode) ? data.mode : 'strict',
@@ -697,6 +809,9 @@ function consumePendingReloadState() {
       build: typeof data.build === 'string' ? data.build : null,
       files,
       current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+      drafts,
+      crates,
+      crateIndex,
     };
   } catch {
     return null;
@@ -748,9 +863,28 @@ async function main() {
     loadFiles(shared.files, shared.current);
   } else if (restored) {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
-    Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
+    for (const [id, draft] of restored.drafts ?? []) exampleDrafts.set(id, draft);
+    Object.assign(state, {
+      mode: restored.mode,
+      directory: restored.directory,
+      name: restored.name,
+      build: restored.build,
+      example: restored.example,
+      crates: restored.crates ?? null,
+      crateIndex: restored.crateIndex ?? 0,
+      batchSummary: '',
+    });
     loadFiles(restored.files, restored.current);
     saveExampleDraft();
+    // Keep restored edits durable across any subsequent manual browser reload.
+    const baseEx = restored.example ? EXAMPLES.find((e) => e.id === restored.example) : null;
+    const modified = !baseEx || restored.drafts?.length > 0 || restored.crates?.length > 1
+      || Object.keys(restored.files).length !== Object.keys(baseEx.files).length
+      || Object.entries(restored.files).some(([k, v]) => baseEx.files[k] !== v);
+    if (modified) {
+      tabDraftDirty = true;
+      saveTabDraft();
+    }
   } else if (tabDraft) {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     for (const [id, draft] of tabDraft.drafts) exampleDrafts.set(id, draft);
@@ -875,6 +1009,19 @@ async function main() {
       const item = e.target.closest('li');
       if (item) { e.preventDefault(); activateProblem(item); }
     }
+  });
+  $('readiness-blockers')?.addEventListener('click', () => {
+    state.problemView = state.problemView === 'blockers' ? 'none' : 'blockers';
+    renderProblemsAndReadiness();
+  });
+  $('readiness-reviews')?.addEventListener('click', () => {
+    state.problemView = state.problemView === 'reviews' ? 'none' : 'reviews';
+    renderProblemsAndReadiness();
+  });
+  $('copy-report')?.addEventListener('click', async () => {
+    if (!state.result) return;
+    const md = computeReadiness(state.result).markdown || state.result.report;
+    try { await navigator.clipboard.writeText(md); flash(t().copiedReport); } catch { flash(t().copyError); }
   });
   $('copy').addEventListener('click', async () => {
     const text = $('out').textContent;
