@@ -88,6 +88,17 @@ def main() -> None:
             "FAIL: release.yml hardcodes a versioned Playground Service Worker cache name"
         )
 
+    # 2b. Verify every `"$binary" --help ... grep -Fx '...'` line still exists in src/main.rs.
+    main_rs_lines = set((root / "src/main.rs").read_text(encoding="utf-8").splitlines())
+    help_checks = re.findall(r'"\$binary"\s+--help[^\n]*grep\s+-Fx\s+\'([^\']+)\'', text)
+    if not help_checks:
+        raise SystemExit("FAIL: expected at least one --help grep -Fx check in release.yml")
+    for expected_line in help_checks:
+        if expected_line not in main_rs_lines:
+            raise SystemExit(
+                f"FAIL: release.yml checks --help line {expected_line!r} which is not in src/main.rs"
+            )
+
     publish_script = extract_publish_run_script(text)
 
     # 3. Verify bash syntax of the publish script.
