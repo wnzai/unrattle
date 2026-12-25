@@ -30,8 +30,28 @@ pub struct Input {
 pub struct Entry {
     pub file: String,
     pub line: Option<usize>,
+    pub col: Option<usize>,
+    pub snippet: Option<String>,
     pub label: &'static str,
     pub message: String,
+}
+
+impl Entry {
+    fn simple(
+        file: impl Into<String>,
+        line: Option<usize>,
+        label: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            file: file.into(),
+            line,
+            col: None,
+            snippet: None,
+            label,
+            message: message.into(),
+        }
+    }
 }
 
 /// Blocker diagnostics grouped by file path: `(line, message)`.
@@ -73,22 +93,47 @@ pub struct Migration {
     pub entries: Vec<Entry>,
 }
 
+/// Appends a UTF-8 string as a valid JSON string literal directly into `out`.
+pub fn push_json_quoted(out: &mut String, text: &str) {
+    use std::fmt::Write;
+    out.push('"');
+    let bytes = text.as_bytes();
+    let mut chunk_start = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let escaped = match b {
+            b'"' => Some("\\\""),
+            b'\\' => Some("\\\\"),
+            b'\n' => Some("\\n"),
+            b'\r' => Some("\\r"),
+            b'\t' => Some("\\t"),
+            0x00..=0x1f => {
+                if chunk_start < i {
+                    out.push_str(&text[chunk_start..i]);
+                }
+                let _ = write!(out, "\\u{b:04x}");
+                chunk_start = i + 1;
+                continue;
+            }
+            _ => None,
+        };
+        if let Some(esc) = escaped {
+            if chunk_start < i {
+                out.push_str(&text[chunk_start..i]);
+            }
+            out.push_str(esc);
+            chunk_start = i + 1;
+        }
+    }
+    if chunk_start < text.len() {
+        out.push_str(&text[chunk_start..]);
+    }
+    out.push('"');
+}
+
 /// Formats a UTF-8 string as a valid JSON string literal.
 pub fn json_quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
+    push_json_quoted(&mut out, text);
     out
 }
 
@@ -152,41 +197,49 @@ impl Migration {
         }
     }
 
-    /// Renders a structured Markdown readiness report with blockers and review
-    /// items grouped by `file:line`, suitable for PR descriptions or issues.
-    pub fn readiness_markdown(&self) -> String {
-        let r = self.readiness();
+    /// Renders a structured Markdown readiness report from an already-computed
+    /// `Readiness`, avoiding redundant grouping work in CLI/WASM serializers.
+    pub fn readiness_markdown_from(r: &Readiness) -> String {
+        use std::fmt::Write;
         let status = if r.ready_to_compile {
             "Ready to compile"
         } else {
             "Blocked — manual migration required"
         };
-        let mut md = String::new();
+        let mut md = String::with_capacity(256 + (r.blocker_items + r.review_items) * 64);
         md.push_str("# UnRattle Migration Readiness\n\n");
-        md.push_str(&format!("- **Status:** {status}\n"));
-        md.push_str(&format!(
-            "- **Directly convertible:** {}/{} source file(s) ({}%)\n",
+        let _ = writeln!(md, "- **Status:** {status}");
+        let _ = writeln!(
+            md,
+            "- **Directly convertible:** {}/{} source file(s) ({}%)",
             r.convertible_files, r.total_source_files, r.convertible_pct
-        ));
-        md.push_str(&format!(
-            "- **Items to confirm (lowered/retained):** {}\n",
+        );
+        let _ = writeln!(
+            md,
+            "- **Items to confirm (lowered/retained):** {}",
             r.review_items
-        ));
-        md.push_str(&format!("- **Blockers:** {}\n", r.blocker_items));
+        );
+        let _ = writeln!(md, "- **Blockers:** {}", r.blocker_items);
         if r.proof_files > 0 {
-            md.push_str(&format!("- **AnTT proof files:** {}\n", r.proof_files));
+            let _ = writeln!(md, "- **AnTT proof files:** {}", r.proof_files);
         }
         if r.project_issues > 0 {
-            md.push_str(&format!("- **Project issues:** {}\n", r.project_issues));
+            let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
         }
 
         if !r.blockers_by_file.is_empty() {
             md.push_str("\n## Blockers (grouped by file:line)\n");
             for (file, items) in &r.blockers_by_file {
-                md.push_str(&format!("\n### `{file}`\n"));
+                let _ = writeln!(md, "\n### `{file}`");
                 for (line, msg) in items {
-                    let loc = line.map_or_else(|| file.clone(), |n| format!("{file}:{n}"));
-                    md.push_str(&format!("- `{loc}` — {msg}\n"));
+                    match line {
+                        Some(n) => {
+                            let _ = writeln!(md, "- `{file}:{n}` — {msg}");
+                        }
+                        None => {
+                            let _ = writeln!(md, "- `{file}` — {msg}");
+                        }
+                    }
                 }
             }
         }
@@ -194,16 +247,28 @@ impl Migration {
         if !r.reviews_by_file.is_empty() {
             md.push_str("\n## Automated rewrites & review items\n");
             for (file, items) in &r.reviews_by_file {
-                md.push_str(&format!("\n### `{file}`\n"));
+                let _ = writeln!(md, "\n### `{file}`");
                 for (line, label, msg) in items {
-                    let loc = line.map_or_else(|| file.clone(), |n| format!("{file}:{n}"));
-                    md.push_str(&format!("- `{loc}` (`{label}`) — {msg}\n"));
+                    match line {
+                        Some(n) => {
+                            let _ = writeln!(md, "- `{file}:{n}` (`{label}`) — {msg}");
+                        }
+                        None => {
+                            let _ = writeln!(md, "- `{file}` (`{label}`) — {msg}");
+                        }
+                    }
                 }
             }
         }
 
         md.push_str("\n> Generated Rust carries none of Rattle's formal proofs. Verify with `cargo check` and `cargo test`.\n");
         md
+    }
+
+    /// Renders a structured Markdown readiness report with blockers and review
+    /// items grouped by `file:line`, suitable for PR descriptions or issues.
+    pub fn readiness_markdown(&self) -> String {
+        Self::readiness_markdown_from(&self.readiness())
     }
 }
 
@@ -590,6 +655,18 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         .and_then(|res| res.as_ref().ok())
                         .is_some_and(|src| convert::has_rust_dialect(src))
             });
+    struct SourceJob {
+        display: PathBuf,
+        relative: PathBuf,
+        single_library: bool,
+        custom: bool,
+        entry: bool,
+        crate_root: bool,
+        is_rt: bool,
+        inherited_dialect: bool,
+        source: Result<String, String>,
+    }
+    let mut jobs: Vec<SourceJob> = Vec::new();
     for file in files {
         let display = if kind_is_dir {
             file.as_path()
@@ -599,12 +676,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         if extension(&file) == Some("antt") {
             proof_files += 1;
             let msg = "AnTT proof/specification file requires manual migration; keep it as a specification reference, run --audit to inspect all blockers, and migrate proof obligations manually.";
-            located.push(Entry {
-                file: slash(display),
-                line: Some(1),
-                label: "rejected",
-                message: msg.into(),
-            });
+            located.push(Entry::simple(slash(display), Some(1), "rejected", msg));
             entries.push_str(&format!("    {}:1: {msg} [rejected]\n", slash(display)));
             continue;
         }
@@ -638,24 +710,43 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             entry || single_library || relative.with_extension("rs") == Path::new("lib.rs");
         let inherited_dialect = kind_is_dir && !crate_root && is_rt && root_has_rust_dialect;
         let source = texts.remove(&file).expect("every listed file has a text");
-        let mut converted = match &source {
-            Ok(source) => {
-                convert::convert_with_dialect(source, is_rt, entry, mode, inherited_dialect)
-            }
+        jobs.push(SourceJob {
+            display: display.to_owned(),
+            relative: relative.to_path_buf(),
+            single_library,
+            custom,
+            entry,
+            crate_root,
+            is_rt,
+            inherited_dialect,
+            source,
+        });
+    }
+
+    let run_job = |job: SourceJob| -> (PendingFile, Vec<String>) {
+        let mut converted = match &job.source {
+            Ok(source) => convert::convert_with_dialect(
+                source,
+                job.is_rt,
+                job.entry,
+                mode,
+                job.inherited_dialect,
+            ),
             Err(error) => Conversion {
                 traits: Default::default(),
                 rust: String::new(),
                 main: false,
-                findings: vec![convert::Finding {
-                    line: 1,
-                    disposition: Disposition::Rejected,
-                    message: format!("Cannot read source as UTF-8: {error}."),
-                }],
+                findings: vec![convert::Finding::simple(
+                    1,
+                    Disposition::Rejected,
+                    format!("Cannot read source as UTF-8: {error}."),
+                )],
                 modules: Vec::new(),
                 module_refs: Vec::new(),
             },
         };
-        if let Ok(source) = &source {
+        let mut local_nested = Vec::new();
+        if let Ok(source) = &job.source {
             for (name, root) in &crates {
                 let local = converted.module_refs.iter().any(|mref| match mref {
                     ModuleRef::Standard { display_path, .. }
@@ -667,43 +758,90 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 });
                 if !local && let Some(line) = convert::path_root_line(source, name) {
                     if eligible_nested.contains_key(name) {
-                        referenced_nested.insert(name.clone());
+                        local_nested.push(name.clone());
                     } else {
-                        converted.findings.push(convert::Finding {
+                        converted.findings.push(convert::Finding::simple(
                             line,
-                            disposition: Disposition::Rejected,
-                            message: format!(
+                            Disposition::Rejected,
+                            format!(
                                 "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
                                 slash(root)
                             ),
-                        });
+                        ));
                     }
                 }
             }
         }
-
+        let stem = job.relative.file_stem();
         let target = if !kind_is_dir {
             PathBuf::from(
-                if !single_library && (converted.main || stem == Some(OsStr::new("main"))) {
+                if !job.single_library && (converted.main || stem == Some(OsStr::new("main"))) {
                     "main.rs"
                 } else {
                     "lib.rs"
                 },
             )
         } else {
-            relative.with_extension("rs")
+            job.relative.with_extension("rs")
         };
-        definitions.extend(converted.traits.definitions.drain(..));
-        has_send_bound |= converted.traits.send_bound;
-        pending.push(PendingFile {
-            display: display.to_owned(),
-            relative: relative.to_path_buf(),
-            target,
-            crate_root,
-            custom,
-            is_rt,
-            converted,
-        });
+        (
+            PendingFile {
+                display: job.display,
+                relative: job.relative,
+                target,
+                crate_root: job.crate_root,
+                custom: job.custom,
+                is_rt: job.is_rt,
+                converted,
+            },
+            local_nested,
+        )
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let job_results: Vec<(PendingFile, Vec<String>)> = {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(jobs.len() / 8)
+            .min(8);
+        if jobs.len() >= 16 && workers > 1 {
+            let chunk_size = jobs.len().div_ceil(workers);
+            let mut chunks: Vec<Vec<SourceJob>> = Vec::with_capacity(workers);
+            let mut iter = jobs.into_iter();
+            loop {
+                let batch: Vec<SourceJob> = iter.by_ref().take(chunk_size).collect();
+                if batch.is_empty() {
+                    break;
+                }
+                chunks.push(batch);
+            }
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = chunks
+                    .into_iter()
+                    .map(|batch| {
+                        let f = &run_job;
+                        scope.spawn(move || batch.into_iter().map(f).collect::<Vec<_>>())
+                    })
+                    .collect();
+                let mut combined = Vec::new();
+                for handle in handles {
+                    combined.extend(handle.join().expect("converter worker thread panicked"));
+                }
+                combined
+            })
+        } else {
+            jobs.into_iter().map(run_job).collect()
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let job_results: Vec<(PendingFile, Vec<String>)> = jobs.into_iter().map(run_job).collect();
+
+    for (mut item, local_nested) in job_results {
+        referenced_nested.extend(local_nested);
+        definitions.extend(item.converted.traits.definitions.drain(..));
+        has_send_bound |= item.converted.traits.send_bound;
+        pending.push(item);
     }
 
     // Discover files loaded via `#[path = "..."]` / `#[cfg_attr(..., path = "...")]`
@@ -763,11 +901,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             traits: Default::default(),
                             rust: String::new(),
                             main: false,
-                            findings: vec![convert::Finding {
-                                line: 1,
-                                disposition: Disposition::Rejected,
-                                message: format!("Cannot read source as UTF-8: {error}."),
-                            }],
+                            findings: vec![convert::Finding::simple(
+                                1,
+                                Disposition::Rejected,
+                                format!("Cannot read source as UTF-8: {error}."),
+                            )],
                             modules: Vec::new(),
                             module_refs: Vec::new(),
                         },
@@ -786,14 +924,14 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 if eligible_nested.contains_key(name) {
                                     referenced_nested.insert(name.clone());
                                 } else {
-                                    converted.findings.push(convert::Finding {
+                                    converted.findings.push(convert::Finding::simple(
                                         line,
-                                        disposition: Disposition::Rejected,
-                                        message: format!(
+                                        Disposition::Rejected,
+                                        format!(
                                             "uses crate `{name}` from {}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency.",
                                             slash(root)
                                         ),
-                                    });
+                                    ));
                                 }
                             }
                         }
@@ -889,33 +1027,33 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 "mod {shown}; refers to another file; convert the crate directory instead of this single file."
                             )
                         };
-                        converted.findings.push(convert::Finding {
+                        converted.findings.push(convert::Finding::simple(
                             line,
-                            disposition: Disposition::Rejected,
+                            Disposition::Rejected,
                             message,
-                        });
+                        ));
                     } else if !name.is_ascii() {
                         let shown = display_path.join("::");
                         if has_file_mod && has_dir_mod {
-                            converted.findings.push(convert::Finding {
+                            converted.findings.push(convert::Finding::simple(
                                 line,
-                                disposition: Disposition::Rejected,
-                                message: format!(
+                                Disposition::Rejected,
+                                format!(
                                     "mod {shown}; is ambiguous because both {} and {} exist under the source root.",
                                     slash(&file_mod),
                                     slash(&dir_mod)
                                 ),
-                            });
+                            ));
                         } else if has_file_mod && targets_with_submods.contains(&file_mod) {
-                            converted.findings.push(convert::Finding {
+                            converted.findings.push(convert::Finding::simple(
                                 line,
-                                disposition: Disposition::Rejected,
-                                message: format!(
+                                Disposition::Rejected,
+                                format!(
                                     "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {} to {} or rename the module to ASCII.",
                                     slash(&file_mod),
                                     slash(&dir_mod)
                                 ),
-                            });
+                            ));
                         } else {
                             let chosen = if has_file_mod { file_mod } else { dir_mod };
                             let explicit_base =
@@ -928,21 +1066,21 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 .filter(|s| !s.is_empty() && !s.chars().any(char::is_control));
                             if let Some(rel_path) = rel_str {
                                 non_ascii_mod_paths.push((display_path, rel_path.clone()));
-                                converted.findings.push(convert::Finding {
+                                converted.findings.push(convert::Finding::simple(
                                     line,
-                                    disposition: Disposition::Lowered,
-                                    message: format!(
+                                    Disposition::Lowered,
+                                    format!(
                                         "Added #[path = \"{rel_path}\"] on non-ASCII `mod {shown};` so rustc can load the module file (E0754)."
                                     ),
-                                });
+                                ));
                             } else {
-                                converted.findings.push(convert::Finding {
+                                converted.findings.push(convert::Finding::simple(
                                     line,
-                                    disposition: Disposition::Rejected,
-                                    message: format!(
+                                    Disposition::Rejected,
+                                    format!(
                                         "mod {shown}; has a non-ASCII name that rustc rejects without #[path] (E0754); rename the module to ASCII or specify #[path]."
                                     ),
-                                });
+                                ));
                             }
                         }
                     }
@@ -957,13 +1095,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 } => {
                     if !kind_is_dir {
                         let shown = display_path.join("::");
-                        converted.findings.push(convert::Finding {
+                        converted.findings.push(convert::Finding::simple(
                             line,
-                            disposition: Disposition::Rejected,
-                            message: format!(
+                            Disposition::Rejected,
+                            format!(
                                 "mod {shown}; with #[path = {raw_path:?}] refers to another file; convert the crate directory instead of this single file."
                             ),
-                        });
+                        ));
                         continue;
                     }
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
@@ -971,22 +1109,22 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     };
                     match normalize_local_path(&dir, &raw_path, false) {
                         Err(reason) => {
-                            converted.findings.push(convert::Finding {
-                                line: attr_line,
-                                disposition: Disposition::Rejected,
-                                message: format!("Unsupported #[path = {raw_path:?}]: {reason}."),
-                            });
+                            converted.findings.push(convert::Finding::simple(
+                                attr_line,
+                                Disposition::Rejected,
+                                format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                            ));
                         }
                         Ok(norm) => {
                             if !rs_relatives.contains(&norm) {
-                                converted.findings.push(convert::Finding {
-                                    line: attr_line,
-                                    disposition: Disposition::Rejected,
-                                    message: format!(
+                                converted.findings.push(convert::Finding::simple(
+                                    attr_line,
+                                    Disposition::Rejected,
+                                    format!(
                                         "#[path = {raw_path:?}] target {} was not found as a .rs or local module file under the source root.",
                                         slash(&norm)
                                     ),
-                                });
+                                ));
                             }
                         }
                     }
@@ -1001,13 +1139,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 } => {
                     if !kind_is_dir {
                         let shown = display_path.join("::");
-                        converted.findings.push(convert::Finding {
+                        converted.findings.push(convert::Finding::simple(
                             line,
-                            disposition: Disposition::Rejected,
-                            message: format!(
+                            Disposition::Rejected,
+                            format!(
                                 "mod {shown}; refers to another file; convert the crate directory instead of this single file."
                             ),
-                        });
+                        ));
                         continue;
                     }
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
@@ -1019,13 +1157,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         match normalize_local_path(&dir, raw_path, false) {
                             Err(reason) => {
                                 any_invalid = true;
-                                converted.findings.push(convert::Finding {
-                                    line: *attr_line,
-                                    disposition: Disposition::Rejected,
-                                    message: format!(
-                                        "Unsupported #[path = {raw_path:?}]: {reason}."
-                                    ),
-                                });
+                                converted.findings.push(convert::Finding::simple(
+                                    *attr_line,
+                                    Disposition::Rejected,
+                                    format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                                ));
                             }
                             Ok(norm) => {
                                 if rs_relatives.contains(&norm) {
@@ -1044,13 +1180,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         });
                         if !fallback_found {
                             let shown = display_path.join("::");
-                            converted.findings.push(convert::Finding {
+                            converted.findings.push(convert::Finding::simple(
                                 line,
-                                disposition: Disposition::Rejected,
-                                message: format!(
+                                Disposition::Rejected,
+                                format!(
                                     "mod {shown}; has no matching local module file for any conditional #[path] target under the source root."
                                 ),
-                            });
+                            ));
                         }
                     }
                 }
@@ -1063,34 +1199,34 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         continue;
                     };
                     if let Err(reason) = normalize_local_path(&dir, &raw_path, true) {
-                        converted.findings.push(convert::Finding {
+                        converted.findings.push(convert::Finding::simple(
                             line,
-                            disposition: Disposition::Rejected,
-                            message: format!("Unsupported #[path = {raw_path:?}]: {reason}."),
-                        });
+                            Disposition::Rejected,
+                            format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                        ));
                     }
                 }
             }
         }
         for (line, name) in converted.traits.objects {
             if definitions.contains(&name) {
-                converted.findings.push(convert::Finding {
+                converted.findings.push(convert::Finding::simple(
                     line,
-                    disposition: Disposition::Rejected,
-                    message: format!("dyn {name} is not dyn-compatible because trait {name} declares an async fn. Return Pin<Box<dyn Future<Output = T> + '_>> or use async-trait."),
-                });
+                    Disposition::Rejected,
+                    format!("dyn {name} is not dyn-compatible because trait {name} declares an async fn. Return Pin<Box<dyn Future<Output = T> + '_>> or use async-trait."),
+                ));
             }
         }
         if has_send_bound {
             for issue in converted.traits.async_send_issues {
-                converted.findings.push(convert::Finding {
-                    line: issue.await_line,
-                    disposition: Disposition::Rejected,
-                    message: format!(
+                converted.findings.push(convert::Finding::simple(
+                    issue.await_line,
+                    Disposition::Rejected,
+                    format!(
                         "Rust's async Send check treats `mut {}` (holding non-Send `{}`) as live across `.await` because it is reassigned on line {}, unlike Rattle's precise liveness; shadow it with a fresh `let` binding or move it into an inner block before `.await`.",
                         issue.name, issue.non_send_type, issue.assign_line
                     ),
-                });
+                ));
             }
         }
         if !non_ascii_mod_paths.is_empty()
@@ -1103,45 +1239,47 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             match convert::insert_mod_path_attrs(&converted.rust, &non_ascii_mod_paths) {
                 Ok(updated) => converted.rust = updated,
                 Err(error) => {
-                    converted.findings.push(convert::Finding {
-                        line: 1,
-                        disposition: Disposition::Rejected,
-                        message: format!(
+                    converted.findings.push(convert::Finding::simple(
+                        1,
+                        Disposition::Rejected,
+                        format!(
                             "Generated Rust did not parse after inserting #[path] on non-ASCII module: {error}."
                         ),
-                    });
+                    ));
                 }
             }
         }
         converted.findings.sort_by_key(|item| item.line);
         let mut failed = false;
+        let display_slash = slash(display);
         for finding in converted.findings {
-            located.push(Entry {
-                file: slash(display),
-                line: Some(finding.line),
-                label: finding.disposition.label(),
-                message: finding.message.clone(),
-            });
             entries.push_str(&format!(
                 "    {}:{}: {} [{}]\n",
-                slash(display),
+                display_slash,
                 finding.line,
                 finding.message,
                 finding.disposition.label()
             ));
             failed |= finding.disposition == Disposition::Rejected;
+            located.push(Entry {
+                file: display_slash.clone(),
+                line: Some(finding.line),
+                col: finding.col,
+                snippet: finding.snippet,
+                label: finding.disposition.label(),
+                message: finding.message,
+            });
         }
         if destinations.get(&target).is_some_and(|count| *count > 1) {
-            located.push(Entry {
-                file: slash(display),
-                line: Some(1),
-                label: "rejected",
-                message: format!("multiple sources map to src/{}.", slash(&target)),
-            });
+            let target_slash = slash(&target);
+            located.push(Entry::simple(
+                display_slash.clone(),
+                Some(1),
+                "rejected",
+                format!("multiple sources map to src/{target_slash}."),
+            ));
             entries.push_str(&format!(
-                "    {}:1: multiple sources map to src/{}. [rejected]\n",
-                slash(display),
-                slash(&target)
+                "    {display_slash}:1: multiple sources map to src/{target_slash}. [rejected]\n",
             ));
             failed = true;
         }
@@ -1151,13 +1289,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 manifest.push_str(&section.replace("PACKAGE", &package));
             } else {
                 let msg = "Cargo target path needs UTF-8 without control characters.";
-                located.push(Entry {
-                    file: slash(display),
-                    line: Some(1),
-                    label: "rejected",
-                    message: msg.into(),
-                });
-                entries.push_str(&format!("    {}:1: {msg} [rejected]\n", slash(display)));
+                located.push(Entry::simple(
+                    display_slash.clone(),
+                    Some(1),
+                    "rejected",
+                    msg,
+                ));
+                entries.push_str(&format!("    {display_slash}:1: {msg} [rejected]\n"));
                 failed = true;
             }
         }
@@ -1165,33 +1303,19 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             blocked += 1;
         } else {
             migrated += 1;
-            entries.push_str(&format!(
-                "    {} -> src/{}\n",
-                slash(display),
-                slash(&target)
-            ));
+            entries.push_str(&format!("    {display_slash} -> src/{}\n", slash(&target)));
             output.push((target, converted.rust));
         }
     }
     if !saw_source {
         project_issues += 1;
         let msg = "no .rt or .rs source files found.";
-        located.push(Entry {
-            file: ".".into(),
-            line: Some(1),
-            label: "rejected",
-            message: msg.into(),
-        });
+        located.push(Entry::simple(".", Some(1), "rejected", msg));
         entries.push_str(&format!("    .:1: {msg} [rejected]\n"));
     } else if kind_is_dir && custom_root.is_none() && !has_root(&all, base) {
         project_issues += 1;
         let msg = "directory needs a conventional main/lib entry or exactly one top-level source in the selected source root.";
-        located.push(Entry {
-            file: ".".into(),
-            line: Some(1),
-            label: "rejected",
-            message: msg.into(),
-        });
+        located.push(Entry::simple(".", Some(1), "rejected", msg));
         entries.push_str(&format!("    .:1: {msg} [rejected]\n"));
     }
     if kind_is_dir {
@@ -1215,15 +1339,15 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             if disposition == Disposition::Rejected {
                 project_issues += 1;
             }
-            located.push(Entry {
-                file: "BUILD.bazel".into(),
-                line: Some(line),
-                label: disposition.label(),
-                message: message.clone(),
-            });
             entries.push_str(&format!(
                 "    BUILD.bazel:{line}: {message} [{}]\n",
                 disposition.label()
+            ));
+            located.push(Entry::simple(
+                "BUILD.bazel",
+                Some(line),
+                disposition.label(),
+                message,
             ));
         }
 
@@ -1240,13 +1364,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     project_issues += 1;
                     let file = slash(&sub_root.join("BUILD.bazel"));
                     let msg = format!("Cannot read nested BUILD.bazel as UTF-8: {err}.");
-                    located.push(Entry {
-                        file: file.clone(),
-                        line: Some(1),
-                        label: "rejected",
-                        message: msg.clone(),
-                    });
                     entries.push_str(&format!("    {file}:1: {msg} [rejected]\n"));
+                    located.push(Entry::simple(file, Some(1), "rejected", msg));
                     continue;
                 }
                 None => None,
@@ -1277,6 +1396,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 located.push(Entry {
                     file: prefixed,
                     line: entry.line,
+                    col: entry.col,
+                    snippet: entry.snippet,
                     label: entry.label,
                     message: entry.message,
                 });
@@ -1308,13 +1429,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     "Converted local nested library crate `{name}` from {sub_prefix}/ to Cargo path dependency {}/.",
                     slash(&crate_dir)
                 );
-                located.push(Entry {
-                    file: format!("{sub_prefix}/src/lib.rs"),
-                    line: Some(1),
-                    label: "lowered",
-                    message: msg.clone(),
-                });
                 entries.push_str(&format!("    {sub_prefix}/: {msg} [lowered]\n"));
+                located.push(Entry::simple(
+                    format!("{sub_prefix}/src/lib.rs"),
+                    Some(1),
+                    "lowered",
+                    msg,
+                ));
                 converted_deps.push(name);
             } else {
                 blocked += sub_migration.counts[1];
@@ -1327,13 +1448,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let msg = format!(
                         "nested library crate `{name}` under {sub_prefix}/ did not produce src/lib.rs."
                     );
-                    located.push(Entry {
-                        file: format!("{sub_prefix}/"),
-                        line: Some(1),
-                        label: "rejected",
-                        message: msg.clone(),
-                    });
                     entries.push_str(&format!("    {sub_prefix}/:1: {msg} [rejected]\n"));
+                    located.push(Entry::simple(
+                        format!("{sub_prefix}/"),
+                        Some(1),
+                        "rejected",
+                        msg,
+                    ));
                 }
             }
         }
@@ -1889,5 +2010,63 @@ errors_test(
         assert!(md.contains("`src/bad.rt:1`"), "{md}");
         assert!(md.contains("`src/bad.rt:2`"), "{md}");
         assert!(md.contains("### `proofs/spec.antt`"), "{md}");
+    }
+
+    #[test]
+    fn parallel_multi_file_conversion_is_deterministic_and_preserves_col_snippets() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        let mut files = Vec::new();
+        let mut main_src = String::from("#![dialect(Rust)]\n");
+        for i in 0..16 {
+            main_src.push_str(&format!("mod m_{i:02};\n"));
+            files.push(SourceFile {
+                path: PathBuf::from(format!("src/m_{i:02}.rt")),
+                text: Ok(format!(
+                    "#[inline]\npub fn val_{i:02}() -> u32 {{ {} }}\n",
+                    i + 1
+                )),
+            });
+        }
+        main_src.push_str("fn main() { let _ = m_00::val_00(); }\n");
+        files.push(SourceFile {
+            path: PathBuf::from("src/main.rt"),
+            text: Ok(main_src),
+        });
+
+        let run1 = migrate(
+            Input {
+                directory: true,
+                files: files
+                    .iter()
+                    .map(|f| SourceFile {
+                        path: f.path.clone(),
+                        text: f.text.clone(),
+                    })
+                    .collect(),
+                build_bazel: None,
+                package: "par_demo".into(),
+            },
+            Mode::Strict,
+        );
+        let run2 = migrate(
+            Input {
+                directory: true,
+                files,
+                build_bazel: None,
+                package: "par_demo".into(),
+            },
+            Mode::Strict,
+        );
+        assert!(run1.write);
+        assert_eq!(run1.files.len(), 17);
+        assert_eq!(run1.report, run2.report);
+        assert_eq!(run1.manifest, run2.manifest);
+        assert_eq!(run1.files, run2.files);
+        let first_entry = run1.entries.first().expect("expected entries");
+        assert_eq!(first_entry.col, Some(1));
+        assert!(first_entry.snippet.is_some());
     }
 }

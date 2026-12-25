@@ -90,11 +90,14 @@ try {
   check(await js(`!document.getElementById('out-gutter').hidden && document.querySelectorAll('#out-gutter .changed').length >= 1 && !document.getElementById('out').textContent.startsWith('1')`), 'shows separate output line-number gutter without polluting Rust text');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
   check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
-  check(await js(`!document.getElementById('readiness').hidden && document.getElementById('readiness-pct').textContent.includes('100%') && document.getElementById('readiness-reviews').textContent.includes('2')`), 'shows readiness strip with 100% ready and review item count');
+  check(await js(`!document.getElementById('readiness').hidden && document.getElementById('readiness-pct').textContent.includes('100%') && document.getElementById('readiness-reviews').textContent.includes('2') && document.getElementById('readiness-fill').style.width === '100%'`), 'shows readiness strip with 100% ready, progress bar, and review item count');
   await js(`document.getElementById('readiness-reviews').click()`);
-  check(await js(`document.querySelectorAll('#problems li.review').length >= 1 && document.getElementById('problems').textContent.includes('dialect(Rust)')`), 'clicking review pill toggles automated rewrite items');
-  await js(`document.getElementById('readiness-reviews').click()`);
-  check(await js(`document.querySelectorAll('#problems li').length === 0`), 'clicking review pill again collapses review list');
+  check(await js(`document.querySelectorAll('#problems li.review').length >= 1 && document.getElementById('problems').textContent.includes('dialect(Rust)') && !document.getElementById('readiness-collapse').hidden`), 'clicking review pill toggles automated rewrite items and shows collapse control');
+  await js(`document.querySelector('#problems li.review').click()`);
+  await until(`document.querySelector('#highlight .ln.jump-target') && document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`, 'jump highlight on clicked review item');
+  check(await js(`document.querySelector('#gutter .g-ln.jump-target')?.dataset.line === '1'`), 'clicking diagnostic item highlights target line in editor and gutter');
+  await js(`document.getElementById('readiness-collapse').click()`);
+  check(await js(`document.querySelectorAll('#problems li').length === 0 && document.getElementById('readiness-collapse').hidden`), 'clicking collapse button hides diagnostic list');
   await js(`(() => {
     window.__copiedMd = '';
     Object.defineProperty(navigator, 'clipboard', {
@@ -120,7 +123,62 @@ try {
   check(JSON.stringify(badLines) === '[3,5]', `highlights rejected lines 3 and 5 (got ${badLines})`);
   check(await js(`[...document.querySelectorAll('#gutter .bad')].map(e => e.textContent).join()`) === '3,5', 'gutter marks lines 3 and 5');
   check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
-  check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2')`), 'blocked contract shows 0% ready and 2 blockers in readiness strip');
+  check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2') && document.getElementById('readiness-fill').style.width === '0%'`), 'blocked contract shows 0% ready, progress bar, and 2 blockers in readiness strip');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  check(await js(`(() => {
+    const parse = (s) => {
+      const m = s.match(/rgba?\\(([^)]+)\\)/);
+      if (!m) return [0, 0, 0, 0];
+      const p = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
+      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+    };
+    const blend = (fg, bg) => [0, 1, 2].map((i) => Math.round(fg[i] * fg[3] + bg[i] * (1 - fg[3]))).concat(1);
+    const effBg = (el) => {
+      const stack = [];
+      for (let cur = el; cur; cur = cur.parentElement) {
+        const c = parse(getComputedStyle(cur).backgroundColor);
+        if (c[3] > 0) stack.push(c);
+      }
+      let bg = [255, 255, 255, 1];
+      for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
+      return bg;
+    };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (el) => { const bg = effBg(el); const fg = parse(getComputedStyle(el).color); const f = fg[3] < 1 ? blend(fg, bg) : fg; const l1 = lum(f); const l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+    return ratio(document.getElementById('readiness-pct')) >= 4.5 && ratio(document.getElementById('readiness-blockers')) >= 4.5;
+  })()`), 'readiness blocker pills meet WCAG AA >= 4.5:1 contrast in light theme');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  check(await js(`(() => {
+    const parse = (s) => {
+      const m = s.match(/rgba?\\(([^)]+)\\)/);
+      if (!m) return [0, 0, 0, 0];
+      const p = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
+      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+    };
+    const blend = (fg, bg) => [0, 1, 2].map((i) => Math.round(fg[i] * fg[3] + bg[i] * (1 - fg[3]))).concat(1);
+    const effBg = (el) => {
+      const stack = [];
+      for (let cur = el; cur; cur = cur.parentElement) {
+        const c = parse(getComputedStyle(cur).backgroundColor);
+        if (c[3] > 0) stack.push(c);
+      }
+      let bg = [11, 11, 14, 1];
+      for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
+      return bg;
+    };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (el) => { const bg = effBg(el); const fg = parse(getComputedStyle(el).color); const f = fg[3] < 1 ? blend(fg, bg) : fg; const l1 = lum(f); const l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+    return ratio(document.getElementById('readiness-pct')) >= 4.5 && ratio(document.getElementById('readiness-blockers')) >= 4.5;
+  })()`), 'readiness blocker pills meet WCAG AA >= 4.5:1 contrast in dark theme');
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await js(`document.querySelectorAll('#problems li')[1].click()`);
+  await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
+  check(await js(`document.getElementById('problems').querySelector('li.selected')?.dataset.line === '5' && document.querySelector('#problems li.selected .entry-snippet')?.textContent.includes('ensures')`), 'clicking blocker highlights line 5 with snippet preview');
+  // Clicking a quoted diagnostic (#[total]) must preserve selection across full re-renders (no quote breakout in data-key).
+  await js(`document.querySelectorAll('#problems li')[0].click()`);
+  await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '3'`, 'jump to quoted blocker line 3');
+  await js(`document.getElementById('readiness-blockers').click(); document.getElementById('readiness-blockers').click();`);
+  check(await js(`document.querySelectorAll('#problems li.selected').length === 1 && document.querySelector('#problems li.selected')?.dataset.line === '3' && document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`), 'quoted diagnostic (#[total]) preserves selected and aria-current after re-render');
   await shot('playground-1280-light-error.png', 'light', 1280);
   await js(`(() => { const r = document.querySelector('input[name=mode][value=audit]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
   await until(`document.getElementById('status').textContent.includes('Audit')`, 'audit mode');
@@ -153,6 +211,18 @@ try {
   await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("hi"); }\\n'; a.dispatchEvent(new Event('input')); })()`);
   await until(`document.getElementById('status').classList.contains('ok')`, 'edited code converts');
   check(await js(`document.querySelectorAll('#highlight .ln.bad').length`) === 0, 'editing to valid code clears highlights');
+
+  // Attribute-injection guard: quotes and attribute bait in Rattle attributes must stay escaped inside data-key/HTML.
+  await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\n#[total( hidden onclick="alert(1)" data-x=\\'1\\' )]\\nfn main() {}\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until(`document.getElementById('status').classList.contains('bad') && document.querySelectorAll('#problems li').length >= 1`, 'attribute bait rejected');
+  check(await js(`(() => {
+    const li = document.querySelector('#problems li');
+    return !!li && !li.hidden && !li.hasAttribute('hidden') && !li.hasAttribute('onclick') && !li.hasAttribute('data-x') && li.dataset.key.includes('hidden');
+  })()`), 'attribute bait in diagnostics cannot inject hidden/onclick/data-x attributes onto li');
+  await js(`document.querySelector('#problems li').click()`);
+  await until(`document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`, 'select attribute-bait diagnostic');
+  await js(`document.getElementById('readiness-blockers').click(); document.getElementById('readiness-blockers').click();`);
+  check(await js(`document.querySelectorAll('#problems li.selected').length === 1 && document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`), 'attribute-bait diagnostic keeps selected state across re-render');
 
   // 5. Zip download: unpack and compare with the CLI on the same input.
   await js(`(() => { const r = document.querySelector('input[name=mode][value=strict]'); r.checked = true; r.dispatchEvent(new Event('change')); const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()`);

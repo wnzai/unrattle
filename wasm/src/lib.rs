@@ -1,9 +1,10 @@
 //! Browser entry point for the Playground. It calls the same
 //! `unrattle::project::migrate` as the CLI; this file only adapts JSON.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, json_quote, slash};
+use unrattle::project::{self, Input, SourceFile, push_json_quoted, slash};
 use wasm_bindgen::prelude::*;
 
 fn mode(name: &str) -> Result<Mode, String> {
@@ -45,32 +46,97 @@ pub fn migrate_json(
         mode(mode_name)?,
     );
     let readiness = migration.readiness();
-    let readiness_md = migration.readiness_markdown();
-    let generated: Vec<String> = migration
+    let readiness_md = project::Migration::readiness_markdown_from(&readiness);
+
+    // Pre-size a single JSON output buffer to avoid intermediate Vec<String>
+    // allocations and double copies across WASM linear memory.
+    let files_bytes: usize = migration
         .files
         .iter()
-        .map(|(path, rust)| format!("[{},{}]", json_quote(&slash(path)), json_quote(rust)))
-        .collect();
-    let extra: Vec<String> = migration
+        .map(|(_, rust)| rust.len() + 64)
+        .sum();
+    let extra_bytes: usize = migration
         .extra_files
         .iter()
-        .map(|(path, text)| format!("[{},{}]", json_quote(&slash(path)), json_quote(text)))
-        .collect();
-    let entries: Vec<String> = migration
-        .entries
-        .iter()
-        .map(|entry| {
-            format!(
-                "{{\"file\":{},\"line\":{},\"label\":{},\"message\":{}}}",
-                json_quote(&entry.file),
-                entry.line.map_or("null".into(), |line| line.to_string()),
-                json_quote(entry.label),
-                json_quote(&entry.message)
-            )
-        })
-        .collect();
-    let readiness_json = format!(
-        "{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":{}}}",
+        .map(|(_, text)| text.len() + 64)
+        .sum();
+    let cap = 512
+        + migration.summary.len()
+        + migration.report.len()
+        + migration.manifest.len()
+        + readiness_md.len()
+        + files_bytes
+        + extra_bytes
+        + migration.entries.len() * 140;
+    let mut out = String::with_capacity(cap);
+
+    let _ = write!(out, "{{\"write\":{},\"summary\":", migration.write);
+    push_json_quoted(&mut out, &migration.summary);
+    let _ = write!(out, ",\"counts\":{:?},\"report\":", migration.counts);
+    push_json_quoted(&mut out, &migration.report);
+    out.push_str(",\"manifest\":");
+    push_json_quoted(&mut out, &migration.manifest);
+
+    out.push_str(",\"files\":[");
+    for (idx, (path, rust)) in migration.files.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push('[');
+        push_json_quoted(&mut out, &slash(path));
+        out.push(',');
+        push_json_quoted(&mut out, rust);
+        out.push(']');
+    }
+
+    out.push_str("],\"extra_files\":[");
+    for (idx, (path, text)) in migration.extra_files.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push('[');
+        push_json_quoted(&mut out, &slash(path));
+        out.push(',');
+        push_json_quoted(&mut out, text);
+        out.push(']');
+    }
+
+    out.push_str("],\"entries\":[");
+    for (idx, entry) in migration.entries.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"file\":");
+        push_json_quoted(&mut out, &entry.file);
+        out.push_str(",\"line\":");
+        match entry.line {
+            Some(line) => {
+                let _ = write!(out, "{line}");
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"col\":");
+        match entry.col {
+            Some(col) => {
+                let _ = write!(out, "{col}");
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"snippet\":");
+        match &entry.snippet {
+            Some(snippet) => push_json_quoted(&mut out, snippet),
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"label\":");
+        push_json_quoted(&mut out, entry.label);
+        out.push_str(",\"message\":");
+        push_json_quoted(&mut out, &entry.message);
+        out.push('}');
+    }
+
+    let _ = write!(
+        out,
+        "],\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
         readiness.ready_to_compile,
         readiness.convertible_files,
         readiness.blocked_files,
@@ -80,20 +146,10 @@ pub fn migrate_json(
         readiness.convertible_pct,
         readiness.review_items,
         readiness.blocker_items,
-        json_quote(&readiness_md)
     );
-    Ok(format!(
-        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}],\"readiness\":{}}}",
-        migration.write,
-        json_quote(&migration.summary),
-        migration.counts,
-        json_quote(&migration.report),
-        json_quote(&migration.manifest),
-        generated.join(","),
-        extra.join(","),
-        entries.join(","),
-        readiness_json
-    ))
+    push_json_quoted(&mut out, &readiness_md);
+    out.push_str("}}");
+    Ok(out)
 }
 
 #[wasm_bindgen]
@@ -358,7 +414,9 @@ mod tests {
         assert!(
             unicode_ok.contains("\"ready_to_compile\":true")
                 && unicode_ok.contains("\"convertible_pct\":100")
-                && unicode_ok.contains("# UnRattle Migration Readiness"),
+                && unicode_ok.contains("# UnRattle Migration Readiness")
+                && unicode_ok.contains("\"col\":1")
+                && unicode_ok.contains("\"snippet\":\"#![dialect(Rust)]\""),
             "{unicode_ok}"
         );
     }

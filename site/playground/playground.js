@@ -17,7 +17,7 @@ const state = {
   lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
-  mode: 'strict', tab: 'rust', result: null, problemView: 'blockers',
+  mode: 'strict', tab: 'rust', result: null, problemView: 'blockers', selectedProblem: null,
 };
 const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
@@ -240,7 +240,7 @@ async function loadConverter() {
 
 // ---------- highlighting ----------
 const KEYWORDS = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while requires ensures ghost'.split(' '));
-const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 function highlightLine(line) {
   return line.replace(/(\/\/.*$)|(\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"?)|(#!?\[[^\]]*\]?)|([A-Za-z_][A-Za-z0-9_]*)|([^A-Za-z_"#/]+|.)/g,
     (m, lc, bc, st, at, id, other) => {
@@ -260,9 +260,10 @@ function render(text, badLines, changedLines = new Set()) {
   }).join('');
   $('gutter').innerHTML = lines.map((_, i) => {
     const n = i + 1;
-    if (badLines.has(n)) return `<span class="bad" title="${t().review}">${n}</span>`;
-    if (changedLines.has(n)) return `<span class="changed" title="${t().review}">${n}</span>`;
-    return `${n}`;
+    const title = escape(t().review);
+    if (badLines.has(n)) return `<span class="g-ln bad" data-line="${n}" title="${title}">${n}</span>`;
+    if (changedLines.has(n)) return `<span class="g-ln changed" data-line="${n}" title="${title}">${n}</span>`;
+    return `<span class="g-ln" data-line="${n}">${n}</span>`;
   }).join('\n');
   const input = $('input');
   input.style.height = '0';
@@ -316,6 +317,10 @@ function computeReadiness(result) {
   };
 }
 
+function problemKey(e) {
+  return `${e.file}:${e.line ?? 0}:${e.col ?? 0}:${e.label}:${e.message}`;
+}
+
 function renderProblemsAndReadiness() {
   const r = state.result;
   const strip = $('readiness');
@@ -330,30 +335,10 @@ function renderProblemsAndReadiness() {
 
   if (state.problemView === 'blockers' && problems.length === 0) {
     state.problemView = 'none';
-  } else if (state.problemView === 'none' && problems.length > 0) {
+  } else if (state.problemView === 'none' && problems.length > 0 && state.problemView !== 'collapsed') {
     state.problemView = 'blockers';
   } else if (state.problemView === 'reviews' && reviews.length === 0) {
     state.problemView = problems.length > 0 ? 'blockers' : 'none';
-  }
-
-  if (strip) {
-    const pctEl = $('readiness-pct');
-    const blockBtn = $('readiness-blockers');
-    const revBtn = $('readiness-reviews');
-    pctEl.textContent = format(t().readyPct, [info.convertible_pct, info.convertible_files, info.total_source_files]);
-    pctEl.className = info.ready_to_compile ? 'pill ok' : 'pill bad';
-
-    blockBtn.textContent = format(t().blockersCount, [problems.length]);
-    blockBtn.className = problems.length ? 'pill pill-btn bad' : 'pill pill-btn';
-    blockBtn.disabled = problems.length === 0;
-    blockBtn.setAttribute('aria-pressed', String(state.problemView === 'blockers'));
-
-    revBtn.textContent = format(t().reviewsCount, [reviews.length]);
-    revBtn.className = reviews.length ? 'pill pill-btn info' : 'pill pill-btn';
-    revBtn.disabled = reviews.length === 0;
-    revBtn.setAttribute('aria-pressed', String(state.problemView === 'reviews'));
-
-    strip.hidden = false;
   }
 
   const active = state.problemView === 'blockers'
@@ -361,18 +346,64 @@ function renderProblemsAndReadiness() {
     : state.problemView === 'reviews'
       ? reviews
       : [];
-  const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)));
+
+  if (strip) {
+    const fillEl = $('readiness-fill');
+    const pctEl = $('readiness-pct');
+    const blockBtn = $('readiness-blockers');
+    const revBtn = $('readiness-reviews');
+    const collapseBtn = $('readiness-collapse');
+    const readinessTone = info.ready_to_compile ? 'ok' : info.convertible_pct > 0 ? 'partial' : 'bad';
+
+    if (fillEl) {
+      fillEl.style.width = `${Math.max(0, Math.min(100, info.convertible_pct))}%`;
+      fillEl.className = readinessTone;
+    }
+
+    pctEl.textContent = format(t().readyPct, [info.convertible_pct, info.convertible_files, info.total_source_files]);
+    pctEl.className = `pill status-pill ${readinessTone}`;
+
+    const blockersOpen = state.problemView === 'blockers' && problems.length > 0;
+    blockBtn.textContent = format(t().blockersCount, [problems.length]);
+    blockBtn.className = problems.length ? 'pill pill-btn bad' : 'pill pill-btn';
+    blockBtn.disabled = problems.length === 0;
+    blockBtn.setAttribute('aria-pressed', String(blockersOpen));
+    blockBtn.setAttribute('aria-expanded', String(blockersOpen));
+
+    const reviewsOpen = state.problemView === 'reviews' && reviews.length > 0;
+    revBtn.textContent = format(t().reviewsCount, [reviews.length]);
+    revBtn.className = reviews.length ? 'pill pill-btn info' : 'pill pill-btn';
+    revBtn.disabled = reviews.length === 0;
+    revBtn.setAttribute('aria-pressed', String(reviewsOpen));
+    revBtn.setAttribute('aria-expanded', String(reviewsOpen));
+
+    if (collapseBtn) {
+      collapseBtn.hidden = active.length === 0;
+      collapseBtn.setAttribute('aria-label', t().collapseList || 'Collapse list');
+      collapseBtn.title = t().collapseList || 'Collapse list';
+    }
+
+    strip.hidden = false;
+  }
+
+  const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)) || ((a.col ?? 0) - (b.col ?? 0)));
   let prevFile = null;
   $('problems').innerHTML = grouped.map((e) => {
     const isGroupStart = prevFile !== null && prevFile !== e.file;
     prevFile = e.file;
     const isReview = e.label !== 'rejected';
-    const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : ''].filter(Boolean).join(' ');
+    const key = problemKey(e);
+    const isSelected = state.selectedProblem === key;
+    const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : '', isSelected ? 'selected' : ''].filter(Boolean).join(' ');
     const badge = isReview
       ? `<span class="entry-tag">${escape(e.label === 'lowered' ? t().tagLowered : t().tagRetained)}</span>`
       : '';
     const msg = isReview ? e.message : diagnostic(e.message);
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0" data-file="${escape(e.file)}" data-line="${e.line ?? 1}">${badge}<b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(msg)}</li>`;
+    const colHtml = Number.isInteger(e.col) && e.col > 0 ? `<span class="entry-col">:${e.col}</span>` : '';
+    const snippetHtml = e.snippet ? `<code class="entry-snippet">${escape(e.snippet)}</code>` : '';
+    const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
+    const safeLine = Number.isInteger(e.line) ? e.line : 1;
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
   }).join('');
 }
 
@@ -617,6 +648,8 @@ function selectCrate(index) {
   state.directory = c.directory;
   state.build = c.build;
   state.name = c.name;
+  state.problemView = 'blockers';
+  state.selectedProblem = null;
   loadFiles(c.files, c.current);
   $('generated').value = '';
   convert(state.crateResults?.[index] ?? null);
@@ -633,6 +666,8 @@ function loadExample(id) {
   state.directory = ex.directory;
   state.build = ex.build;
   state.name = ex.name;
+  state.problemView = 'blockers';
+  state.selectedProblem = null;
   const draft = exampleDrafts.get(ex.id);
   const files = draft ? draft.files : ex.files;
   const names = Object.keys(files);
@@ -679,7 +714,7 @@ function enableImports() {
       cancelPendingConvert();
       clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
-      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '' });
+      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '', problemView: 'blockers', selectedProblem: null });
       fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
@@ -989,19 +1024,64 @@ async function main() {
   matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
     if (!event.matches && state.tab === 'source') $('tab-rust').click();
   });
+  function lineColToOffset(text, lineNum, colNum) {
+    const targetLine = Math.max(1, Number(lineNum) || 1);
+    const targetCol = Math.max(1, Number(colNum) || 1);
+    let line = 1;
+    let idx = 0;
+    while (line < targetLine && idx < text.length) {
+      const nl = text.indexOf('\n', idx);
+      if (nl === -1) return text.length;
+      idx = nl + 1;
+      line++;
+    }
+    const lineEnd = text.indexOf('\n', idx);
+    const end = lineEnd === -1 ? text.length : lineEnd;
+    return Math.min(end, idx + targetCol - 1);
+  }
+  function focusSourceLine(lineNum, colNum) {
+    const safeLine = Number.parseInt(lineNum, 10) || 1;
+    document.querySelectorAll('#highlight .ln.jump-target, #gutter .g-ln.jump-target').forEach((el) => {
+      el.classList.remove('jump-target', 'jump-pulse');
+    });
+    const lineEl = document.querySelector(`#highlight .ln[data-line="${safeLine}"]`);
+    const gutterEl = document.querySelector(`#gutter .g-ln[data-line="${safeLine}"]`);
+    if (lineEl) {
+      lineEl.classList.add('jump-target', 'jump-pulse');
+      lineEl.scrollIntoView({ block: 'center' });
+    }
+    if (gutterEl) gutterEl.classList.add('jump-target');
+    const input = $('input');
+    if (input) {
+      const pos = lineColToOffset(input.value, safeLine, colNum);
+      try { input.setSelectionRange(pos, pos); } catch {}
+    }
+  }
   function activateProblem(item) {
     if (!item) return;
     const file = item.dataset.file;
+    const lineNum = item.dataset.line;
+    const colNum = item.dataset.col;
+    state.selectedProblem = item.dataset.key || null;
+    document.querySelectorAll('#problems li.selected').forEach((el) => {
+      el.classList.remove('selected');
+      el.removeAttribute('aria-current');
+    });
+    item.classList.add('selected');
+    item.setAttribute('aria-current', 'true');
     if (state.files[file] === undefined) {
       $('tab-report').click();
       return;
     }
     if (file !== state.current) {
-      state.current = file; $('file').value = state.current; $('input').value = state.files[state.current]; convert();
+      state.current = file;
+      if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
+      $('file').value = state.current;
+      $('input').value = state.files[state.current];
+      convert(state.result);
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
-    const line = document.querySelector(`#highlight .ln[data-line="${item.dataset.line}"]`);
-    line?.scrollIntoView({ block: 'center' });
+    requestAnimationFrame(() => focusSourceLine(lineNum, colNum));
   }
   $('problems').addEventListener('click', (e) => activateProblem(e.target.closest('li')));
   $('problems').addEventListener('keydown', (e) => {
@@ -1011,11 +1091,15 @@ async function main() {
     }
   });
   $('readiness-blockers')?.addEventListener('click', () => {
-    state.problemView = state.problemView === 'blockers' ? 'none' : 'blockers';
+    state.problemView = state.problemView === 'blockers' ? 'collapsed' : 'blockers';
     renderProblemsAndReadiness();
   });
   $('readiness-reviews')?.addEventListener('click', () => {
-    state.problemView = state.problemView === 'reviews' ? 'none' : 'reviews';
+    state.problemView = state.problemView === 'reviews' ? 'collapsed' : 'reviews';
+    renderProblemsAndReadiness();
+  });
+  $('readiness-collapse')?.addEventListener('click', () => {
+    state.problemView = 'collapsed';
     renderProblemsAndReadiness();
   });
   $('copy-report')?.addEventListener('click', async () => {

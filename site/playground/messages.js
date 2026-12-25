@@ -72,6 +72,7 @@ export const TEXT = {
     "copiedReport": "Copied Markdown migration report.",
     "tagLowered": "lowered",
     "tagRetained": "retained",
+    "collapseList": "Collapse diagnostics",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -163,6 +164,7 @@ export const TEXT = {
     "copiedReport": "已复制 Markdown 迁移报告。",
     "tagLowered": "已降级",
     "tagRetained": "已保留",
+    "collapseList": "收起诊断列表",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -254,6 +256,7 @@ export const TEXT = {
     "copiedReport": "已複製 Markdown 遷移報告。",
     "tagLowered": "已降級",
     "tagRetained": "已保留",
+    "collapseList": "收合診斷清單",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -345,6 +348,7 @@ export const TEXT = {
     "copiedReport": "Markdown 移行レポートをコピーしました。",
     "tagLowered": "変換済",
     "tagRetained": "保持",
+    "collapseList": "診断リストを折りたたむ",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -436,6 +440,7 @@ export const TEXT = {
     "copiedReport": "Markdown 마이그레이션 리포트를 복사했습니다.",
     "tagLowered": "변환됨",
     "tagRetained": "유지됨",
+    "collapseList": "진단 목록 접기",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -527,6 +532,7 @@ export const TEXT = {
     "copiedReport": "Informe de migración Markdown copiado.",
     "tagLowered": "adaptado",
     "tagRetained": "conservado",
+    "collapseList": "Contraer diagnósticos",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -618,6 +624,7 @@ export const TEXT = {
     "copiedReport": "Markdown-Migrationsbericht kopiert.",
     "tagLowered": "umgeschrieben",
     "tagRetained": "beibehalten",
+    "collapseList": "Diagnoseliste einklappen",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -709,6 +716,7 @@ export const TEXT = {
     "copiedReport": "Rapport de migration Markdown copié.",
     "tagLowered": "converti",
     "tagRetained": "conservé",
+    "collapseList": "Replier la liste",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };
