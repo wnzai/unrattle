@@ -23,12 +23,12 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ ブラウザーで今すぐ試す（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 公式サイト](https://unrattle.online/?lang=ja)** &nbsp;·&nbsp; **[📦 v0.6.7 リリース](https://github.com/wnzai/unrattle/releases/tag/v0.6.7)** &nbsp;·&nbsp; **[⚡ なぜ UnRattle か](#why-unrattle)**
+**[▶ ブラウザーで今すぐ試す（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 公式サイト](https://unrattle.online/?lang=ja)** &nbsp;·&nbsp; **[📦 v0.6.8 リリース](https://github.com/wnzai/unrattle/releases/tag/v0.6.8)** &nbsp;·&nbsp; **[⚡ なぜ UnRattle か](#why-unrattle)**
 
 **[インストール不要のデモ](https://unrattle.pages.dev/playground/) · [初回起動と警告](docs/first-run.md)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.7/scripts/install.sh | sh -s -- v0.6.7
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.8/scripts/install.sh | sh -s -- v0.6.8
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
@@ -81,7 +81,7 @@ Longest word: lighthouse
     <img src="docs/assets/playground-blocker-light.png" width="960" alt="公開中の UnRattle Playground で contract.rt の 3 行目 (#[total]) と 5 行目 (ensures) のブロック箇所を強調表示" />
   </picture>
   <br />
-  <sub>公開中の v0.6.7 Playground での <code>rejected/contract</code>（厳密モード）：3 行目と 5 行目をブロック箇所として特定し、ファイルは書き出しません。</sub>
+  <sub>公開中の v0.6.8 Playground での <code>rejected/contract</code>（厳密モード）：3 行目と 5 行目をブロック箇所として特定し、ファイルは書き出しません。</sub>
 </div>
 
 ```text
@@ -91,9 +91,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **証明は移行されません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle は認識されたブロック箇所をファイル・行番号・理由で報告します。
 
-**[v0.6.7 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.7) · [公式サイト](https://unrattle.online/?lang=ja) ([GitHub Pages ミラー](https://wnzai.github.io/unrattle/?lang=ja)) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（リリース署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.8 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.8) · [公式サイト](https://unrattle.online/?lang=ja) ([GitHub Pages ミラー](https://wnzai.github.io/unrattle/?lang=ja)) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（リリース署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.7
+## `unrattle <target>` · v0.6.8
 
 `--out` を省略すると同じ階層に新しいディレクトリを作成します（`hello` → `hello-rs`、`foo.rt` → `foo-rs`）。URL の場合は作業ディレクトリ内です。既に存在する場合は `--out` で別の場所を指定してください。変換後に `--check` でコンパイルを確認するか `--run` で実行できます。Cargo が失敗するとプロジェクトを残して 1 を返します。どちらも `--audit` と併用できません。
 
@@ -154,7 +154,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | **プライバシー・オフライン** | ローカルツールチェーン | ローカル | **送信 0 B** · 100% ローカル WASM・オフライン CLI・オフライン APK |
 | **ロックインと可搬性** | `.rt` + `BUILD.bazel` に固定 | 標準 Cargo 構成 | **標準 `Cargo.toml` + `src/*.rs` ZIP を即出力** — どこでも実行 |
 
-<sub>すべての数値は実測・再現可能：上流ベンチマークは（<code>anthropics/rattle@3237c14</code>）にて <code>sh scripts/measure-upstream.sh</code> で計測、配布サイズは <code>gh release view v0.6.7</code>、WASM gzip サイズは <code>sh scripts/build-wasm.sh</code> で確認できます。</sub>
+<sub>すべての数値は実測・再現可能：上流ベンチマークは（<code>anthropics/rattle@3237c14</code>）にて <code>sh scripts/measure-upstream.sh</code> で計測、配布サイズは <code>gh release view v0.6.8</code>、WASM gzip サイズは <code>sh scripts/build-wasm.sh</code> で確認できます。</sub>
 
 <a id="quick-start"></a>
 
@@ -167,7 +167,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 変換ツールは単体で動作する実行ファイルです。Linux x86_64 と Apple Silicon 搭載 Mac では次のスクリプトが SHA-256 を検証し、`~/.local/bin` にインストールします。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.7/scripts/install.sh | sh -s -- v0.6.7
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.8/scripts/install.sh | sh -s -- v0.6.8
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -176,7 +176,7 @@ Windows の手順と SHA-256 の検証方法は[導入ガイド](docs/installati
 
 **2. `unrattle new`**
 
-サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 v0.6.7 には `unrattle new` と移行処理の修正が含まれています。 [ソースからビルド](docs/installation.md#install-from-source)
+サンプルを作成するか、`src/main.rt` または `src/lib.rt` のあるクレートを使います。 v0.6.8 には `unrattle new` と移行処理の修正が含まれています。 [ソースからビルド](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
