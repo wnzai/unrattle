@@ -141,11 +141,11 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release converging CLI, WebAssembly Playground, and Android APK on PR #38 with non-ASCII module lowering (E0754), 1:1 structured diagnostic parity, and Playground UX improvements:
+          Patch release converging CLI, WebAssembly Playground, and Android APK on PR #40 with hardened update checks, `unrattle doctor`, and the Migration Readiness Summary:
 
-          - **Non-ASCII out-of-line module lowering (`rustc` E0754)**: automatically adds `#[path = "..."]` on eligible non-ASCII `mod <ident>;` declarations so generated crates compile cleanly with `cargo`, while blocking non-ASCII file modules with out-of-line submodules or ambiguous layouts at exact `file:line` with actionable E0754 guidance.
-          - **Complete structured diagnostics (`migration.entries` parity)**: project-level rejections (no source files, missing `main`/`lib` entry, invalid Cargo target paths) now emit structured `Entry` diagnostics matching `MIGRATION.md` 1:1 across CLI and WASM, and `&pin` lines no longer trigger duplicate parse errors.
-          - **Playground parity & side-by-side UX**: local relative non-`.rs` `#[path = "..."]` targets now import across folder, ZIP, and GitHub imports; added an aligned output line-number gutter (`#out-gutter`), expanded `.diff-note` highlights, keyboard-accessible blocker navigation to `MIGRATION.md`, and complete 8-language diagnostics.
+          - **Timely update checks & `unrattle doctor`**: shortened CLI and Playground auto-check cache TTL from 24 hours to **6 hours**, added `unrattle doctor [--offline] [--json]` to verify release status and local Rust (`>= 1.88`), Cargo, and curl readiness, and upgraded interactive TTY reminders to print a single actionable `stderr` line with the platform-matched upgrade command while staying silent in scripts/CI/`--json`/`--offline`.
+          - **Playground SW update resilience**: added rate-limited `visibilitychange` + `online` Service Worker re-checks (`swReg.update()`) for long-lived tabs while preserving primary and secondary example drafts across update reloads.
+          - **Migration Readiness Summary (CLI + WASM + Playground)**: exposed structured readiness counts and Markdown reports in `unrattle convert --json` and WASM, and added the 8-language Playground Readiness Strip (`#readiness`) with convertible percentage, click-to-jump `file:line` blockers, and one-click **Copy report (.md)**.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
