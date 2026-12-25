@@ -674,8 +674,9 @@ try {
       check(rBrowser.errors.length === 0, rc.name + ' has zero console/page errors');
     } finally {
       await rBrowser?.close();
-      fs.rmSync(rProfile, { recursive: true, force: true });
-      fs.rmSync(rDl, { recursive: true, force: true });
+      for (const dir of [rProfile, rDl]) {
+        try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+      }
     }
   }
 
