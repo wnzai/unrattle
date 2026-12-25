@@ -241,13 +241,56 @@ try {
   check(diff.status === 0, `zip contents equal the CLI's output directory ${diff.stdout}`);
 
   // Drop a file, then select a real folder via Chrome's native file input.
+  const singleSrc = '#![dialect(Rust)]\nfn main(){println!("dropped");}\n';
   await js(`(() => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File(['#![dialect(Rust)]\\nfn main(){println!("dropped");}'], 'single.rt'));
+    transfer.items.add(new File([${JSON.stringify(singleSrc)}], 'single_parity.rt'));
     document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
   })()`);
   await until("document.querySelector('#out').textContent.includes('dropped')", 'single file drop');
-  check(await js("document.querySelector('#file').value === 'single.rt'"), 'drop converts local source');
+  check(await js("document.querySelector('#file').value === 'single_parity.rt'"), 'drop converts local source');
+  await js("document.getElementById('tab-manifest').click()");
+  const singlePlaygroundToml = await js("document.querySelector('#out').textContent");
+  const singleCliInput = path.join(download, 'single_parity.rt');
+  const singleCliOut = path.join(download, 'single-parity-cli');
+  fs.writeFileSync(singleCliInput, singleSrc, 'utf8');
+  spawnSync(cli, ['convert', singleCliInput, '--out', singleCliOut]);
+  const singleCliToml = fs.readFileSync(path.join(singleCliOut, 'Cargo.toml'), 'utf8');
+  check(singlePlaygroundToml === singleCliToml && singleCliToml.includes('name = "single_parity"'), 'single-file Cargo.toml matches CLI byte-for-byte with unified package name');
+  await js("document.getElementById('tab-rust').click()");
+
+  // Drop a ZIP with a nested .rt subcrate and verify review item jumps to sub_lib/src/lib.rt.
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['nested_rt/BUILD.bazel', 'program_test(name = "nested_rt", deps = ["//library/std", "//tests/sub_lib"])\\n'],
+      ['nested_rt/src/main.rt', '#![dialect(Rust)]\\nfn main() { let _ = sub_lib::v(); }\\n'],
+      ['nested_rt/sub_lib/BUILD.bazel', 'rattle_library(name = "sub_lib", deps = ["//library/std"])\\n'],
+      ['nested_rt/sub_lib/src/lib.rt', '#![dialect(Rust)]\\npub fn v() -> u8 { 1 }\\n'],
+    ])], 'nested-rt.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.ok') && document.querySelector('#readiness-reviews')?.textContent.includes('3')", 'nested .rt subcrate ZIP converted');
+  await js("document.getElementById('readiness-reviews').click()");
+  await until("document.querySelector('#problems li[data-file=\"sub_lib/src/lib.rt\"]')", 'nested .rt review entry uses sub_lib/src/lib.rt');
+  await js("document.querySelector('#problems li[data-file=\"sub_lib/src/lib.rt\"]').click()");
+  await until("document.getElementById('file').value === 'sub_lib/src/lib.rt' && document.querySelector('#highlight .ln.jump-target')?.dataset.line === '1'", 'clicking nested .rt review jumps to sub_lib/src/lib.rt:1');
+  check(true, 'nested .rt subcrate diagnostic jumps directly to sub_lib/src/lib.rt');
+
+  // Drop a ZIP with circular #[path] modules and verify Playground blocks with circular diagnostic.
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['cyc/src/main.rs', 'mod a;\\nfn main() { let _ = a::X; }\\n'],
+      ['cyc/src/a.rs', '#[path = "b.rs"]\\npub mod b;\\npub const X: u8 = 1;\\n'],
+      ['cyc/src/b.rs', '#[path = "a.rs"]\\npub mod a;\\npub const Y: u8 = 2;\\n'],
+    ])], 'cyclic.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.bad') && document.getElementById('problems').textContent.includes('circular module dependency')", 'circular #[path] blocked in Playground');
+  check(true, 'Playground blocks circular #[path] modules with exact diagnostic');
   await js(`(async () => {
     const { zip } = await import('./zip.js');
     const transfer = new DataTransfer();

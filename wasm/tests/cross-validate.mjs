@@ -139,6 +139,26 @@ try {
   addFile('unclosed_brace.rt', '#![dialect(Rust)]\nfn main() {\n    let x = 1;\n', { expectWrite: { strict: false, checked: false } });
   addFile('pin_param.rt', '#![dialect(Rust)]\nstruct X;\nimpl X { fn f(pin self) {} }\n', { expectWrite: { strict: false, checked: false } });
   addFile('named_impl.rt', '#![dialect(Rust)]\ntrait T {}\nstruct X;\nimpl T for X as MyImpl {}\n', { expectWrite: { strict: false, checked: false } });
+  addFile('single_pkg_stem.rt', '#![dialect(Rust)]\nfn main() { println!("stem ok"); }\n', { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('ascii_ambiguous_mod', {
+    'src/main.rt': '#![dialect(Rust)]\nmod dup;\nfn main() { let _ = dup::X; }\n',
+    'src/dup.rt': 'pub const X: u8 = 1;\n',
+    'src/dup/mod.rt': 'pub const X: u8 = 2;\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('circular_path_mod', {
+    'src/main.rs': 'mod a;\nfn main() { let _ = a::X; }\n',
+    'src/a.rs': '#[path = "b.rs"]\npub mod b;\npub const X: u8 = 1;\n',
+    'src/b.rs': '#[path = "a.rs"]\npub mod a;\npub const Y: u8 = 2;\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('checked_u128_contract', {
+    'src/main.rt': '#![dialect(Rust)]\nfn exact(x: u128) -> u128\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{ x }\nfn main() { assert_eq!(exact(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('nested_rt_subcrate', {
+    'BUILD.bazel': 'program_test(name = "nested_rt_subcrate", deps = ["//library/std", "//tests/sub_lib"])\n',
+    'src/main.rt': '#![dialect(Rust)]\nfn main() { assert_eq!(sub_lib::v(), 5); }\n',
+    'sub_lib/BUILD.bazel': 'rattle_library(name = "sub_lib", deps = ["//library/std"])\n',
+    'sub_lib/src/lib.rt': '#![dialect(Rust)]\npub fn v() -> u8 { 5 }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
 
   let runs = 0;
   let cargoRuns = 0;
@@ -156,7 +176,9 @@ try {
     const bazel = directory && fs.existsSync(path.join(tc.input, 'BUILD.bazel'))
       ? fs.readFileSync(path.join(tc.input, 'BUILD.bazel'), 'utf8')
       : undefined;
-    const pkgName = directory ? path.basename(fs.realpathSync(tc.input)) : '';
+    const pkgName = directory
+      ? path.basename(fs.realpathSync(tc.input))
+      : path.basename(tc.input, path.extname(tc.input));
 
     for (const mode of ['strict', 'checked', 'audit']) {
       runs++;

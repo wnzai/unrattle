@@ -1412,8 +1412,13 @@ fn check_clause(
             return None;
         }
         let at = function.block.brace_token.span.open().byte_range().end;
+        let lhs = if ty == "u128" {
+            "value"
+        } else {
+            "value as ::core::primitive::u128"
+        };
         let assertion = format!(
-            "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!(value as ::core::primitive::u128 == {number}u128, {message:?}); }}\n"
+            "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!({lhs} == {number}u128, {message:?}); }}\n"
         );
         return Some(vec![(at..at, assertion)]);
     }
@@ -1446,10 +1451,13 @@ fn check_clause(
     };
     let start = expr_range.start;
     let end = expr_range.end;
+    let lhs = if ty == "u128" {
+        "value"
+    } else {
+        "value as ::core::primitive::u128"
+    };
     let prefix = format!("{{ let value: ::core::primitive::{ty} = ");
-    let suffix = format!(
-        "; ::core::assert!(value as ::core::primitive::u128 == {number}u128, {message:?}); value }}"
-    );
+    let suffix = format!("; ::core::assert!({lhs} == {number}u128, {message:?}); value }}");
     Some(vec![(start..start, prefix), (end..end, suffix)])
 }
 

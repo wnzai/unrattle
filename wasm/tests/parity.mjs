@@ -63,7 +63,7 @@ for (const input of inputs) {
   rel.sort();
   const files = rel.flatMap((r) => [r.split(path.sep).join('/'), fs.readFileSync(directory ? path.join(input, r) : input, 'utf8')]);
   const bazel = directory && fs.existsSync(path.join(input, 'BUILD.bazel')) ? fs.readFileSync(path.join(input, 'BUILD.bazel'), 'utf8') : undefined;
-  const pkgName = directory ? path.basename(fs.realpathSync(input)) : '';
+  const pkgName = directory ? path.basename(fs.realpathSync(input)) : path.basename(input, path.extname(input));
   for (const mode of ['strict', 'checked', 'audit']) {
     runs++;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-parity-'));

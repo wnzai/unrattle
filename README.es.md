@@ -119,7 +119,7 @@ Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.tom
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · versión actual · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS
+- macOS arm64 · versión actual · `unrattle_wasm_bg.wasm` · 666,176 B → **225 KB** (225,268 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - El informe, `Cargo.toml` y los archivos fuente coinciden byte a byte con la CLI en los tres modos. Se verificaron 201/201 ejecuciones con todos los casos de CI y 2,070/2,070 con los 690 crates originales.
 
@@ -146,7 +146,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **Plataformas destino** | `x86_64-linux` oficial (ports comunitarios sin prueba completa) | Cualquier destino Rust | **Proyecto Cargo estándar para macOS, Linux, Windows y ARM64** |
 | **Qué necesitas instalar** | Bazel + repo Rattle + toolchain C++/Rust | Editor + port manual | **Nada en navegador (WASM)** · o **1 CLI sin conexión** |
-| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **285 KB** WASM gzip · **726 KB** CLI macOS · **837 KB** CLI Linux · **465 KB** APK |
+| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **225 KB** WASM gzip · **726 KB** CLI macOS · **837 KB** CLI Linux · **465 KB** APK |
 | **Velocidad de conversión** | Configuración + build Bazel (minutos) | Horas o días a mano | **3,92 s** para **690 crates (76.595 líneas)** · WASM **21,0 ms / 1k líneas** |
 | **`first_programs` oficiales** | Solo toolchain Rattle | Pruebas manuales | **26/26 (100%)** directo a Rust ejecutable, **idéntico byte a byte** |
 | **Corpus upstream ejecutable** | Solo toolchain Rattle | Propenso a omisiones | **84/97** byte a byte · **0** fallos de compilación · **0** desvíos |
