@@ -111,18 +111,21 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .out .diff-note{display:inline-block;min-width:100%;background:var(--acc-soft);box-shadow:inset 3px 0 var(--acc);padding-inline:.25rem;margin-inline:-.25rem;border-radius:3px}
 .kw{color:var(--kw)}.st{color:var(--st)}.cm{color:var(--cm)}.at{color:var(--at)}
 .editor:focus-within{box-shadow:inset 0 0 0 2px var(--acc)}
-.editor,.out{max-height:clamp(22rem,70vh,64rem);scroll-behavior:smooth}
+.editor,.output-view{max-height:clamp(22rem,70vh,64rem);scroll-behavior:smooth}
 @media(min-width:861px) and (min-height:640px){
   body{height:100vh}
   .panes{flex:1;min-height:0}
   .pane{min-height:0;height:100%}
-  .editor,.out{max-height:none}
+  .editor,.output-view{max-height:none}
 }
 .problems{list-style:none;margin:0;padding:0;max-height:11rem;overflow:auto}
 .problems li{padding:.4rem .8rem;border-bottom:1px solid var(--line);font:.8rem/1.45 var(--mono);cursor:pointer}
-.problems li:hover{background:var(--bad-bg)}
+.problems li:hover,.problems li:focus-visible{background:var(--bad-bg);outline-offset:-2px}
 .problems b{color:var(--bad)}
-.out{flex:1;margin:0;padding:.8rem;overflow:auto;background:var(--code);font:13px/22px var(--mono);white-space:pre;tab-size:4}
+.output-view{flex:1;display:flex;min-height:0;overflow:auto;background:var(--code);font:13px/22px var(--mono);tab-size:4}
+.out-gutter{flex:none}
+.out-gutter[hidden]{display:none}
+.out{flex:1;margin:0;padding:.8rem;background:transparent;font:inherit;white-space:pre;tab-size:inherit;min-width:max-content}
 .foot{display:flex;flex-wrap:wrap;gap:.4rem 1.25rem;padding:.6rem 1.25rem 1rem;color:var(--mut);font-size:.8rem}
 .foot a{color:var(--mut)}
 #version{margin-left:auto;font-family:var(--mono)}
@@ -156,4 +159,4 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   .pane-head{padding:.5rem .6rem}
   .actions button{padding:.28rem .55rem;font-size:.76rem}
 }
-@media(prefers-reduced-motion:reduce){.editor,.out{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){.editor,.output-view{scroll-behavior:auto}}

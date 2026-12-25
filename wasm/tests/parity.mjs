@@ -98,6 +98,11 @@ for (const input of inputs) {
     } else if (run.stderr !== `${result.report}\nNo project written.\n`) {
       problems.push('stderr report differs');
     }
+    const reportRejected = result.report.split('\n').filter((line) => line.startsWith('    ') && line.endsWith('[rejected]')).length;
+    const entryRejected = result.entries.filter((entry) => entry.label === 'rejected').length;
+    if (reportRejected !== entryRejected) {
+      problems.push(`rejected entries ${entryRejected} vs MIGRATION.md ${reportRejected}`);
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     if (problems.length) failures.push(`${input} [${mode}]: ${problems.join('; ')}`);
   }

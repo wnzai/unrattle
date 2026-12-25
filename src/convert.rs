@@ -300,15 +300,17 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
         let token = &tokens[i];
         let inner = token_at(i + 1) == Some("!");
         let bracket = i + if inner { 2 } else { 1 };
-        if token.text == "#" && token_at(bracket) == Some("[") && inner {
-            if let Some(end) = find_close(&tokens, bracket, "[", "]") {
-                let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
-                if names == ["dialect", "(", "Rust", ")"] {
-                    return true;
-                }
-                i = end + 1;
-                continue;
+        if token.text == "#"
+            && token_at(bracket) == Some("[")
+            && inner
+            && let Some(end) = find_close(&tokens, bracket, "[", "]")
+        {
+            let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
+            if names == ["dialect", "(", "Rust", ")"] {
+                return true;
             }
+            i = end + 1;
+            continue;
         }
         break;
     }
@@ -330,6 +332,7 @@ pub(crate) fn convert_with_dialect(
     let mut clauses = Vec::new();
     let mut changes = Vec::new();
     let mut path_attrs: Vec<(usize, String)> = Vec::new();
+    let mut pin_ref_lines = std::collections::BTreeSet::new();
     let mut masked = source.as_bytes().to_vec();
     let mut leading = true;
     let mut dialect = false;
@@ -338,97 +341,104 @@ pub(crate) fn convert_with_dialect(
         let token = &tokens[i];
         let inner = token_at(i + 1) == Some("!");
         let bracket = i + if inner { 2 } else { 1 };
-        if token.text == "#" && token_at(bracket) == Some("[") {
-            if let Some(end) = find_close(&tokens, bracket, "[", "]") {
-                let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
-                let start = token.range.start;
-                let range = start..tokens[end].range.end;
-                let attribute = &source[range.clone()];
-                if names.first() == Some(&"dialect") {
-                    if is_rt
-                        && inner
-                        && leading
-                        && !dialect
-                        && names == ["dialect", "(", "Rust", ")"]
-                    {
-                        dialect = true;
-                        mask(&mut masked, range.clone());
-                        changes.push((
-                            range,
-                            "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */".into(),
-                        ));
-                        findings.push(finding(
-                            source,
-                            start,
-                            Lowered,
-                            "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
-                        ));
-                    } else {
-                        findings.push(finding(
-                            source,
-                            start,
-                            Rejected,
-                            format!("Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."),
-                        ));
-                    }
-                } else if names.first().is_some_and(|name| {
-                    RATTLE_ATTRIBUTES.contains(name) || (is_rt && *name == "derive_where")
-                }) {
+        if token.text == "#"
+            && token_at(bracket) == Some("[")
+            && let Some(end) = find_close(&tokens, bracket, "[", "]")
+        {
+            let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
+            let start = token.range.start;
+            let range = start..tokens[end].range.end;
+            let attribute = &source[range.clone()];
+            if names.first() == Some(&"dialect") {
+                if is_rt && inner && leading && !dialect && names == ["dialect", "(", "Rust", ")"] {
+                    dialect = true;
+                    mask(&mut masked, range.clone());
+                    changes.push((
+                        range,
+                        "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */"
+                            .into(),
+                    ));
                     findings.push(finding(
                         source,
                         start,
-                        Rejected,
-                        format!("Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."),
+                        Lowered,
+                        "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
                     ));
-                } else if matches!(names.first(), Some(&("derive" | "derive_where")))
-                    && names.contains(&"Drop")
-                {
-                    findings.push(finding(
-                        source,
-                        start,
-                        Rejected,
-                        format!("Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."),
-                    ));
-                } else if is_rt && names.first() == Some(&"cfg_attr") {
-                    findings.push(finding(
-                        source,
-                        start,
-                        Rejected,
-                        format!("Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."),
-                    ));
-                } else if names.contains(&"unsafe") {
-                    findings.push(finding(
-                        source,
-                        start,
-                        Rejected,
-                        format!("Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."),
-                    ));
-                } else if names.first() == Some(&"path") {
-                    if is_rt || inner {
-                        findings.push(finding(
-                            source,
-                            start,
-                            Rejected,
-                            format!(
-                                "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
-                            ),
-                        ));
-                    } else {
-                        path_attrs.push((start, attribute.to_owned()));
-                    }
                 } else {
                     findings.push(finding(
                         source,
                         start,
-                        Retained,
-                        format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                        Rejected,
+                        format!(
+                            "Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."
+                        ),
                     ));
                 }
-                // An outer attribute belongs to an item and cannot precede a crate inner attribute.
-                leading &= inner;
-                i = end + 1;
-                continue;
+            } else if names.first().is_some_and(|name| {
+                RATTLE_ATTRIBUTES.contains(name) || (is_rt && *name == "derive_where")
+            }) {
+                findings.push(finding(
+                    source,
+                    start,
+                    Rejected,
+                    format!(
+                        "Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."
+                    ),
+                ));
+            } else if matches!(names.first(), Some(&("derive" | "derive_where")))
+                && names.contains(&"Drop")
+            {
+                findings.push(finding(
+                    source,
+                    start,
+                    Rejected,
+                    format!(
+                        "Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."
+                    ),
+                ));
+            } else if is_rt && names.first() == Some(&"cfg_attr") {
+                findings.push(finding(
+                    source,
+                    start,
+                    Rejected,
+                    format!(
+                        "Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."
+                    ),
+                ));
+            } else if names.contains(&"unsafe") {
+                findings.push(finding(
+                    source,
+                    start,
+                    Rejected,
+                    format!(
+                        "Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."
+                    ),
+                ));
+            } else if names.first() == Some(&"path") {
+                if is_rt || inner {
+                    findings.push(finding(
+                        source,
+                        start,
+                        Rejected,
+                        format!(
+                            "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
+                        ),
+                    ));
+                } else {
+                    path_attrs.push((start, attribute.to_owned()));
+                }
+            } else {
+                findings.push(finding(
+                    source,
+                    start,
+                    Retained,
+                    format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                ));
             }
+            // An outer attribute belongs to an item and cannot precede a crate inner attribute.
+            leading &= inner;
+            i = end + 1;
+            continue;
         }
         leading = false;
         match token.text {
@@ -458,21 +468,21 @@ pub(crate) fn convert_with_dialect(
                 }) {
                     brace += 1;
                 }
-                if token_at(brace) == Some("{") {
-                    if let Some(end) = find_close(&tokens, brace, "{", "}") {
-                        let proposition = &source[tokens[brace].range.end..tokens[end].range.start];
-                        let qualifier = source[token.range.end..tokens[brace].range.start].trim();
-                        let range = token.range.start..tokens[end].range.end;
-                        mask(&mut masked, range.clone());
-                        clauses.push(Clause {
-                            kind,
-                            qualifier,
-                            proposition,
-                            range,
-                        });
-                        i = end + 1;
-                        continue;
-                    }
+                if token_at(brace) == Some("{")
+                    && let Some(end) = find_close(&tokens, brace, "{", "}")
+                {
+                    let proposition = &source[tokens[brace].range.end..tokens[end].range.start];
+                    let qualifier = source[token.range.end..tokens[brace].range.start].trim();
+                    let range = token.range.start..tokens[end].range.end;
+                    mask(&mut masked, range.clone());
+                    clauses.push(Clause {
+                        kind,
+                        qualifier,
+                        proposition,
+                        range,
+                    });
+                    i = end + 1;
+                    continue;
                 }
                 findings.push(finding(
                     source,
@@ -490,6 +500,7 @@ pub(crate) fn convert_with_dialect(
             "&" if token_at(i + 1) == Some("pin")
                 && matches!(token_at(i + 2), Some("mut" | "const")) =>
             {
+                pin_ref_lines.insert(line_at(source, token.range.start));
                 findings.push(finding(
                     source,
                     token.range.start,
@@ -637,27 +648,26 @@ pub(crate) fn convert_with_dialect(
                 function.sig.span().byte_range().end <= start
                     && clause.range.end <= function.block.brace_token.span.open().byte_range().start
             });
-            if mode == Mode::Checked {
-                if let Some(function) = checked {
-                    if let Some(mut edits) = check_clause(function, &clause) {
-                        changes.push((
-                            clause.range,
-                            format!("/* UnRattle: {} checked at runtime. */", clause.kind),
-                        ));
-                        changes.append(&mut edits);
-                        findings.push(finding(
-                            source,
-                            start,
-                            Lowered,
-                            format!(
-                                "Added runtime {} assertion for {:?}; supported unsigned equality becomes an assertion on executed calls.",
-                                clause.kind,
-                                clause.proposition.trim()
-                            ),
-                        ));
-                        continue;
-                    }
-                }
+            if mode == Mode::Checked
+                && let Some(function) = checked
+                && let Some(mut edits) = check_clause(function, &clause)
+            {
+                changes.push((
+                    clause.range,
+                    format!("/* UnRattle: {} checked at runtime. */", clause.kind),
+                ));
+                changes.append(&mut edits);
+                findings.push(finding(
+                    source,
+                    start,
+                    Lowered,
+                    format!(
+                        "Added runtime {} assertion for {:?}; supported unsigned equality becomes an assertion on executed calls.",
+                        clause.kind,
+                        clause.proposition.trim()
+                    ),
+                ));
+                continue;
             }
             let advice = match mode {
                 Mode::Strict | Mode::Audit => {
@@ -730,12 +740,15 @@ pub(crate) fn convert_with_dialect(
             ));
         }
         if !diagnosed_rattle {
-            findings.push(finding(
-                source,
-                error.span().byte_range().start,
-                Rejected,
-                format!("Unsupported or invalid Rust syntax: {error}."),
-            ));
+            let err_offset = error.span().byte_range().start;
+            if !pin_ref_lines.contains(&line_at(source, err_offset)) {
+                findings.push(finding(
+                    source,
+                    err_offset,
+                    Rejected,
+                    format!("Unsupported or invalid Rust syntax: {error}."),
+                ));
+            }
         }
     }
     findings.sort_by_key(|item| item.line);
@@ -973,6 +986,70 @@ fn collect_modules(
         }
         inline.pop();
     }
+}
+
+/// Inserts `#[path = "..."]` before out-of-line non-ASCII `mod <ident>;` items
+/// so `rustc` (E0754) can load them without manual edits.
+pub(crate) fn insert_mod_path_attrs(
+    rust: &str,
+    targets: &[(Vec<String>, String)],
+) -> Result<String, String> {
+    use syn::spanned::Spanned;
+    let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
+    let mut changes: Vec<(Range<usize>, String)> = Vec::new();
+
+    fn visit_items(
+        rust: &str,
+        items: &[syn::Item],
+        inline: &mut Vec<String>,
+        targets: &[(Vec<String>, String)],
+        changes: &mut Vec<(Range<usize>, String)>,
+    ) {
+        for item in items {
+            let syn::Item::Mod(module) = item else {
+                continue;
+            };
+            inline.push(module.ident.to_string());
+            match &module.content {
+                None => {
+                    if let Some((_, rel_path)) = targets.iter().find(|(p, _)| p == inline) {
+                        let insert_at = module
+                            .attrs
+                            .first()
+                            .map(|a| a.pound_token.span.byte_range().start)
+                            .unwrap_or_else(|| match &module.vis {
+                                syn::Visibility::Inherited => {
+                                    module.mod_token.span.byte_range().start
+                                }
+                                vis => vis.span().byte_range().start,
+                            });
+                        let line_start = rust[..insert_at].rfind('\n').map_or(0, |idx| idx + 1);
+                        let prefix = &rust[line_start..insert_at];
+                        let escaped = rel_path.replace('\\', "\\\\").replace('"', "\\\"");
+                        let replacement = if prefix.chars().all(|c| c == ' ' || c == '\t') {
+                            format!(
+                                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */\n{prefix}#[path = \"{escaped}\"]\n{prefix}"
+                            )
+                        } else {
+                            format!(
+                                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */ #[path = \"{escaped}\"] "
+                            )
+                        };
+                        changes.push((insert_at..insert_at, replacement));
+                    }
+                }
+                Some((_, nested)) => {
+                    visit_items(rust, nested, inline, targets, changes);
+                }
+            }
+            inline.pop();
+        }
+    }
+
+    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut changes);
+    let updated = edit(rust, &mut changes);
+    syn::parse_file(&updated).map_err(|e| e.to_string())?;
+    Ok(updated)
 }
 
 /// Extracts `ModuleRef`s from a `.rs` file for CLI file discovery without full conversion.

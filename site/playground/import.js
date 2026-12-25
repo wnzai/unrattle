@@ -1,5 +1,5 @@
 export const sample = 'https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
-import { MiB as limit, relevant, safePath, bounded, unzip } from './archive.js';
+import { MiB as limit, relevant, safePath, bounded, unzip, discoverPathTargets } from './archive.js';
 export { safePath };
 
 function buildBazelHasRattleRule(text) {
@@ -142,12 +142,21 @@ export async function github(value, signal, progress = () => {}) {
 
   const selected = [];
   const items = [];
+  const extraBlobs = new Map();
   let total = 0;
   let sawSymlink = false;
   for (const entry of tree.tree) {
     const path = entry.path;
     if (!safePath(path)) throw Error('Select a smaller, regular source tree');
-    if (!relevant(path) || entry.type === 'tree') continue;
+    if (entry.type === 'tree') continue;
+    if (!relevant(path)) {
+      if (!path.split('/').some(p => p.startsWith('.') || p === 'target')
+        && ['100644', '100755'].includes(entry.mode)
+        && Number.isSafeInteger(entry.size) && entry.size >= 0 && entry.size <= limit) {
+        extraBlobs.set(path, entry.size);
+      }
+      continue;
+    }
     if (path.endsWith('.antt')) {
       items.push([(dir.at(-1) || repo) + '/' + path, new Uint8Array(0)]);
       continue;
@@ -166,26 +175,57 @@ export async function github(value, signal, progress = () => {}) {
   if (!selected.length && !items.length && sawSymlink) {
     throw Error('Select a smaller, regular source tree');
   }
-  const concurrency = Math.min(12, Math.max(1, selected.length));
-  const fetched = new Array(selected.length);
-  let next = 0;
-  let done = 0;
-  progress(0, selected.length);
-  async function worker() {
-    while (next < selected.length) {
-      const idx = next++;
-      const [path, size] = selected[idx];
-      const bytes = await get(
-        raw + encodeURIComponent(effectiveRef) + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'),
-        size,
-      );
-      if (bytes.length !== size) throw Error('Incomplete source');
-      fetched[idx] = [(dir.at(-1) || repo) + '/' + path, bytes];
-      progress(++done, selected.length);
+  const rootPrefix = (dir.at(-1) || repo) + '/';
+  const fetchedPaths = new Set(selected.map(([p]) => p));
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  async function fetchBatch(batch) {
+    const concurrency = Math.min(12, Math.max(1, batch.length));
+    const fetched = new Array(batch.length);
+    let next = 0;
+    let done = 0;
+    progress(0, batch.length);
+    async function worker() {
+      while (next < batch.length) {
+        const idx = next++;
+        const [path, size] = batch[idx];
+        const bytes = await get(
+          raw + encodeURIComponent(effectiveRef) + '/' + [...dir, ...path.split('/')].map(encodeURIComponent).join('/'),
+          size,
+        );
+        if (bytes.length !== size) throw Error('Incomplete source');
+        fetched[idx] = [path, bytes];
+        progress(++done, batch.length);
+      }
     }
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return fetched;
   }
-  await Promise.all(Array.from({ length: concurrency }, worker));
-  items.push(...fetched);
+  let batch = selected;
+  let fetchedCount = selected.length;
+  for (let hop = 0; hop < 8 && batch.length; hop++) {
+    const fetched = await fetchBatch(batch);
+    const nextBatch = [];
+    for (const [p, bytes] of fetched) {
+      items.push([rootPrefix + p, bytes]);
+      if (extraBlobs.size && !p.endsWith('.rt') && !p.endsWith('.antt') && p !== 'BUILD.bazel' && !p.endsWith('/BUILD.bazel')) {
+        try {
+          const text = decoder.decode(bytes);
+          for (const target of discoverPathTargets(p, text)) {
+            if (fetchedPaths.has(target) || !extraBlobs.has(target)) continue;
+            const size = extraBlobs.get(target);
+            if (++fetchedCount > 256 || (total += size) > limit) {
+              throw Error('Select a smaller, regular source tree (or paste a /tree/<ref>/<subdir> link / use the CLI)');
+            }
+            fetchedPaths.add(target);
+            nextBatch.push([target, size]);
+          }
+        } catch (err) {
+          if (err?.message?.includes('Select a smaller')) throw err;
+        }
+      }
+    }
+    batch = nextBatch;
+  }
   return local(items, signal);
 }
 
@@ -197,7 +237,23 @@ export async function local(items, signal) {
   const root = items[0]?.[0].split('/')[0];
   const prefix = directory && root !== 'src' && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
   const files = Object.create(null);
+  const extras = new Map();
+  const rsQueue = [];
   let total = 0, count = 0, build = null;
+  async function readFileEntry(path, file) {
+    const byteSize = file instanceof Uint8Array ? file.byteLength : file.size;
+    total += byteSize;
+    if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
+    const rawBytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+    if (path === 'BUILD.bazel') build = text;
+    else {
+      files[path] = text;
+      if (!path.endsWith('.rt') && !path.endsWith('.antt') && !path.endsWith('/BUILD.bazel')) {
+        rsQueue.push([path, text]);
+      }
+    }
+  }
   for (const [full, file] of items) {
     if (signal?.aborted) throw signal.reason;
     const key = full.normalize().toLowerCase();
@@ -205,14 +261,22 @@ export async function local(items, signal) {
     seen.add(key);
     const path = full.slice(prefix.length);
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
-    if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel' && !path.endsWith('/BUILD.bazel')) continue;
-    const byteSize = file instanceof Uint8Array ? file.byteLength : file.size;
-    total += byteSize;
-    if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
-    const rawBytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
-    if (path === 'BUILD.bazel') build = text;
-    else files[path] = text;
+    if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel' && !path.endsWith('/BUILD.bazel')) {
+      if (directory && safePath(path)) extras.set(path, file);
+      continue;
+    }
+    await readFileEntry(path, file);
+  }
+  while (rsQueue.length && extras.size) {
+    const [srcPath, text] = rsQueue.shift();
+    for (const target of discoverPathTargets(srcPath, text)) {
+      if (Object.prototype.hasOwnProperty.call(files, target)) continue;
+      const extraFile = extras.get(target);
+      if (!extraFile) continue;
+      extras.delete(target);
+      if (signal?.aborted) throw signal.reason;
+      await readFileEntry(target, extraFile);
+    }
   }
   const names = Object.keys(files).sort();
   if (!names.length) throw Error();

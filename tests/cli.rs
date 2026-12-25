@@ -1507,3 +1507,95 @@ fn symlink_input_directory_converts_and_blocks_output_inside_target() {
         "{err}"
     );
 }
+
+#[test]
+fn non_ascii_out_of_line_modules_lower_with_path_and_compile_cleanly() {
+    let tmp = Scratch::new();
+    let src_dir = tmp.0.join("unicode_mods");
+    fs::create_dir_all(src_dir.join("src/sub")).unwrap();
+    fs::create_dir_all(src_dir.join("src/outer/目录")).unwrap();
+    fs::write(
+        src_dir.join("src/main.rt"),
+        "\u{feff}#![dialect(Rust)]\r\nmod 数学;\r\nmod sub;\r\nmod outer {\r\n    pub mod 目录;\r\n}\r\nfn main() -> u8 {\r\n    let v = 数学::计算(20, 2) + sub::val() + outer::目录::n();\r\n    println!(\"{v}\");\r\n    if v == 42 { return 0; }\r\n    1\r\n}\r\n",
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("src/数学.rt"),
+        "pub fn 计算(a: u32, b: u32) -> u32 { a + b }\n",
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("src/sub.rt"),
+        "mod 辅助;\npub fn val() -> u32 { 辅助::ten() }\n",
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("src/sub/辅助.rt"),
+        "pub fn ten() -> u32 { 10 }\n",
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("src/outer/目录/mod.rt"),
+        "mod 内层;\npub fn n() -> u32 { 内层::ten() }\n",
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("src/outer/目录/内层.rt"),
+        "pub fn ten() -> u32 { 10 }\n",
+    )
+    .unwrap();
+
+    let out = tmp.0.join("unicode_mods-rs");
+    success(migrate(&src_dir, &out, None));
+    let main_rs = fs::read_to_string(out.join("src/main.rs")).unwrap();
+    assert!(main_rs.contains("#[path = \"数学.rs\"]"), "{main_rs}");
+    assert!(main_rs.contains("#[path = \"目录/mod.rs\"]"), "{main_rs}");
+    let sub_rs = fs::read_to_string(out.join("src/sub.rs")).unwrap();
+    assert!(sub_rs.contains("#[path = \"sub/辅助.rs\"]"), "{sub_rs}");
+    let run = cargo(&out, "run", &["--quiet"]);
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "42");
+    success(run);
+
+    // A non-ASCII file module (`foo.rt`) that declares out-of-line submodules must reject
+    // with E0754 guidance rather than emitting broken Rust.
+    let bad_dir = tmp.0.join("unicode_mod_with_child");
+    fs::create_dir_all(bad_dir.join("src/父模块")).unwrap();
+    fs::write(
+        bad_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nmod 父模块;\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(bad_dir.join("src/父模块.rt"), "pub mod child;\n").unwrap();
+    fs::write(
+        bad_dir.join("src/父模块/child.rt"),
+        "pub const X: u8 = 1;\n",
+    )
+    .unwrap();
+    let bad_out = tmp.0.join("bad_out");
+    let bad = migrate(&bad_dir, &bad_out, None);
+    assert_eq!(bad.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("E0754") && stderr.contains("src/main.rt:2:"),
+        "{stderr}"
+    );
+    assert!(!bad_out.exists());
+}
+
+#[test]
+fn pinned_reference_does_not_emit_spurious_same_line_syntax_noise() {
+    let tmp = Scratch::new();
+    let out = tmp.0.join("pinned-out");
+    let res = migrate(&fixture("rejected/pinned.rt"), &out, None);
+    assert_eq!(res.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    let rejected_lines: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.ends_with("[rejected]"))
+        .collect();
+    assert_eq!(rejected_lines.len(), 1, "{stderr}");
+    assert!(
+        rejected_lines[0].contains("pinned.rt:11:") && rejected_lines[0].contains("&pin"),
+        "{stderr}"
+    );
+}

@@ -1382,10 +1382,11 @@ impl<'a> JsonParser<'a> {
         }
         let text = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| "invalid number".to_owned())?;
-        if !is_float && !text.starts_with('-') {
-            if let Ok(n) = text.parse::<u64>() {
-                return Ok(Json::Int(n));
-            }
+        if !is_float
+            && !text.starts_with('-')
+            && let Ok(n) = text.parse::<u64>()
+        {
+            return Ok(Json::Int(n));
         }
         let f = text
             .parse::<f64>()
