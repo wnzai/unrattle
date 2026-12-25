@@ -141,12 +141,11 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release hardening CLI output-directory conflict handling, interrupt-safe multi-crate batch staging, and accurate batch `--audit` summaries:
+          Patch release hardening CLI concurrent `--out` error guidance and Playground resilience under disabled or quota-full browser storage:
 
-          - **Actionable read-only output diagnostics**: `--out` permission errors (including existing empty read-only directories and read-only parent directories) and `unrattle new` now always report both the failing path and a clear next step (`check directory permissions or choose a writable --out path`).
-          - **Interrupt-safe multi-crate batch staging**: multi-crate GitHub `/tree/<ref>/<dir>` and repository conversions now stage into a sibling `.unrattle-<pid>-<index>` directory and atomically rename to `--out` after all crates and `MIGRATION-SUMMARY.md` are written, so `SIGINT` (Ctrl-C) mid-batch never leaves half-written output that blocks reruns.
-          - **Accurate batch `--audit` summary**: batch `--audit` mode now prints `Summary: N/N crate(s) audited (X convertible, Y blocked; MIGRATION.md only).` instead of reporting blocked crates as `converted (0 blocked)`.
-          - **Playground & site**: includes the Playground mid-conversion switch and draft-preservation fixes from PR #31.
+          - **Actionable concurrent `--out` diagnostics**: when two `unrattle convert` processes target the same `--out` directory concurrently, atomic staging prevents interleaved output and preserves user files, and the losing process now reports a clear next step (`choose a new --out path or remove it yourself (UnRattle never overwrites files)`) instead of a raw OS `Directory not empty` error.
+          - **Playground resilience under restricted storage**: fixed a startup crash when `localStorage` access throws `SecurityError` (blocked/private storage), and added a clear 8-language warning banner with a one-click **Save source ZIP** button whenever browser storage is disabled or quota-full (`QuotaExceededError`) so edits are never silently lost.
+          - **Site & Playground**: includes tab-isolated reload drafts, Unicode ZIP export fixes, social preview MIME fixes, and two-line hero title refinements from PRs #33–#35.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 

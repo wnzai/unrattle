@@ -1366,3 +1366,144 @@ fn output_directory_conflicts_preserve_files_and_guide_next_step() {
         }
     }
 }
+
+#[test]
+fn concurrent_convert_same_out_never_corrupts_and_guides_loser() {
+    let arg = std::ffi::OsStr::new;
+    let tmp = Scratch::new();
+    let crate_a = tmp.0.join("crate_a");
+    let crate_b = tmp.0.join("crate_b");
+    fs::create_dir_all(crate_a.join("src")).unwrap();
+    fs::create_dir_all(crate_b.join("src")).unwrap();
+
+    let mut mods_a = String::from("#![dialect(Rust)]\n");
+    let mut mods_b = String::from("#![dialect(Rust)]\n");
+    for i in 0..24 {
+        mods_a.push_str(&format!("mod a{i};\n"));
+        mods_b.push_str(&format!("mod b{i};\n"));
+        fs::write(
+            crate_a.join(format!("src/a{i}.rt")),
+            format!("#![dialect(Rust)]\npub fn fa{i}() -> u32 {{ {i} }}\n"),
+        )
+        .unwrap();
+        fs::write(
+            crate_b.join(format!("src/b{i}.rt")),
+            format!(
+                "#![dialect(Rust)]\npub fn fb{i}() -> u32 {{ {} }}\n",
+                i + 100
+            ),
+        )
+        .unwrap();
+    }
+    mods_a.push_str("fn main() { println!(\"A\"); }\n");
+    mods_b.push_str("fn main() { println!(\"B\"); }\n");
+    fs::write(crate_a.join("src/main.rt"), mods_a).unwrap();
+    fs::write(crate_b.join("src/main.rt"), mods_b).unwrap();
+
+    for trial in 0..6 {
+        let out = tmp.0.join(format!("race_out_{trial}"));
+        if trial % 2 == 1 {
+            fs::create_dir(&out).unwrap();
+        }
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let run_one =
+            |src: PathBuf, out: PathBuf, cwd: PathBuf, b: std::sync::Arc<std::sync::Barrier>| {
+                std::thread::spawn(move || {
+                    b.wait();
+                    unrattle(
+                        &[
+                            arg("convert"),
+                            src.as_os_str(),
+                            arg("--out"),
+                            out.as_os_str(),
+                        ],
+                        &cwd,
+                    )
+                })
+            };
+        let t1 = run_one(crate_a.clone(), out.clone(), tmp.0.clone(), barrier.clone());
+        let t2 = run_one(crate_b.clone(), out.clone(), tmp.0.clone(), barrier);
+        let r1 = t1.join().unwrap();
+        let r2 = t2.join().unwrap();
+
+        let ok_count = usize::from(r1.status.success()) + usize::from(r2.status.success());
+        assert_eq!(ok_count, 1, "exactly one concurrent convert must win");
+        let loser = if r1.status.success() { &r2 } else { &r1 };
+        assert_eq!(loser.status.code(), Some(2));
+        let loser_err = String::from_utf8_lossy(&loser.stderr);
+        assert!(
+            loser_err.contains("choose a new --out path")
+                && loser_err.contains("never overwrites files"),
+            "loser error must include actionable next step: {loser_err}"
+        );
+
+        let src_entries: Vec<String> = fs::read_dir(out.join("src"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        let has_a = src_entries.iter().any(|n| n.starts_with('a'));
+        let has_b = src_entries.iter().any(|n| n.starts_with('b'));
+        assert!(
+            has_a ^ has_b,
+            "output files must not interleave: {src_entries:?}"
+        );
+        assert_eq!(src_entries.len(), 25, "all winner files must be present");
+
+        let leftovers: Vec<String> = fs::read_dir(&tmp.0)
+            .unwrap()
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().to_string_lossy().into_owned();
+                name.starts_with(".unrattle-").then_some(name)
+            })
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no staging directories may remain: {leftovers:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_input_directory_converts_and_blocks_output_inside_target() {
+    use std::os::unix::fs::symlink;
+
+    let arg = std::ffi::OsStr::new;
+    let tmp = Scratch::new();
+    let real_dir = tmp.0.join("real_crate");
+    success(unrattle(&[arg("new"), real_dir.as_os_str()], &tmp.0));
+    let link_dir = tmp.0.join("link_crate");
+    symlink(&real_dir, &link_dir).unwrap();
+
+    // Symlink input directory converts cleanly to external --out.
+    let ext_out = tmp.0.join("link_out");
+    success(unrattle(
+        &[
+            arg("convert"),
+            link_dir.as_os_str(),
+            arg("--out"),
+            ext_out.as_os_str(),
+        ],
+        &tmp.0,
+    ));
+    assert!(ext_out.join("Cargo.toml").is_file());
+    assert!(ext_out.join("src/main.rs").is_file());
+
+    // Symlink input directory rejects --out inside the resolved target directory.
+    let inside_out = real_dir.join("nested_out");
+    let bad = unrattle(
+        &[
+            arg("convert"),
+            link_dir.as_os_str(),
+            arg("--out"),
+            inside_out.as_os_str(),
+        ],
+        &tmp.0,
+    );
+    assert_eq!(bad.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        err.contains("output directory must be outside the input directory"),
+        "{err}"
+    );
+}

@@ -32,6 +32,8 @@ const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
+let draftBannerMode = null;
+let draftUnsavedDismissed = false;
 let reloadingForUpdate = false;
 
 function safeArchiveRoot(name) {
@@ -53,10 +55,30 @@ function isReloadNavigation() {
   return false;
 }
 
+function renderDraftBanner() {
+  const banner = $('draft-banner');
+  if (!banner) return;
+  if (draftBannerMode === 'restored') {
+    if ($('draft-message')) $('draft-message').textContent = t().draftRestored;
+    if ($('draft-reset')) $('draft-reset').hidden = false;
+    if ($('draft-save')) $('draft-save').hidden = true;
+    banner.hidden = false;
+  } else if (draftBannerMode === 'unsaved' && !draftUnsavedDismissed) {
+    if ($('draft-message')) $('draft-message').textContent = t().draftUnsaved;
+    if ($('draft-reset')) $('draft-reset').hidden = true;
+    if ($('draft-save')) $('draft-save').hidden = false;
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
 function clearTabDraft() {
   tabDraftDirty = false;
   tabDraftUnsaved = false;
-  if ($('draft-banner')) $('draft-banner').hidden = true;
+  draftBannerMode = null;
+  draftUnsavedDismissed = false;
+  renderDraftBanner();
   try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
 }
 
@@ -84,16 +106,24 @@ function saveTabDraft() {
     });
     if (payload.length > 256 * 1024) {
       tabDraftUnsaved = true;
+      draftBannerMode = 'unsaved';
+      renderDraftBanner();
       try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
       return false;
     }
     sessionStorage.setItem(TAB_DRAFT_KEY, payload);
     if (sessionStorage.getItem(TAB_DRAFT_KEY) === payload) {
       tabDraftUnsaved = false;
+      if (draftBannerMode === 'unsaved') {
+        draftBannerMode = null;
+        renderDraftBanner();
+      }
       return true;
     }
   } catch {}
   tabDraftUnsaved = true;
+  draftBannerMode = 'unsaved';
+  renderDraftBanner();
   try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
   return false;
 }
@@ -377,6 +407,7 @@ function applyLanguage() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t()[el.dataset.i18n]; });
   document.querySelectorAll('[data-first]').forEach(el => { el.textContent = first()[el.dataset.first]; });
   if ($('draft-dismiss')) $('draft-dismiss').setAttribute('aria-label', t().updateDismiss);
+  renderDraftBanner();
   if (state.failed) conversionError();
   else if (!state.result) $('status').textContent = t().loading;
   fillExamples();
@@ -694,7 +725,8 @@ async function main() {
     loadFiles(tabDraft.files, tabDraft.current);
     saveExampleDraft();
     tabDraftDirty = true;
-    if ($('draft-banner')) $('draft-banner').hidden = false;
+    draftBannerMode = 'restored';
+    renderDraftBanner();
   } else {
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
@@ -716,8 +748,11 @@ async function main() {
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
     loadExample(targetId ?? fallback);
   });
+  $('draft-save')?.addEventListener('click', saveSourceZip);
   $('draft-dismiss')?.addEventListener('click', () => {
-    if ($('draft-banner')) $('draft-banner').hidden = true;
+    if (draftBannerMode === 'unsaved') draftUnsavedDismissed = true;
+    else draftBannerMode = null;
+    renderDraftBanner();
   });
   if (!android) {
     window.addEventListener('beforeunload', (e) => {

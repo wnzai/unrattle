@@ -39,7 +39,16 @@ export function isSafeReleaseUrl(url) {
   return typeof url === 'string' && /^https:\/\/github\.com\/wnzai\/unrattle\/releases\/[^\s<>"']*$/.test(url);
 }
 
-export function loadUpdatePrefs(storage = globalThis.localStorage) {
+function resolveStorage(storage) {
+  if (storage !== undefined) return storage;
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function loadUpdatePrefs(storage) {
   const defaults = {
     autoCheck: true,
     skippedVersion: '',
@@ -49,7 +58,8 @@ export function loadUpdatePrefs(storage = globalThis.localStorage) {
     latestUrl: '',
   };
   try {
-    const raw = storage?.getItem(PREFS_KEY);
+    const store = resolveStorage(storage);
+    const raw = store?.getItem(PREFS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaults;
@@ -68,10 +78,15 @@ export function loadUpdatePrefs(storage = globalThis.localStorage) {
   }
 }
 
-export function saveUpdatePrefs(prefs, storage = globalThis.localStorage) {
+export function saveUpdatePrefs(prefs, storage) {
   try {
-    storage?.setItem(PREFS_KEY, JSON.stringify(prefs));
-  } catch {}
+    const store = resolveStorage(storage);
+    if (!store) return false;
+    store.setItem(PREFS_KEY, JSON.stringify(prefs));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function parseReleasePayload(data) {

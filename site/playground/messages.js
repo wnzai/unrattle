@@ -63,6 +63,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub rate limit reached — check Releases directly.",
     "updateError": "Update check timed out or failed.",
     "draftRestored": "Restored unsaved draft for this tab (isolated from other tabs).",
+    "draftUnsaved": "Browser storage is unavailable or full. Edits stay in this tab only and won’t survive reload — save source ZIP to keep them.",
     "draftReset": "Reset",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
@@ -137,6 +138,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub 接口限流，请稍后再试或直接查看发布页。",
     "updateError": "检查更新超时或失败。",
     "draftRestored": "已恢复当前标签页的未保存草稿（与其他标签页隔离）。",
+    "draftUnsaved": "浏览器存储不可用或已满。编辑仅保留在当前标签页，刷新后会丢失——请保存源码 ZIP。",
     "draftReset": "恢复默认",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
@@ -211,6 +213,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub API 已達速率限制，請稍後再試或直接查看發佈頁。",
     "updateError": "檢查更新逾時或失敗。",
     "draftRestored": "已還原此分頁的未儲存草稿（與其他分頁隔離）。",
+    "draftUnsaved": "瀏覽器儲存空間無法使用或已滿。編輯僅保留在此分頁，重新整理後會遺失——請儲存原始碼 ZIP。",
     "draftReset": "重設",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
@@ -285,6 +288,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub API のレート制限に達しました。Releases ページを直接確認してください。",
     "updateError": "更新確認がタイムアウトまたは失敗しました。",
     "draftRestored": "このタブの未保存の下書きを復元しました（他のタブとは独立）。",
+    "draftUnsaved": "ブラウザのストレージが利用できないか上限に達しています。編集はこのタブ内のみに保持され再読み込みで失われます — ソース ZIP を保存してください。",
     "draftReset": "リセット",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
@@ -359,6 +363,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub API 요청 한도에 도달했습니다. 릴리스 페이지에서 직접 확인하세요.",
     "updateError": "업데이트 확인 시간이 초과되었거나 실패했습니다.",
     "draftRestored": "이 탭의 저장되지 않은 초안을 복원했습니다(다른 탭과 격리됨).",
+    "draftUnsaved": "브라우저 저장소를 사용할 수 없거나 가득 찼습니다. 편집 내용은 이 탭에만 유지되며 새로고침하면 사라집니다 — 소스 ZIP을 저장하세요.",
     "draftReset": "초기화",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
@@ -433,6 +438,7 @@ export const TEXT = {
     "updateRateLimit": "Límite de GitHub alcanzado — revisa Releases directamente.",
     "updateError": "La comprobación agotó el tiempo o falló.",
     "draftRestored": "Se restauró el borrador sin guardar de esta pestaña (aislado de otras pestañas).",
+    "draftUnsaved": "El almacenamiento del navegador no está disponible o está lleno. Los cambios solo permanecen en esta pestaña y se perderán al recargar — guarda el ZIP fuente.",
     "draftReset": "Restablecer",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
@@ -507,6 +513,7 @@ export const TEXT = {
     "updateRateLimit": "GitHub-Limit erreicht — bitte Releases direkt prüfen.",
     "updateError": "Update-Prüfung fehlgeschlagen oder Zeitüberschreitung.",
     "draftRestored": "Ungespeicherter Entwurf dieses Tabs wurde wiederhergestellt (von anderen Tabs isoliert).",
+    "draftUnsaved": "Der Browser-Speicher ist nicht verfügbar oder voll. Änderungen bleiben nur in diesem Tab und gehen beim Neuladen verloren — speichere die Quell-ZIP.",
     "draftReset": "Zurücksetzen",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
@@ -581,6 +588,7 @@ export const TEXT = {
     "updateRateLimit": "Limite GitHub atteinte — consultez directement Releases.",
     "updateError": "La vérification a expiré ou échoué.",
     "draftRestored": "Brouillon non enregistré restauré pour cet onglet (isolé des autres onglets).",
+    "draftUnsaved": "Le stockage du navigateur est indisponible ou plein. Les modifications restent uniquement dans cet onglet et seront perdues au rechargement — enregistrez le ZIP source.",
     "draftReset": "Réinitialiser",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }

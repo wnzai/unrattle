@@ -631,6 +631,55 @@ try {
   const unicodeRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: unicodeProject, encoding: 'utf8' });
   check(unicodeRun.status === 0 && unicodeRun.stdout.trim() === '你好 世界', 'offline cargo run works for Unicode + space project');
 
+  // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
+  const restrictedCases = [
+    {
+      name: 'storage disabled (SecurityError)',
+      script: `
+        Object.defineProperty(window, 'localStorage', {
+          configurable: true,
+          get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); }
+        });
+        Object.defineProperty(window, 'sessionStorage', {
+          configurable: true,
+          get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); }
+        });
+      `,
+    },
+    {
+      name: 'storage quota full (QuotaExceededError)',
+      script: `
+        Storage.prototype.setItem = function() {
+          throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+        };
+      `,
+    },
+  ];
+  for (const rc of restrictedCases) {
+    const rProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-e2e-storage-prof-'));
+    const rDl = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-e2e-storage-dl-'));
+    let rBrowser;
+    try {
+      rBrowser = await launchChrome(chrome, rProfile, rDl);
+      await rBrowser.send('Page.addScriptToEvaluateOnNewDocument', { source: rc.script });
+      await rBrowser.send('Page.navigate', { url: url + '?lang=en' });
+      await rBrowser.until("document.querySelector('#status.ok') && document.getElementById('version').textContent === 'v" + cliVersion + "'", rc.name + ' load');
+      await rBrowser.js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("storage_ok"); }\\n'; a.dispatchEvent(new Event('input')); })()`);
+      await rBrowser.until("document.getElementById('out').textContent.includes('storage_ok') && !document.getElementById('draft-banner').hidden && !document.getElementById('draft-save').hidden", rc.name + ' warning banner');
+      check(await rBrowser.js("(() => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; })()"), rc.name + ' arms beforeunload');
+      await rBrowser.js("document.getElementById('download').click()");
+      const rZip = path.join(rDl, 'structs_traits-rs.zip');
+      for (let i = 0; i < 60 && !fs.existsSync(rZip); i++) await sleep(100);
+      check(fs.existsSync(rZip), rc.name + ' downloads Cargo ZIP');
+      check(rBrowser.errors.length === 0, rc.name + ' has zero console/page errors');
+    } finally {
+      await rBrowser?.close();
+      for (const dir of [rProfile, rDl]) {
+        try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+      }
+    }
+  }
+
   const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle' && r !== releaseApi);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
