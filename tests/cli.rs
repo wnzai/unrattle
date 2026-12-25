@@ -56,6 +56,22 @@ fn cargo(project: &Path, action: &str, options: &[&str]) -> Output {
         .unwrap()
 }
 
+fn cargo_clippy_or_check(project: &Path) {
+    let has_clippy = Command::new(env!("CARGO"))
+        .args(["clippy", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if has_clippy {
+        success(cargo(
+            project,
+            "clippy",
+            &["--all-targets", "--", "-D", "warnings"],
+        ));
+    } else {
+        success(cargo(project, "check", &["--all-targets"]));
+    }
+}
+
 fn success(output: Output) {
     assert!(
         output.status.success(),
@@ -1867,11 +1883,7 @@ fn track_d_adversarial_regressions_are_guarded() {
     // 4. Single-file package name matches valid file stem and falls back for invalid stems.
     let u128_toml = fs::read_to_string(u128_out.join("Cargo.toml")).unwrap();
     assert!(u128_toml.contains("name = \"u128_checked\""), "{u128_toml}");
-    success(cargo(
-        &u128_out,
-        "clippy",
-        &["--all-targets", "--", "-D", "warnings"],
-    ));
+    cargo_clippy_or_check(&u128_out);
     success(cargo(&u128_out, "run", &["--quiet"]));
 
     let invalid_stem = tmp.0.join("123-bad.rt");
@@ -1926,9 +1938,5 @@ fn track_d_adversarial_regressions_are_guarded() {
             && !nested_stdout.contains("\"file\":\"sub_lib/src/lib.rs\""),
         "{nested_stdout}"
     );
-    success(cargo(
-        &nested_out,
-        "clippy",
-        &["--all-targets", "--", "-D", "warnings"],
-    ));
+    cargo_clippy_or_check(&nested_out);
 }
