@@ -4,6 +4,19 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-25
+
+### Added
+
+- **Non-ASCII out-of-line module lowering (`rustc` E0754)**: automatically emits `#[path = "..."]` on eligible non-ASCII `mod <ident>;` declarations (`src/数学.rt`, `src/sub/辅助.rt`, `src/目录/mod.rt`) with a `[lowered]` diagnostic so generated crates pass `cargo check`/`clippy`/`test`, and reports exact `file:line` E0754 guidance when a non-ASCII file module has out-of-line submodules or ambiguous `foo.rt` + `foo/mod.rt` layouts.
+- **Playground non-`.rs` `#[path = "..."]` import parity & side-by-side gutter**: `site/playground/archive.js` and `site/playground/import.js` now load local relative `#[path = "..."]` targets across folder, ZIP, and GitHub imports under the same security and size limits as the CLI; Playground adds a separate aligned `#out-gutter` line-number gutter, `.diff-note` highlighting across all lowered edits, and keyboard-accessible `#problems` items that open `MIGRATION.md` for project-level blockers.
+
+### Fixed
+
+- **Complete structured `migration.entries` parity**: project-level rejections (`no .rt or .rs source files`, missing conventional `main`/`lib` entry, invalid Cargo target path) now emit structured `Entry` items so CLI, WASM, and Playground diagnostics align 1:1 instead of showing `Blocked (0)`.
+- **Cleaner `&pin` diagnostics**: suppressed cascading `Unsupported or invalid Rust syntax` parse noise on the same line where `&pin` was already reported.
+- **Zero-warning clippy & expanded CLI/WASM cross-validation**: resolved remaining `clippy` lints cleanly (MSRV 1.88 compatible) and added `wasm/tests/cross-validate.mjs` plus `[rejected]` entry-count assertions to CI.
+
 ## [0.6.7] - 2026-12-25
 
 ### Fixed
