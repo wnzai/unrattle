@@ -44,7 +44,7 @@ export function zip(files) {
     chunks.push(new Uint8Array(local.buffer), name, data);
     const entry = new DataView(new ArrayBuffer(46));
     entry.setUint32(0, 0x02014b50, true);
-    entry.setUint16(4, 20, true);
+    entry.setUint16(4, 0x0314, true); // UNIX, version 2.0 (matches 0o100644 mode & UTF-8 names)
     entry.setUint16(6, 20, true);
     entry.setUint16(8, 0x0800, true);
     entry.setUint16(10, 0, true);

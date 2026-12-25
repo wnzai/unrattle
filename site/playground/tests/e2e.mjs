@@ -464,8 +464,9 @@ try {
   await send('Page.navigate', { url: url + '?example=word_frequency' });
   await until('navigator.serviceWorker.controller && document.querySelector("#status.ok")', 'offline app shell');
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await js('window.__beforeReload = true');
   await send('Page.reload');
-  await until('document.querySelector("#out").textContent.includes("count_words")', 'offline WASM reload');
+  await until('!window.__beforeReload && document.querySelector("#out").textContent.includes("count_words")', 'offline WASM reload');
   const dropZip = path.join(download, 'offline-example.zip');
   check(spawnSync('zip', ['-qr', dropZip, 'word_frequency/src'], { cwd: path.dirname(fixture) }).status === 0, 'prepare trusted source ZIP');
   const data = { items: [], files: [dropZip], dragOperationsMask: 1 };
@@ -541,11 +542,94 @@ try {
   check(await js("JSON.parse(localStorage.getItem('unrattle-update-prefs')).autoCheck === false"), 'GUI auto-check toggle persists');
   await js("document.querySelector('#update-skip').click()");
   check(await js("document.querySelector('#update-banner').hidden === true && JSON.parse(localStorage.getItem('unrattle-update-prefs')).skippedVersion === '9.9.9'"), 'GUI skip hides banner and persists');
+  await js('window.__beforeReload = true');
   await send('Page.reload');
-  await until("document.querySelector('#status.ok')", 'reload after skip');
+  await until("!window.__beforeReload && document.querySelector('#status.ok')", 'reload after skip');
   check(await js("document.querySelector('#update-banner').hidden === true"), 'skipped version stays hidden across reload');
   await send('Fetch.disable');
   ws.removeEventListener('message', onReleaseIntercept);
+
+  // Two tabs in the same browser profile editing the same example isolate drafts across reloads.
+  await send('Page.navigate', { url: url + '?lang=en' });
+  await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits'", 'tab1 structs_traits');
+  const portLine = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').trim().split(/\r?\n/)[0];
+  const createdTab = await send('Target.createTarget', { url: url + '?lang=en' });
+  const tabTargets = await (await fetch(`http://127.0.0.1:${portLine}/json/list`)).json();
+  const tab2Target = tabTargets.find((t) => t.id === createdTab.result.targetId);
+  check(!!tab2Target?.webSocketDebuggerUrl, 'opened second tab in same profile');
+  const ws2 = await new Promise((resolve, reject) => {
+    const s = new WebSocket(tab2Target.webSocketDebuggerUrl);
+    s.addEventListener('open', () => resolve(s));
+    s.addEventListener('error', reject);
+  });
+  let id2 = 0;
+  const pend2 = new Map();
+  const send2 = (method, params = {}) => new Promise((resolve, reject) => {
+    pend2.set(++id2, { resolve, reject });
+    ws2.send(JSON.stringify({ id: id2, method, params }));
+  });
+  ws2.addEventListener('message', (e) => {
+    const m = JSON.parse(e.data);
+    if (pend2.has(m.id)) { pend2.get(m.id).resolve(m); pend2.delete(m.id); }
+  });
+  const js2 = async (expr) => {
+    const r = await send2('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+    if (r.error) throw new Error(r.error.message);
+    if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description);
+    return r.result.result.value;
+  };
+  const until2 = async (expr, what) => {
+    for (let i = 0; i < 150; i++) {
+      try { if (await js2(expr)) return; } catch {}
+      await sleep(100);
+    }
+    throw new Error('timed out waiting for ' + what);
+  };
+  try {
+    await send2('Runtime.enable');
+    await send2('Page.enable');
+    await until2("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits'", 'tab2 structs_traits');
+    await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// TAB1_ISOLATED_EDIT\\n'; a.dispatchEvent(new Event('input')); })()`);
+    await js2(`(() => { const a = document.getElementById('input'); a.value += '\\n// TAB2_ISOLATED_EDIT\\n'; a.dispatchEvent(new Event('input')); })()`);
+    await sleep(150);
+    await js('window.__beforeReload = true');
+    await send('Page.reload');
+    await until("!window.__beforeReload && document.querySelector('#status.ok') && document.getElementById('input').value.includes('TAB1_ISOLATED_EDIT')", 'tab1 draft restored on reload');
+    check(await js("!document.getElementById('input').value.includes('TAB2_ISOLATED_EDIT') && !document.getElementById('draft-banner').hidden"), 'tab1 reload keeps own draft with notice');
+    await js2('window.__beforeReload = true');
+    await send2('Page.reload');
+    await until2("!window.__beforeReload && document.querySelector('#status.ok') && document.getElementById('input').value.includes('TAB2_ISOLATED_EDIT')", 'tab2 draft restored on reload');
+    check(await js2("!document.getElementById('input').value.includes('TAB1_ISOLATED_EDIT') && !document.getElementById('draft-banner').hidden"), 'tab2 reload keeps own draft with notice');
+    await js("document.getElementById('draft-reset').click()");
+    await until("document.querySelector('#status.ok') && !document.getElementById('input').value.includes('TAB1_ISOLATED_EDIT') && document.getElementById('draft-banner').hidden", 'draft reset restores original');
+  } finally {
+    ws2.close();
+    await send('Target.closeTarget', { targetId: createdTab.result.targetId }).catch(() => {});
+  }
+
+  // Korean UI + Chinese/space ZIP import -> download preserves Unicode filenames & content.
+  await send('Page.navigate', { url: url + '?lang=ko' });
+  await until("document.querySelector('#status.ok') && document.documentElement.lang === 'ko'", 'ko playground');
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const bytes = zip([['中文 项目/src/你好 世界.rt', '#![dialect(Rust)]\\nfn main() { println!("你好 世界"); }\\n']]);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], '中文 项目.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.ok') && document.getElementById('out').textContent.includes('你好 世界')", 'ko unicode zip converted');
+  const unicodeDl = path.join(download, '中文 项目-rs.zip');
+  fs.rmSync(unicodeDl, { force: true });
+  await js("document.getElementById('download').click()");
+  for (let i = 0; i < 60 && !fs.existsSync(unicodeDl); i++) await sleep(100);
+  check(fs.existsSync(unicodeDl), 'downloads Unicode + space named ZIP');
+  const unicodeUnpacked = path.join(download, 'unicode-unpacked');
+  fs.rmSync(unicodeUnpacked, { recursive: true, force: true });
+  check(spawnSync('unzip', ['-q', unicodeDl, '-d', unicodeUnpacked]).status === 0, 'unzips Unicode + space ZIP cleanly');
+  const unicodeProject = path.join(unicodeUnpacked, '中文 项目-rs');
+  check(fs.readFileSync(path.join(unicodeProject, 'src/你好 世界.rs'), 'utf8').includes('println!("你好 世界")'), 'Unicode + space source file preserved');
+  const unicodeRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: unicodeProject, encoding: 'utf8' });
+  check(unicodeRun.status === 0 && unicodeRun.stdout.trim() === '你好 世界', 'offline cargo run works for Unicode + space project');
 
   const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle' && r !== releaseApi);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);

@@ -29,6 +29,115 @@ let pendingConvert = 0;
 let cancelActiveImport = () => {};
 const exampleDrafts = new Map();
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
+const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+let tabDraftDirty = false;
+let tabDraftUnsaved = false;
+let reloadingForUpdate = false;
+
+function safeArchiveRoot(name) {
+  const cleaned = String(name ?? '')
+    .replace(/[/\\:*?"<>|\x00-\x1f]/g, '_')
+    .trim()
+    .replace(/^[. ]+|[. ]+$/g, '');
+  if (!cleaned || /^_+$/.test(cleaned) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(cleaned)) {
+    return 'migrated-rattle';
+  }
+  return cleaned;
+}
+
+function isReloadNavigation() {
+  try {
+    const entry = performance.getEntriesByType?.('navigation')?.[0];
+    if (entry?.type) return entry.type === 'reload';
+  } catch {}
+  return false;
+}
+
+function clearTabDraft() {
+  tabDraftDirty = false;
+  tabDraftUnsaved = false;
+  if ($('draft-banner')) $('draft-banner').hidden = true;
+  try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+}
+
+function saveTabDraft() {
+  if (android || !tabDraftDirty) return false;
+  try {
+    if (!Object.keys(state.files).every(safePath)) return false;
+    const otherDrafts = [];
+    for (const [id, draft] of exampleDrafts.entries()) {
+      if (id === state.example) continue;
+      if (Object.keys(draft.files).every(safePath)) otherDrafts.push([id, draft]);
+    }
+    const payload = JSON.stringify({
+      v: 1,
+      example: state.example,
+      mode: state.mode,
+      directory: state.directory,
+      name: state.name,
+      build: state.build,
+      files: state.files,
+      current: state.current,
+      drafts: otherDrafts,
+      crates: state.crates?.length > 1 ? state.crates : null,
+      crateIndex: state.crates?.length > 1 ? state.crateIndex : 0,
+    });
+    if (payload.length > 256 * 1024) {
+      tabDraftUnsaved = true;
+      try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+      return false;
+    }
+    sessionStorage.setItem(TAB_DRAFT_KEY, payload);
+    if (sessionStorage.getItem(TAB_DRAFT_KEY) === payload) {
+      tabDraftUnsaved = false;
+      return true;
+    }
+  } catch {}
+  tabDraftUnsaved = true;
+  try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+  return false;
+}
+
+function loadTabDraft() {
+  try {
+    const raw = sessionStorage.getItem(TAB_DRAFT_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || data.v !== 1 || typeof data.files !== 'object') return null;
+    const files = Object.fromEntries(Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
+    if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
+    const drafts = [];
+    if (Array.isArray(data.drafts)) {
+      for (const item of data.drafts) {
+        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
+        const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
+        if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
+        const dc = df[item[1].current] !== undefined ? item[1].current : Object.keys(df)[0];
+        drafts.push([item[0], { files: df, current: dc }]);
+      }
+    }
+    let crates = null;
+    if (Array.isArray(data.crates) && data.crates.length > 1) {
+      const validCrates = data.crates.every((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object' && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath));
+      if (validCrates) crates = data.crates;
+    }
+    const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length ? data.crateIndex : 0;
+    return {
+      example: typeof data.example === 'string' ? data.example : null,
+      mode: ['strict', 'checked', 'audit'].includes(data.mode) ? data.mode : 'strict',
+      directory: !!data.directory,
+      name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
+      build: typeof data.build === 'string' ? data.build : null,
+      files,
+      current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+      drafts,
+      crates,
+      crateIndex,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function cancelPendingConvert() {
   if (!pendingConvert) return;
@@ -267,6 +376,7 @@ function applyLanguage() {
   document.querySelector('.brand').href = '../?lang=' + state.lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t()[el.dataset.i18n]; });
   document.querySelectorAll('[data-first]').forEach(el => { el.textContent = first()[el.dataset.first]; });
+  if ($('draft-dismiss')) $('draft-dismiss').setAttribute('aria-label', t().updateDismiss);
   if (state.failed) conversionError();
   else if (!state.result) $('status').textContent = t().loading;
   fillExamples();
@@ -411,6 +521,7 @@ function enableImports() {
       });
       if (id !== request) return;
       cancelPendingConvert();
+      clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
       Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '' });
       fillCrates();
@@ -486,7 +597,11 @@ function savePendingReloadState() {
     });
     if (payload.length > 256 * 1024) return false;
     sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
-    if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) return true;
+    if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) {
+      reloadingForUpdate = true;
+      try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+      return true;
+    }
   } catch {}
   try { sessionStorage.removeItem(PENDING_RELOAD_KEY); } catch {}
   return false;
@@ -550,8 +665,11 @@ async function main() {
   }
   $('retry').onclick = loadConverter;
   const restored = !android && consumePendingReloadState();
+  const isReload = !android && isReloadNavigation();
+  const tabDraft = !android && !restored && isReload ? loadTabDraft() : null;
+  if (!android && !restored && !isReload) clearTabDraft();
   // A share link can predate edits made in the current tab.
-  const shared = restored ? null : decodeHash();
+  const shared = (restored || tabDraft) ? null : decodeHash();
   if (shared) {
     Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
     loadFiles(shared.files, shared.current);
@@ -560,6 +678,23 @@ async function main() {
     Object.assign(state, { mode: restored.mode, directory: restored.directory, name: restored.name, build: restored.build, example: restored.example });
     loadFiles(restored.files, restored.current);
     saveExampleDraft();
+  } else if (tabDraft) {
+    if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
+    for (const [id, draft] of tabDraft.drafts) exampleDrafts.set(id, draft);
+    Object.assign(state, {
+      mode: tabDraft.mode,
+      directory: tabDraft.directory,
+      name: tabDraft.name,
+      build: tabDraft.build,
+      example: tabDraft.example,
+      crates: tabDraft.crates,
+      crateIndex: tabDraft.crateIndex,
+      batchSummary: '',
+    });
+    loadFiles(tabDraft.files, tabDraft.current);
+    saveExampleDraft();
+    tabDraftDirty = true;
+    if ($('draft-banner')) $('draft-banner').hidden = false;
   } else {
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
@@ -572,14 +707,44 @@ async function main() {
   convert();
 
   enableImports();
-  $('example').addEventListener('change', (e) => { if (e.target.value) { history.replaceState(null, '', location.pathname + location.search); loadExample(e.target.value); } });
-  $('crate').addEventListener('change', (e) => { selectCrate(Number(e.target.value)); });
+  $('draft-reset')?.addEventListener('click', () => {
+    const targetId = state.example;
+    exampleDrafts.clear();
+    clearTabDraft();
+    const param = !android ? new URLSearchParams(location.search).get('example') : null;
+    const fallback = param === 'word_frequency' ? 'upstream/word_frequency'
+      : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
+    loadExample(targetId ?? fallback);
+  });
+  $('draft-dismiss')?.addEventListener('click', () => {
+    if ($('draft-banner')) $('draft-banner').hidden = true;
+  });
+  if (!android) {
+    window.addEventListener('beforeunload', (e) => {
+      if (tabDraftDirty && tabDraftUnsaved && !reloadingForUpdate) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+  }
+  $('example').addEventListener('change', (e) => {
+    if (e.target.value) {
+      history.replaceState(null, '', location.pathname + location.search);
+      loadExample(e.target.value);
+      saveTabDraft();
+    }
+  });
+  $('crate').addEventListener('change', (e) => {
+    selectCrate(Number(e.target.value));
+    saveTabDraft();
+  });
   $('file').addEventListener('change', (e) => {
     cancelActiveImport();
     state.current = e.target.value;
     if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
     if (state.example && exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = state.current;
     $('input').value = state.files[state.current];
+    saveTabDraft();
     convert();
   });
   $('input').addEventListener('input', (e) => {
@@ -591,6 +756,8 @@ async function main() {
       if (state.crateResults) state.crateResults[state.crateIndex] = null;
     }
     saveExampleDraft();
+    tabDraftDirty = true;
+    saveTabDraft();
     cancelPendingConvert();
     pendingConvert = requestAnimationFrame(() => { pendingConvert = 0; convert(); });
   });
@@ -599,6 +766,7 @@ async function main() {
     state.mode = e.target.value;
     syncModeLabels();
     fillCrates();
+    saveTabDraft();
     convert(state.crateResults?.[state.crateIndex] ?? null);
   }));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
@@ -626,7 +794,7 @@ async function main() {
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
-    const root = `${state.name.replace(/[^a-zA-Z0-9_.-]/g, '_') || 'migrated-rattle'}-rs`;
+    const root = `${safeArchiveRoot(state.name)}-rs`;
     const entries = [[`${root}/MIGRATION.md`, r.report]];
     if (r.write && state.mode !== 'audit') {
       entries.push(
