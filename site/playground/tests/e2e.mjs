@@ -39,10 +39,38 @@ async function shot(name, scheme, width, full = false) {
   fs.writeFileSync(path.join(shots, name), Buffer.from(r.result.data, 'base64'));
 }
 
+async function attachCspGuard(targetBrowser) {
+  // Listen for every securitypolicyviolation across navigations without relaxing `style-src 'self'`.
+  // Keep this check free of Playwright page.screenshot(): WebKit screenshots inject `<style>body {}</style>`
+  // via inPagePrepareForScreenshots (syncAnimations), triggering a spurious `style-src-elem` violation.
+  const violations = [];
+  await targetBrowser.send('Runtime.addBinding', { name: '__unrattleCspViolation' });
+  targetBrowser.ws.addEventListener('message', (e) => {
+    const m = JSON.parse(e.data);
+    if (m.method === 'Runtime.bindingCalled' && m.params.name === '__unrattleCspViolation') {
+      violations.push(m.params.payload);
+    }
+  });
+  await targetBrowser.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `
+      window.addEventListener('securitypolicyviolation', (ev) => {
+        const detail = [
+          ev.effectiveDirective || ev.violatedDirective || 'csp',
+          ev.blockedURI || 'inline',
+          ev.sourceFile ? ev.sourceFile + ':' + ev.lineNumber : '',
+        ].filter(Boolean).join(' ');
+        window.__unrattleCspViolation?.(detail);
+      }, true);
+    `,
+  });
+  return violations;
+}
+
 try {
   browser = await launchChrome(chrome, profile, download);
   ({ ws, send, js, until } = browser);
   const { requests, errors } = browser;
+  const cspViolations = await attachCspGuard(browser);
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
   const releaseApi = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
@@ -821,6 +849,7 @@ try {
     let rBrowser;
     try {
       rBrowser = await launchChrome(chrome, rProfile, rDl);
+      const rCspViolations = await attachCspGuard(rBrowser);
       await rBrowser.send('Page.addScriptToEvaluateOnNewDocument', { source: rc.script });
       await rBrowser.send('Page.navigate', { url: url + '?lang=en' });
       await rBrowser.until("document.querySelector('#status.ok') && document.getElementById('version').textContent === 'v" + cliVersion + "'", rc.name + ' load');
@@ -832,6 +861,7 @@ try {
       for (let i = 0; i < 60 && !fs.existsSync(rZip); i++) await sleep(100);
       check(fs.existsSync(rZip), rc.name + ' downloads Cargo ZIP');
       check(rBrowser.errors.length === 0, rc.name + ' has zero console/page errors');
+      check(rCspViolations.length === 0, `${rc.name} has zero CSP violations (${rCspViolations.join('; ')})`);
     } finally {
       await rBrowser?.close();
       for (const dir of [rProfile, rDl]) {
@@ -840,6 +870,7 @@ try {
     }
   }
 
+  check(cspViolations.length === 0, `no Content-Security-Policy violations (${cspViolations.join('; ')})`);
   const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle' && r !== releaseApi);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
