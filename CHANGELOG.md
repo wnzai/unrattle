@@ -4,6 +4,17 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-25
+
+### Added
+
+- **CLI `unrattle doctor` & enhanced update checks**: added `unrattle doctor [--offline] [--json]` and enhanced `unrattle check-update` / `--check-update` to check latest stable release status alongside local Rust (`>= 1.88`), Cargo, and curl readiness. Default auto-check cache TTL shortened from 24 hours to **6 hours** in the OS user cache directory (`UNRATTLE_CACHE_DIR` / `UNRATTLE_CONFIG_DIR` override), emitting a single actionable `stderr` reminder with platform-matched upgrade command on interactive TTYs while staying strictly silent in non-TTY pipes, `--json`, `--offline`, `--quiet`, `CI=1`, `NO_UPDATE_NOTIFIER=1`, and `UNRATTLE_NO_UPDATE_CHECK=1`.
+- **Migration Readiness Summary (CLI + WASM + Playground)**: added shared `Migration::readiness()` and `Migration::readiness_markdown()` exposed via `unrattle convert --json`, WASM, and the new Playground **Readiness Strip** (`#readiness`) showing directly convertible percentage (`% ready (convertible/total)`), clickable `file:line` blocker/review toggles, and one-click **Copy report (.md)** across all 8 languages.
+
+### Changed
+
+- **Playground & Android update resilience**: aligned Playground auto-check TTL to **6 hours**, added rate-limited `visibilitychange` + `online` Service Worker re-checks that trigger `swReg.update()` when a newer release is discovered, preserved secondary example drafts & multi-crate state across SW update reloads (within the 256 KiB verified snapshot limit), and synced `docs/installation.md` and `android/README.md` update guidance.
+
 ## [0.6.8] - 2026-12-25
 
 ### Added
