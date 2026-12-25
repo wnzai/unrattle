@@ -1599,3 +1599,179 @@ fn pinned_reference_does_not_emit_spurious_same_line_syntax_noise() {
         "{stderr}"
     );
 }
+
+#[test]
+fn doctor_check_update_and_convert_json_offline_quiet_work_and_stay_silent() {
+    let tmp = Scratch::new();
+    let cfg_dir = tmp.0.join("cfg");
+    let cache_dir = tmp.0.join("cache");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::create_dir_all(&cache_dir).unwrap();
+
+    // 1. `unrattle doctor --offline --json` succeeds when rustc/cargo are on PATH.
+    let doc_off = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["doctor", "--offline", "--json"])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .output()
+        .unwrap();
+    success(doc_off.clone());
+    let doc_off_out = String::from_utf8_lossy(&doc_off.stdout);
+    assert!(
+        doc_off_out.contains("\"status\":\"offline\"")
+            && doc_off_out.contains("\"ready\":true")
+            && doc_off_out.contains("\"check_interval_secs\":21600"),
+        "{doc_off_out}"
+    );
+    assert!(doc_off.stderr.is_empty());
+
+    // 2. `unrattle doctor` against mock HTTP returning newer release reports update + toolchain OK.
+    let new_url = spawn_mock_http_once(
+        "200 OK",
+        "",
+        r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false,"html_url":"https://github.com/wnzai/unrattle/releases/tag/v9.9.9"}"#,
+    );
+    let doc_new = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("doctor")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &new_url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(doc_new.clone());
+    let doc_new_out = String::from_utf8_lossy(&doc_new.stdout);
+    assert!(
+        doc_new_out.contains("UPDATE AVAILABLE")
+            && doc_new_out.contains("9.9.9")
+            && doc_new_out.contains("rustc:")
+            && doc_new_out.contains("cargo:")
+            && doc_new_out.contains("TTL: 6h"),
+        "{doc_new_out}"
+    );
+    assert!(cache_dir.join("update-state.toml").is_file());
+
+    // 3. `unrattle doctor --offline` exits 1 when rustc/cargo are missing from PATH.
+    let doc_no_rust = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["doctor", "--offline"])
+        .env("PATH", "")
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .output()
+        .unwrap();
+    assert_eq!(doc_no_rust.status.code(), Some(1));
+    let doc_no_rust_out = String::from_utf8_lossy(&doc_no_rust.stdout);
+    assert!(
+        doc_no_rust_out.contains("rustc:     MISSING")
+            && doc_no_rust_out.contains("cargo:     MISSING"),
+        "{doc_no_rust_out}"
+    );
+
+    // 4. `--check-update --json` against mock HTTP returning newer release.
+    let chk_url = spawn_mock_http_once(
+        "200 OK",
+        "",
+        r#"{"tag_name":"v9.9.9","prerelease":false,"draft":false,"html_url":"https://github.com/wnzai/unrattle/releases/tag/v9.9.9"}"#,
+    );
+    let chk_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["--check-update", "--json"])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .env("UNRATTLE_UPDATE_API_URL", &chk_url)
+        .env_remove("UNRATTLE_OFFLINE")
+        .output()
+        .unwrap();
+    success(chk_json.clone());
+    let chk_out = String::from_utf8_lossy(&chk_json.stdout);
+    assert!(
+        chk_out.contains("\"status\":\"update_available\"")
+            && chk_out.contains("\"update_available\":true")
+            && chk_out.contains("\"latest\":\"9.9.9\""),
+        "{chk_out}"
+    );
+    assert!(chk_json.stderr.is_empty());
+
+    // 5. `convert --json` emits structured readiness summary for both convertible and blocked inputs,
+    //    with zero stderr update noise.
+    let ok_out = tmp.0.join("json-ok");
+    let ok_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("samples/modules").to_str().unwrap(),
+            "--out",
+            ok_out.to_str().unwrap(),
+            "--json",
+        ])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .output()
+        .unwrap();
+    success(ok_json.clone());
+    let ok_stdout = String::from_utf8_lossy(&ok_json.stdout);
+    assert!(
+        ok_stdout.contains("\"write\":true")
+            && ok_stdout.contains("\"convertible_pct\":100")
+            && ok_stdout.contains("\"convertible_files\":4")
+            && ok_stdout.contains("# UnRattle Migration Readiness"),
+        "{ok_stdout}"
+    );
+    assert!(ok_json.stderr.is_empty());
+
+    let bad_out = tmp.0.join("json-bad");
+    let bad_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("rejected/contract.rt").to_str().unwrap(),
+            "--out",
+            bad_out.to_str().unwrap(),
+            "--json",
+        ])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .output()
+        .unwrap();
+    assert_eq!(bad_json.status.code(), Some(1));
+    assert!(!bad_out.exists());
+    let bad_stdout = String::from_utf8_lossy(&bad_json.stdout);
+    assert!(
+        bad_stdout.contains("\"write\":false")
+            && bad_stdout.contains("\"convertible_pct\":0")
+            && bad_stdout.contains("\"blocker_items\":2")
+            && bad_stdout.contains("contract.rt:3"),
+        "{bad_stdout}"
+    );
+    assert!(bad_json.stderr.is_empty());
+
+    // 6. `--quiet` produces empty stdout on success, and `--offline` rejects GitHub URLs.
+    let quiet_out = tmp.0.join("quiet-ok");
+    let quiet_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("plain.rt").to_str().unwrap(),
+            "--out",
+            quiet_out.to_str().unwrap(),
+            "--quiet",
+            "--offline",
+        ])
+        .env("UNRATTLE_CONFIG_DIR", &cfg_dir)
+        .env("UNRATTLE_CACHE_DIR", &cache_dir)
+        .output()
+        .unwrap();
+    success(quiet_res.clone());
+    assert!(quiet_res.stdout.is_empty());
+    assert!(quiet_res.stderr.is_empty());
+
+    let gh_offline = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            "https://github.com/anthropics/rattle/blob/main/rattle/tests/first_programs/word_frequency/src/main.rt",
+            "--offline",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(gh_offline.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&gh_offline.stderr).contains("offline mode"),
+        "{}",
+        String::from_utf8_lossy(&gh_offline.stderr)
+    );
+}

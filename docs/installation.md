@@ -60,15 +60,16 @@ UnRattle never performs silent installations and never uploads source code or us
 
 ### CLI (`unrattle`)
 
-- **Manual check & verified upgrade steps:**
+- **Manual check, toolchain doctor & verified upgrade steps:**
   ```sh
-  unrattle update          # or: unrattle check-update
+  unrattle update          # or: unrattle check-update [--offline] [--json]
+  unrattle doctor          # check CLI updates + local rustc (1.88+), cargo, and curl readiness
   ```
-  Queries GitHub Releases (`https://api.github.com/repos/wnzai/unrattle/releases/latest`, ignoring prereleases and drafts) and prints the SHA-256-verified upgrade command and release URL.
-- **Non-intrusive daily interactive reminder:** On interactive TTY runs (`convert` / `new`), UnRattle checks at most once every 24 hours with a 2-second timeout and prints a short reminder to `stderr` only when a newer stable version is published. Offline errors, timeouts, and API rate limits are silently ignored and never block local conversion. Non-TTY pipes, `--version`, `--help`, `CI=1`, `NO_UPDATE_NOTIFIER=1`, `UNRATTLE_NO_UPDATE_CHECK=1`, and `UNRATTLE_OFFLINE=1` emit zero update traffic and zero extra output.
+  Queries GitHub Releases (`https://api.github.com/repos/wnzai/unrattle/releases/latest`, ignoring prereleases and drafts) and prints the SHA-256-verified upgrade command and release URL. Add `--offline` to skip network checks or `--json` for machine-readable output.
+- **Non-intrusive 6-hour interactive reminder:** On interactive TTY runs (`convert` / `new`), UnRattle checks at most once every 6 hours (cached in your OS user cache directory, e.g. `$XDG_CACHE_HOME/unrattle`, `~/Library/Caches/unrattle`, or `%LOCALAPPDATA%\unrattle\cache`; overridable via `UNRATTLE_CACHE_DIR` / `UNRATTLE_CONFIG_DIR`) with a `<= 2s` timeout and prints one concise upgrade line to `stderr` only when a newer stable version is published. Offline errors, timeouts, 404s, and API rate limits degrade silently and never block local conversion. `--json`, `--offline`, `--quiet`, `--version`, `--help`, `CI=true`, `NO_UPDATE_NOTIFIER=1`, `UNRATTLE_NO_UPDATE_CHECK=1`, `UNRATTLE_OFFLINE=1`, and non-TTY pipes emit zero update traffic and zero extra output.
 - **Managing preferences (preserved across upgrades):**
   ```sh
-  unrattle update --status         # Show current config and cached release info (offline)
+  unrattle update --status         # Show current config, cache path, and cached release info (offline)
   unrattle update --disable        # Turn off automatic reminders
   unrattle update --enable         # Turn automatic reminders back on
   unrattle update --skip 0.6.8     # Skip reminders for a specific stable version
@@ -79,15 +80,15 @@ UnRattle never performs silent installations and never uploads source code or us
 ### Browser Playground & offline PWA
 
 - Open [unrattle.online/playground/](https://unrattle.online/playground/) (or the [GitHub Pages mirror](https://wnzai.github.io/unrattle/playground/)).
-- When a newer Service Worker bundle or stable GitHub release is available, a non-intrusive banner offers **Refresh now** (preserving unsaved editor changes and language settings), **Release notes ↗**, **Skip**, **Dismiss (×)**, and an **Auto-check** toggle.
-- Refresh uses a one-time session snapshot of the current project. If the serialized project exceeds 256 Ki UTF-16 code units, the browser cannot verify the snapshot, or the import contains multiple crates, the Playground pauses the refresh. Choose **Save source ZIP**, verify the download, close the Playground tabs, reopen and import the ZIP. The normal import limits still apply (256 files and 1 MiB of source). For larger edits, extract the ZIP locally and open the files separately.
+- When a newer Service Worker bundle or stable GitHub release is available, a non-intrusive banner offers **Refresh now** (verifying draft persistence before reload and restoring edits across subsequent reloads), **Release notes ↗**, **Skip**, **Dismiss (×)**, and an **Auto-check** toggle. Long-lived tabs also re-check the Service Worker when returning to focus or coming back online (throttled to avoid noise).
+- Refresh uses a verified one-time session snapshot of the current project (plus other edited example drafts and multi-crate state when within the 256 Ki UTF-16 limit). If the serialized project exceeds 256 Ki UTF-16 code units or the browser cannot verify the snapshot, the Playground pauses the refresh. Choose **Save source ZIP**, verify the download, close the Playground tabs, reopen and import the ZIP. The normal import limits still apply (256 files and 1 MiB of source). For larger edits, extract the ZIP locally and open the files separately.
 - Older pages already open in a browser cannot protect edits during their first upgrade. Before refreshing those pages, save edited files locally. The Cargo ZIP contains conversion output, so keep the original source separately.
-- Click **Check updates** in the footer at any time to check manually. Automatic checks are rate-limited to once per 24 hours, respect offline mode, ignore prereleases, and upload zero user data.
+- Click **Check updates** in the footer at any time to check manually. Automatic release checks are rate-limited to once per 6 hours, respect offline mode, ignore prereleases, and upload zero user data.
 
 ### Android APK
 
 - The Android APK requests **zero permissions** (no `INTERNET` permission) and performs no background network requests.
-- Tap **Releases / Updates ↗** in the app footer to open the latest GitHub Release in your device's system browser.
+- Tap **Releases / Updates ↗** in the app footer to open `https://github.com/wnzai/unrattle/releases/latest` in your device's system browser, compare the footer version (`vX.Y.Z`) with the latest release, and download the matching signed `.apk` + `.sha256`.
 - Official release APKs (`v0.6.0+`) share the same pinned release signing key (`android/release-cert.sha256`), so installing a newer official APK upgrades cleanly in place and preserves stored language preferences.
 
 ### Upgrading from older versions (`v0.1.0` – `v0.6.3`)

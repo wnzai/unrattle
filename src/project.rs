@@ -34,6 +34,29 @@ pub struct Entry {
     pub message: String,
 }
 
+/// Blocker diagnostics grouped by file path: `(line, message)`.
+pub type FileBlockers = BTreeMap<String, Vec<(Option<usize>, String)>>;
+
+/// Review/lowered diagnostics grouped by file path: `(line, label, message)`.
+pub type FileReviews = BTreeMap<String, Vec<(Option<usize>, &'static str, String)>>;
+
+/// Aggregated migration readiness metrics and file-grouped findings, shared by
+/// the CLI (`convert`, `convert --json`) and the browser/WASM Playground.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Readiness {
+    pub ready_to_compile: bool,
+    pub convertible_files: usize,
+    pub blocked_files: usize,
+    pub total_source_files: usize,
+    pub proof_files: usize,
+    pub project_issues: usize,
+    pub convertible_pct: u8,
+    pub review_items: usize,
+    pub blocker_items: usize,
+    pub blockers_by_file: FileBlockers,
+    pub reviews_by_file: FileReviews,
+}
+
 pub struct Migration {
     /// Whether the mode allows writing output (audit always does).
     pub write: bool,
@@ -48,6 +71,140 @@ pub struct Migration {
     /// converted local path-dependency crates under `crates/<name>/`).
     pub extra_files: Vec<(PathBuf, String)>,
     pub entries: Vec<Entry>,
+}
+
+/// Formats a UTF-8 string as a valid JSON string literal.
+pub fn json_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl Migration {
+    /// Computes readiness percentage, review item counts, and findings grouped
+    /// by `file:line` for CLI summaries, JSON output, and the Playground UI.
+    pub fn readiness(&self) -> Readiness {
+        let [
+            convertible_files,
+            blocked_files,
+            proof_files,
+            project_issues,
+        ] = self.counts;
+        let total_source_files = convertible_files + blocked_files;
+        let ready_to_compile =
+            total_source_files > 0 && blocked_files == 0 && proof_files == 0 && project_issues == 0;
+        let convertible_pct = if total_source_files == 0 {
+            0
+        } else if ready_to_compile {
+            100
+        } else if blocked_files == 0 {
+            let denom = total_source_files + proof_files + project_issues;
+            ((convertible_files * 100) / denom).min(99) as u8
+        } else {
+            ((convertible_files * 100) / total_source_files) as u8
+        };
+
+        let mut blockers_by_file: FileBlockers = BTreeMap::new();
+        let mut reviews_by_file: FileReviews = BTreeMap::new();
+        let mut review_items = 0;
+        let mut blocker_items = 0;
+
+        for entry in &self.entries {
+            if entry.label == "rejected" {
+                blocker_items += 1;
+                blockers_by_file
+                    .entry(entry.file.clone())
+                    .or_default()
+                    .push((entry.line, entry.message.clone()));
+            } else if matches!(entry.label, "lowered" | "retained") {
+                review_items += 1;
+                reviews_by_file
+                    .entry(entry.file.clone())
+                    .or_default()
+                    .push((entry.line, entry.label, entry.message.clone()));
+            }
+        }
+
+        Readiness {
+            ready_to_compile,
+            convertible_files,
+            blocked_files,
+            total_source_files,
+            proof_files,
+            project_issues,
+            convertible_pct,
+            review_items,
+            blocker_items,
+            blockers_by_file,
+            reviews_by_file,
+        }
+    }
+
+    /// Renders a structured Markdown readiness report with blockers and review
+    /// items grouped by `file:line`, suitable for PR descriptions or issues.
+    pub fn readiness_markdown(&self) -> String {
+        let r = self.readiness();
+        let status = if r.ready_to_compile {
+            "Ready to compile"
+        } else {
+            "Blocked — manual migration required"
+        };
+        let mut md = String::new();
+        md.push_str("# UnRattle Migration Readiness\n\n");
+        md.push_str(&format!("- **Status:** {status}\n"));
+        md.push_str(&format!(
+            "- **Directly convertible:** {}/{} source file(s) ({}%)\n",
+            r.convertible_files, r.total_source_files, r.convertible_pct
+        ));
+        md.push_str(&format!(
+            "- **Items to confirm (lowered/retained):** {}\n",
+            r.review_items
+        ));
+        md.push_str(&format!("- **Blockers:** {}\n", r.blocker_items));
+        if r.proof_files > 0 {
+            md.push_str(&format!("- **AnTT proof files:** {}\n", r.proof_files));
+        }
+        if r.project_issues > 0 {
+            md.push_str(&format!("- **Project issues:** {}\n", r.project_issues));
+        }
+
+        if !r.blockers_by_file.is_empty() {
+            md.push_str("\n## Blockers (grouped by file:line)\n");
+            for (file, items) in &r.blockers_by_file {
+                md.push_str(&format!("\n### `{file}`\n"));
+                for (line, msg) in items {
+                    let loc = line.map_or_else(|| file.clone(), |n| format!("{file}:{n}"));
+                    md.push_str(&format!("- `{loc}` — {msg}\n"));
+                }
+            }
+        }
+
+        if !r.reviews_by_file.is_empty() {
+            md.push_str("\n## Automated rewrites & review items\n");
+            for (file, items) in &r.reviews_by_file {
+                md.push_str(&format!("\n### `{file}`\n"));
+                for (line, label, msg) in items {
+                    let loc = line.map_or_else(|| file.clone(), |n| format!("{file}:{n}"));
+                    md.push_str(&format!("- `{loc}` (`{label}`) — {msg}\n"));
+                }
+            }
+        }
+
+        md.push_str("\n> Generated Rust carries none of Rattle's formal proofs. Verify with `cargo check` and `cargo test`.\n");
+        md
+    }
 }
 
 pub fn extension(path: &Path) -> Option<&str> {
@@ -1652,5 +1809,85 @@ errors_test(
         assert_eq!(rt_ed.findings[0].1, Disposition::Rejected);
         let bad_ed = super::analyze_build_bazel(Some("crate_edition = \"2026\","), false, &none);
         assert_eq!(bad_ed.findings[0].1, Disposition::Rejected);
+    }
+
+    #[test]
+    fn readiness_groups_blockers_and_reviews_honestly() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        // Clean multi-file project -> 100% ready with review items grouped.
+        let clean = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rt"),
+                        text: Ok(
+                            "#![dialect(Rust)]\nmod helper;\nfn main() -> u8 { helper::v() }\n"
+                                .into(),
+                        ),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/helper.rt"),
+                        text: Ok("pub fn v() -> u8 { 0 }\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "clean_demo".into(),
+            },
+            Mode::Strict,
+        );
+        let r = clean.readiness();
+        assert!(r.ready_to_compile);
+        assert_eq!(r.convertible_pct, 100);
+        assert_eq!(r.convertible_files, 2);
+        assert_eq!(r.total_source_files, 2);
+        assert_eq!(r.blocker_items, 0);
+        assert!(r.review_items >= 2);
+        let md = clean.readiness_markdown();
+        assert!(md.contains("Ready to compile"), "{md}");
+        assert!(md.contains("2/2 source file(s) (100%)"), "{md}");
+        assert!(md.contains("## Automated rewrites & review items"), "{md}");
+        assert!(!md.contains("## Blockers"), "{md}");
+
+        // Mixed project (1 convertible, 1 blocked, 1 AnTT proof) -> 50%, grouped by file:line.
+        let mixed = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rt"),
+                        text: Ok("#![dialect(Rust)]\nmod bad;\nfn main() { bad::run(); }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/bad.rt"),
+                        text: Ok("#[total]\npub fn run() { let _ = unsafe { 1 }; }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("proofs/spec.antt"),
+                        text: Ok("theorem t : True\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "mixed_demo".into(),
+            },
+            Mode::Audit,
+        );
+        let rm = mixed.readiness();
+        assert!(!rm.ready_to_compile);
+        assert_eq!(rm.convertible_files, 1);
+        assert_eq!(rm.blocked_files, 1);
+        assert_eq!(rm.proof_files, 1);
+        assert_eq!(rm.convertible_pct, 50);
+        assert_eq!(rm.blocker_items, 3);
+        assert!(rm.blockers_by_file.contains_key("src/bad.rt"));
+        assert!(rm.blockers_by_file.contains_key("proofs/spec.antt"));
+        let md = mixed.readiness_markdown();
+        assert!(md.contains("### `src/bad.rt`"), "{md}");
+        assert!(md.contains("`src/bad.rt:1`"), "{md}");
+        assert!(md.contains("`src/bad.rt:2`"), "{md}");
+        assert!(md.contains("### `proofs/spec.antt`"), "{md}");
     }
 }

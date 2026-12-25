@@ -10,23 +10,33 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, extension, slash};
+use unrattle::project::{self, Input, SourceFile, extension, json_quote, slash};
 use zip_read::{Limits, ZipArchive};
 
-const USAGE: &str = "Usage: unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--checked | --audit] [--check | --run]
+#[derive(Clone, Copy, Default)]
+struct ConvertOpts {
+    json: bool,
+    quiet: bool,
+    offline: bool,
+}
+
+const USAGE: &str = "Usage: unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--checked | --audit] [--check | --run] [--offline] [--quiet] [--json]
        unrattle new <dir>
-       unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip]
+       unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip] [--offline] [--json]
+       unrattle check-update [--offline] [--json]
+       unrattle doctor [--offline] [--json]
 Run `unrattle --help` for details.";
 
 const HELP: &str =
     "UnRattle converts Rattle's Rust dialect (#![dialect(Rust)]) into a Cargo project. Local conversion is offline.
 
 Usage:
-  unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--check | --run]
-  unrattle convert <file-or-dir> --out <dir> [--checked | --audit]
+  unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--check | --run] [--offline] [--quiet] [--json]
+  unrattle convert <file-or-dir> --out <dir> [--checked | --audit] [--offline] [--quiet] [--json]
   unrattle new <dir>
-  unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip]
-  unrattle check-update
+  unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip] [--offline] [--json]
+  unrattle check-update [--offline] [--json]
+  unrattle doctor [--offline] [--json]
   unrattle --help | --version
 
 Commands:
@@ -36,8 +46,10 @@ Commands:
   new           Write a small example Rattle crate to <dir> to try the converter on.
   update        Check for a newer stable GitHub Release and print verified upgrade steps
                 (never installs silently). Use --disable / --skip <ver> / --status to manage
-                daily interactive TTY reminders (also disabled by UNRATTLE_NO_UPDATE_CHECK=1,
-                UNRATTLE_OFFLINE=1, CI=1, or non-TTY pipes).
+                6-hour interactive TTY reminders (strictly silent on --json, --offline, --quiet,
+                UNRATTLE_NO_UPDATE_CHECK=1, UNRATTLE_OFFLINE=1, CI=true, or non-TTY pipes).
+  check-update  Check for a newer stable GitHub Release (supports --offline, --json).
+  doctor        Check UnRattle version/updates and local Rust (1.88+), Cargo, and curl readiness.
 
 Convert options:
   --check      Run cargo check offline after conversion.
@@ -50,10 +62,13 @@ Convert options:
                An explicit path must be new or empty and outside the input. Existing files are never overwritten.
   --checked    Lower simple `requires`/`ensures` equality contracts to runtime assertions.
   --audit      Write MIGRATION.md only and exit 0 even when constructs are blocked.
+  --offline    Disallow network access (skips update checks and rejects remote GitHub URLs).
+  --quiet, -q  Suppress non-essential progress output and automatic update reminders.
+  --json       Emit structured JSON conversion & readiness report to stdout (strictly silent stderr updates).
 
 Exit status:
-  0  converted (or audit written / update check succeeded)
-  1  conversion blocked (nothing written), Cargo failed (project retained), or manual update check failed
+  0  converted (or audit written / update check succeeded / doctor toolchain ready)
+  1  conversion blocked (nothing written), Cargo failed (project retained), update check failed, or doctor toolchain missing
   2  usage or input/output error
 
 Example:
@@ -103,24 +118,25 @@ fn run() -> Result<bool, Failure> {
             _ => Err(usage("new takes exactly one directory")),
         };
         if res.is_ok() {
-            update::maybe_notify_interactive();
+            update::maybe_notify_interactive(false);
         }
         return res;
     }
     if args[0] == "update" {
         return update::run_update_command(&args[1..]);
     }
-    if args[0] == "check-update" {
-        if args.len() > 1 {
-            return Err(usage("check-update takes no arguments"));
-        }
-        return update::run_update_command(&[]);
+    if args[0] == "check-update" || args[0] == "--check-update" {
+        return update::run_check_update_command(&args[1..]);
+    }
+    if args[0] == "doctor" {
+        return update::run_doctor_command(&args[1..]);
     }
 
     let mut input = None;
     let mut out = None;
     let mut mode = None;
     let mut action = None;
+    let mut opts = ConvertOpts::default();
     let mut rest = args[usize::from(args[0] == "convert")..].iter();
     while let Some(arg) = rest.next() {
         let (flag, value) = match arg.to_str() {
@@ -159,6 +175,9 @@ fn run() -> Result<bool, Failure> {
                     return Err(usage("--checked and --audit cannot be combined"));
                 }
             }
+            "--offline" => opts.offline = true,
+            "--quiet" | "-q" => opts.quiet = true,
+            "--json" => opts.json = true,
             _ if flag.starts_with('-') && flag.len() > 1 => {
                 return Err(usage(format!("unknown option {flag}")));
             }
@@ -174,9 +193,13 @@ fn run() -> Result<bool, Failure> {
     if mode == Mode::Audit && action.is_some() {
         return Err(usage("--audit cannot run Cargo"));
     }
-    let res = migrate(&input, out, mode, action);
+    if opts.json && action == Some("run") {
+        return Err(usage("--json cannot be combined with --run"));
+    }
+    let res = migrate(&input, out, mode, action, opts);
     if res.is_ok() {
-        update::maybe_notify_interactive();
+        let suppress = opts.json || opts.quiet || opts.offline;
+        update::maybe_notify_interactive(suppress);
     }
     res
 }
@@ -350,12 +373,20 @@ fn migrate(
     output: Option<PathBuf>,
     mode: Mode,
     action: Option<&str>,
+    opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let remote = input
         .to_str()
         .filter(|s| s.contains("://"))
         .map(github::parse)
         .transpose()?;
+
+    if remote.is_some() && (opts.offline || update::is_offline_env()) {
+        return Err(Failure(
+            "offline mode (--offline / UNRATTLE_OFFLINE): cannot fetch remote GitHub URL; pass a local .rt/.rs file or directory instead"
+                .into(),
+        ));
+    }
 
     if let Some(github::Target::Tree {
         owner,
@@ -435,7 +466,73 @@ fn migrate(
     } else {
         local(input, &out)?
     };
-    migrate_single_input(data, &out, mode, action)
+    migrate_single_input(data, &out, mode, action, opts)
+}
+
+fn print_convert_json(
+    migration: &project::Migration,
+    out: &Path,
+    mode: Mode,
+    cargo_ok: Option<bool>,
+) {
+    let r = migration.readiness();
+    let md = migration.readiness_markdown();
+    let mode_name = match mode {
+        Mode::Strict => "strict",
+        Mode::Checked => "checked",
+        Mode::Audit => "audit",
+    };
+    let entries: Vec<String> = migration
+        .entries
+        .iter()
+        .map(|entry| {
+            format!(
+                "{{\"file\":{},\"line\":{},\"label\":{},\"message\":{}}}",
+                json_quote(&entry.file),
+                entry.line.map_or_else(|| "null".into(), |n| n.to_string()),
+                json_quote(entry.label),
+                json_quote(&entry.message)
+            )
+        })
+        .collect();
+    let files: Vec<String> = migration
+        .files
+        .iter()
+        .map(|(p, _)| json_quote(&slash(p)))
+        .collect();
+    let extra_files: Vec<String> = migration
+        .extra_files
+        .iter()
+        .map(|(p, _)| json_quote(&slash(p)))
+        .collect();
+    let cargo_field = cargo_ok.map_or_else(|| "null".to_owned(), |ok| ok.to_string());
+    let out_field = if migration.write {
+        json_quote(&slash(out))
+    } else {
+        "null".to_owned()
+    };
+    println!(
+        "{{\"write\":{},\"mode\":{},\"out\":{},\"cargo_ok\":{},\"summary\":{},\"counts\":{:?},\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":{}}},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}]}}",
+        migration.write,
+        json_quote(mode_name),
+        out_field,
+        cargo_field,
+        json_quote(&migration.summary),
+        migration.counts,
+        r.ready_to_compile,
+        r.convertible_files,
+        r.blocked_files,
+        r.total_source_files,
+        r.proof_files,
+        r.project_issues,
+        r.convertible_pct,
+        r.review_items,
+        r.blocker_items,
+        json_quote(&md),
+        files.join(","),
+        extra_files.join(","),
+        entries.join(","),
+    );
 }
 
 fn migrate_single_input(
@@ -443,10 +540,16 @@ fn migrate_single_input(
     out: &Path,
     mode: Mode,
     action: Option<&str>,
+    opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let migration = project::migrate(data, mode);
+    let readiness = migration.readiness();
     if !migration.write {
-        eprintln!("{}\nNo project written.", migration.report);
+        if opts.json {
+            print_convert_json(&migration, out, mode, None);
+        } else {
+            eprintln!("{}\nNo project written.", migration.report);
+        }
         return Ok(false);
     }
     write_project(
@@ -459,41 +562,74 @@ fn migrate_single_input(
     )
     .map_err(|error| out_io_failure(out, error))?;
     if mode == Mode::Audit {
-        println!(
-            "{} Wrote {}.",
-            migration.summary,
-            slash(&out.join("MIGRATION.md"))
-        );
+        if opts.json {
+            print_convert_json(&migration, out, mode, None);
+        } else if !opts.quiet {
+            println!(
+                "{} Readiness: {}% ({} blocker(s), {} review item(s)). Wrote {}.",
+                migration.summary,
+                readiness.convertible_pct,
+                readiness.blocker_items,
+                readiness.review_items,
+                slash(&out.join("MIGRATION.md"))
+            );
+        }
         return Ok(true);
     }
     let mut ok = true;
     let mut status = String::new();
+    let mut cargo_ok = None;
     if let Some(cmd) = action {
         if !check_cargo_available() {
-            print_missing_cargo_hint(out, cmd, None);
+            if opts.json {
+                print_convert_json(&migration, out, mode, Some(false));
+            } else {
+                print_missing_cargo_hint(out, cmd, None);
+            }
             return Ok(false);
         }
-        ok = Command::new("cargo")
-            .args([cmd, "--quiet", "--offline"])
-            .current_dir(out)
-            .status()
-            .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
-            .success();
+        ok = if opts.json {
+            Command::new("cargo")
+                .args([cmd, "--quiet", "--offline"])
+                .current_dir(out)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
+                .success()
+        } else {
+            Command::new("cargo")
+                .args([cmd, "--quiet", "--offline"])
+                .current_dir(out)
+                .status()
+                .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
+                .success()
+        };
+        cargo_ok = Some(ok);
         status = format!(" cargo {cmd}: {}.", if ok { "OK" } else { "failed" });
+    }
+    if opts.json {
+        print_convert_json(&migration, out, mode, cargo_ok);
+        return Ok(ok);
     }
     if !ok {
         eprintln!("Review the Cargo diagnostics above and MIGRATION.md before retrying.");
     }
-    let path = slash(out);
-    let shown = shell_quote(&path);
-    let summary = format!(
-        "{} file(s) converted. Wrote {path}.{status} Next: cd {shown} && cargo run",
-        migration.files.len()
-    );
-    if action.is_some() {
-        eprintln!("{summary}");
-    } else {
-        println!("{summary}");
+    if !opts.quiet {
+        let path = slash(out);
+        let shown = shell_quote(&path);
+        let summary = format!(
+            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {path}.{status} Next: cd {shown} && cargo run",
+            migration.files.len(),
+            readiness.convertible_pct,
+            readiness.review_items,
+        );
+        if action.is_some() {
+            eprintln!("{summary}");
+        } else {
+            println!("{summary}");
+        }
     }
     Ok(ok)
 }
@@ -1101,7 +1237,7 @@ fn migrate_source_tree<S: SourceTree>(
         let package = project::package_name(Some(default_name));
         let empty = BTreeSet::new();
         let data = build_crate_input_from_source(source, &all_paths, "", package, &empty)?;
-        return migrate_single_input(data, out, mode, action);
+        return migrate_single_input(data, out, mode, action, ConvertOpts::default());
     }
 
     // Multi-crate repository / directory batch conversion.

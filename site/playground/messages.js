@@ -65,6 +65,13 @@ export const TEXT = {
     "draftRestored": "Restored unsaved draft for this tab (isolated from other tabs).",
     "draftUnsaved": "Browser storage is unavailable or full. Edits stay in this tab only and won’t survive reload — save source ZIP to keep them.",
     "draftReset": "Reset",
+    "readyPct": "{0}% ready ({1}/{2})",
+    "blockersCount": "{0} blocker(s)",
+    "reviewsCount": "{0} to confirm",
+    "copyReport": "Copy report (.md)",
+    "copiedReport": "Copied Markdown migration report.",
+    "tagLowered": "lowered",
+    "tagRetained": "retained",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -149,6 +156,13 @@ export const TEXT = {
     "draftRestored": "已恢复当前标签页的未保存草稿（与其他标签页隔离）。",
     "draftUnsaved": "浏览器存储不可用或已满。编辑仅保留在当前标签页，刷新后会丢失——请保存源码 ZIP。",
     "draftReset": "恢复默认",
+    "readyPct": "{0}% 可直编（{1}/{2}）",
+    "blockersCount": "阻断 {0}",
+    "reviewsCount": "待确认 {0}",
+    "copyReport": "复制迁移报告 (.md)",
+    "copiedReport": "已复制 Markdown 迁移报告。",
+    "tagLowered": "已降级",
+    "tagRetained": "已保留",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -233,6 +247,13 @@ export const TEXT = {
     "draftRestored": "已還原此分頁的未儲存草稿（與其他分頁隔離）。",
     "draftUnsaved": "瀏覽器儲存空間無法使用或已滿。編輯僅保留在此分頁，重新整理後會遺失——請儲存原始碼 ZIP。",
     "draftReset": "重設",
+    "readyPct": "{0}% 可直編（{1}/{2}）",
+    "blockersCount": "阻斷 {0}",
+    "reviewsCount": "待確認 {0}",
+    "copyReport": "複製遷移報告 (.md)",
+    "copiedReport": "已複製 Markdown 遷移報告。",
+    "tagLowered": "已降級",
+    "tagRetained": "已保留",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -317,6 +338,13 @@ export const TEXT = {
     "draftRestored": "このタブの未保存の下書きを復元しました（他のタブとは独立）。",
     "draftUnsaved": "ブラウザのストレージが利用できないか上限に達しています。編集はこのタブ内のみに保持され再読み込みで失われます — ソース ZIP を保存してください。",
     "draftReset": "リセット",
+    "readyPct": "{0}% 変換可能（{1}/{2}）",
+    "blockersCount": "課題 {0}",
+    "reviewsCount": "要確認 {0}",
+    "copyReport": "レポートをコピー (.md)",
+    "copiedReport": "Markdown 移行レポートをコピーしました。",
+    "tagLowered": "変換済",
+    "tagRetained": "保持",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -401,6 +429,13 @@ export const TEXT = {
     "draftRestored": "이 탭의 저장되지 않은 초안을 복원했습니다(다른 탭과 격리됨).",
     "draftUnsaved": "브라우저 저장소를 사용할 수 없거나 가득 찼습니다. 편집 내용은 이 탭에만 유지되며 새로고침하면 사라집니다 — 소스 ZIP을 저장하세요.",
     "draftReset": "초기화",
+    "readyPct": "{0}% 변환 가능({1}/{2})",
+    "blockersCount": "차단 {0}",
+    "reviewsCount": "확인 필요 {0}",
+    "copyReport": "리포트 복사 (.md)",
+    "copiedReport": "Markdown 마이그레이션 리포트를 복사했습니다.",
+    "tagLowered": "변환됨",
+    "tagRetained": "유지됨",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -485,6 +520,13 @@ export const TEXT = {
     "draftRestored": "Se restauró el borrador sin guardar de esta pestaña (aislado de otras pestañas).",
     "draftUnsaved": "El almacenamiento del navegador no está disponible o está lleno. Los cambios solo permanecen en esta pestaña y se perderán al recargar — guarda el ZIP fuente.",
     "draftReset": "Restablecer",
+    "readyPct": "{0}% listo ({1}/{2})",
+    "blockersCount": "Bloqueos: {0}",
+    "reviewsCount": "Por revisar: {0}",
+    "copyReport": "Copiar informe (.md)",
+    "copiedReport": "Informe de migración Markdown copiado.",
+    "tagLowered": "adaptado",
+    "tagRetained": "conservado",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -569,6 +611,13 @@ export const TEXT = {
     "draftRestored": "Ungespeicherter Entwurf dieses Tabs wurde wiederhergestellt (von anderen Tabs isoliert).",
     "draftUnsaved": "Der Browser-Speicher ist nicht verfügbar oder voll. Änderungen bleiben nur in diesem Tab und gehen beim Neuladen verloren — speichere die Quell-ZIP.",
     "draftReset": "Zurücksetzen",
+    "readyPct": "{0}% bereit ({1}/{2})",
+    "blockersCount": "Blocker: {0}",
+    "reviewsCount": "Prüfen: {0}",
+    "copyReport": "Bericht kopieren (.md)",
+    "copiedReport": "Markdown-Migrationsbericht kopiert.",
+    "tagLowered": "umgeschrieben",
+    "tagRetained": "beibehalten",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -653,6 +702,13 @@ export const TEXT = {
     "draftRestored": "Brouillon non enregistré restauré pour cet onglet (isolé des autres onglets).",
     "draftUnsaved": "Le stockage du navigateur est indisponible ou plein. Les modifications restent uniquement dans cet onglet et seront perdues au rechargement — enregistrez le ZIP source.",
     "draftReset": "Réinitialiser",
+    "readyPct": "{0}% prêt ({1}/{2})",
+    "blockersCount": "Blocages : {0}",
+    "reviewsCount": "À vérifier : {0}",
+    "copyReport": "Copier le rapport (.md)",
+    "copiedReport": "Rapport de migration Markdown copié.",
+    "tagLowered": "converti",
+    "tagRetained": "conservé",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };

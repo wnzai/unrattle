@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, slash};
+use unrattle::project::{self, Input, SourceFile, json_quote, slash};
 use wasm_bindgen::prelude::*;
 
 fn mode(name: &str) -> Result<Mode, String> {
@@ -15,26 +15,8 @@ fn mode(name: &str) -> Result<Mode, String> {
     }
 }
 
-fn quote(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// Converts files given as `[path, text, path, text, ...]` and returns JSON:
-/// `{write, summary, counts, report, manifest, files: [[path, rust]], entries: [...]}`.
+/// `{write, summary, counts, report, manifest, files: [[path, rust]], entries: [...], readiness: {...}}`.
 /// `directory` selects crate-directory semantics, as `unrattle convert <dir>`.
 pub fn migrate_json(
     files: &[String],
@@ -62,15 +44,17 @@ pub fn migrate_json(
         },
         mode(mode_name)?,
     );
+    let readiness = migration.readiness();
+    let readiness_md = migration.readiness_markdown();
     let generated: Vec<String> = migration
         .files
         .iter()
-        .map(|(path, rust)| format!("[{},{}]", quote(&slash(path)), quote(rust)))
+        .map(|(path, rust)| format!("[{},{}]", json_quote(&slash(path)), json_quote(rust)))
         .collect();
     let extra: Vec<String> = migration
         .extra_files
         .iter()
-        .map(|(path, text)| format!("[{},{}]", quote(&slash(path)), quote(text)))
+        .map(|(path, text)| format!("[{},{}]", json_quote(&slash(path)), json_quote(text)))
         .collect();
     let entries: Vec<String> = migration
         .entries
@@ -78,23 +62,37 @@ pub fn migrate_json(
         .map(|entry| {
             format!(
                 "{{\"file\":{},\"line\":{},\"label\":{},\"message\":{}}}",
-                quote(&entry.file),
+                json_quote(&entry.file),
                 entry.line.map_or("null".into(), |line| line.to_string()),
-                quote(entry.label),
-                quote(&entry.message)
+                json_quote(entry.label),
+                json_quote(&entry.message)
             )
         })
         .collect();
+    let readiness_json = format!(
+        "{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":{}}}",
+        readiness.ready_to_compile,
+        readiness.convertible_files,
+        readiness.blocked_files,
+        readiness.total_source_files,
+        readiness.proof_files,
+        readiness.project_issues,
+        readiness.convertible_pct,
+        readiness.review_items,
+        readiness.blocker_items,
+        json_quote(&readiness_md)
+    );
     Ok(format!(
-        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}]}}",
+        "{{\"write\":{},\"summary\":{},\"counts\":{:?},\"report\":{},\"manifest\":{},\"files\":[{}],\"extra_files\":[{}],\"entries\":[{}],\"readiness\":{}}}",
         migration.write,
-        quote(&migration.summary),
+        json_quote(&migration.summary),
         migration.counts,
-        quote(&migration.report),
-        quote(&migration.manifest),
+        json_quote(&migration.report),
+        json_quote(&migration.manifest),
         generated.join(","),
         extra.join(","),
-        entries.join(",")
+        entries.join(","),
+        readiness_json
     ))
 }
 
@@ -351,8 +349,17 @@ mod tests {
         assert!(
             no_entry.contains("\"write\":false")
                 && no_entry.contains("\"file\":\".\"")
-                && no_entry.contains("conventional main/lib entry"),
+                && no_entry.contains("conventional main/lib entry")
+                && no_entry.contains("\"ready_to_compile\":false")
+                && no_entry.contains("\"convertible_pct\":66")
+                && no_entry.contains("\"blocker_items\":1"),
             "{no_entry}"
+        );
+        assert!(
+            unicode_ok.contains("\"ready_to_compile\":true")
+                && unicode_ok.contains("\"convertible_pct\":100")
+                && unicode_ok.contains("# UnRattle Migration Readiness"),
+            "{unicode_ok}"
         );
     }
 }

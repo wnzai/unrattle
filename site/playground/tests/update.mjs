@@ -11,7 +11,11 @@ import {
   shouldShowReleaseBanner,
   fetchLatestStable,
   CHECK_INTERVAL_MS,
+  SW_RECHECK_INTERVAL_MS,
 } from '../update.js';
+
+assert.equal(CHECK_INTERVAL_MS, 6 * 60 * 60 * 1000);
+assert.equal(SW_RECHECK_INTERVAL_MS, 5 * 60 * 1000);
 
 function memoryStorage() {
   const map = new Map();

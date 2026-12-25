@@ -160,6 +160,13 @@ try {
   assert.ok(await js(data));
   assert.deepEqual((await js('caches.keys()')).sort(), [newCache, 'other-app-cache'].sort());
   console.log('ok - explicit refresh preserved edits, mode, preferences and unrelated data');
+  // A subsequent manual browser reload must still keep the restored edits.
+  await js('window.afterUpgradeReload = true');
+  await send('Page.reload');
+  await until('!window.afterUpgradeReload && ' + ready, 'post-upgrade manual reload');
+  assert.ok(await js(edit), 'subsequent reload after SW upgrade preserved edits');
+  assert.ok(await js("document.querySelector('input[name=mode]:checked').value === 'checked'"));
+  console.log('ok - subsequent manual reload after SW upgrade still kept restored edits');
   await verifyZip(browser, 'updated', 'Upgraded words:');
 
   // Exercise the current client against a subsequent release, including a stale share link.

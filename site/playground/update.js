@@ -1,14 +1,18 @@
 // Non-intrusive stable release & Service Worker update helper for UnRattle Playground.
 // Privacy & offline guarantees:
 // - Never uploads user code, filenames, or telemetry.
-// - Automatic GitHub release checks run at most once per 24 hours, with a short timeout,
+// - Automatic GitHub release checks run at most once per 6 hours, with a short timeout,
 //   skip prereleases/drafts, silently ignore offline/rate-limit errors, and can be disabled
 //   or skipped per version in localStorage.
-// - Never reloads or interrupts edits silently; users explicitly click Refresh.
+// - Long-lived open tabs re-check the Service Worker when returning to focus or coming online
+//   (rate-limited) so newly deployed WASM bundles surface promptly.
+// - Never reloads or interrupts edits silently; users explicitly click Refresh after
+//   verified draft persistence.
 
 export const RELEASE_API_URL = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
 export const RELEASES_PAGE_URL = 'https://github.com/wnzai/unrattle/releases';
-export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const SW_RECHECK_INTERVAL_MS = 5 * 60 * 1000;
 const PREFS_KEY = 'unrattle-update-prefs';
 const AUTO_TIMEOUT_MS = 4000;
 const MANUAL_TIMEOUT_MS = 6000;
@@ -195,6 +199,7 @@ export function initPlaygroundUpdates({
   let reloading = false;
   let saveRequired = false;
   let checkInFlight = false;
+  let lastSwCheck = 0;
   let currentVersion = '';
 
   const fmt = (tpl, args) => tpl.replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');
@@ -260,10 +265,30 @@ export function initPlaygroundUpdates({
     });
   }
 
+  async function probeSwUpdate(force = false) {
+    if (!swReg || navigator.onLine === false) return;
+    const now = Date.now();
+    if (!force && now - lastSwCheck < SW_RECHECK_INTERVAL_MS) return;
+    lastSwCheck = now;
+    try { await swReg.update(); } catch {}
+    if (swReg.waiting && navigator.serviceWorker.controller) {
+      swWaiting = swReg.waiting;
+      dismissed = false;
+      renderBanner();
+    }
+  }
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then(attachRegistration)
       .catch(() => {});
+    const onResume = () => {
+      if (document.visibilityState === 'hidden' || navigator.onLine === false || !prefs.autoCheck) return;
+      probeSwUpdate(false);
+      if (currentVersion && shouldAutoCheck(prefs)) runCheck(false);
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onResume);
   }
 
   async function runCheck(manual) {
@@ -283,12 +308,8 @@ export function initPlaygroundUpdates({
     }
 
     try {
-      if (manual && swReg && navigator.onLine !== false) {
-        try { await swReg.update(); } catch {}
-        if (swReg.waiting && navigator.serviceWorker.controller) {
-          swWaiting = swReg.waiting;
-          dismissed = false;
-        }
+      if (manual) {
+        await probeSwUpdate(true);
       }
 
       const res = await fetchLatestStable({
@@ -304,6 +325,9 @@ export function initPlaygroundUpdates({
           latestUrl: res.url,
         };
         saveUpdatePrefs(prefs);
+        if (isNewerVersion(res.version, currentVersion) && !manual) {
+          await probeSwUpdate(true);
+        }
         if (manual) {
           dismissed = false;
           if (isNewerVersion(res.version, currentVersion)) {
