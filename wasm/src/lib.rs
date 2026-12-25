@@ -43,7 +43,7 @@ pub fn migrate_json(
     build_bazel: Option<String>,
     mode_name: &str,
 ) -> Result<String, String> {
-    if files.len() % 2 != 0 {
+    if files.len() & 1 != 0 {
         return Err("files must be path/text pairs".into());
     }
     let files = files
@@ -310,6 +310,49 @@ mod tests {
         assert!(
             nested_bad.contains("\"write\":false") && nested_bad.contains("below/BUILD.bazel"),
             "{nested_bad}"
+        );
+    }
+
+    #[test]
+    fn wasm_lowers_non_ascii_modules_and_includes_project_issue_entries() {
+        let unicode_ok = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nmod 数学;\nfn main() { let _ = 数学::x(); }\n".into(),
+                "src/数学.rt".into(),
+                "pub fn x() -> u8 { 1 }\n".into(),
+            ],
+            true,
+            "unicode_ok",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            unicode_ok.contains("\"write\":true")
+                && unicode_ok.contains("#[path = \\\"数学.rs\\\"]")
+                && unicode_ok.contains("E0754"),
+            "{unicode_ok}"
+        );
+
+        let no_entry = migrate_json(
+            &[
+                "a.rt".into(),
+                "#![dialect(Rust)]\npub fn a() {}\n".into(),
+                "b.rt".into(),
+                "#![dialect(Rust)]\npub fn b() {}\n".into(),
+            ],
+            true,
+            "no_entry",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            no_entry.contains("\"write\":false")
+                && no_entry.contains("\"file\":\".\"")
+                && no_entry.contains("conventional main/lib entry"),
+            "{no_entry}"
         );
     }
 }

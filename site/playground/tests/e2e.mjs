@@ -83,10 +83,11 @@ try {
 
   check(await js("document.getElementById('version').textContent") === 'v' + cliVersion, 'Playground version matches CLI');
 
-  // 1. Load: default sample converts and shows Rust with lowered diff markers.
+  // 1. Load: default sample converts and shows Rust with lowered diff markers and output line numbers.
   check(await js(`document.getElementById('example').value`) === 'samples/structs_traits', 'loads the default example');
   check((await js(`document.getElementById('out').textContent`)).includes('UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml.'), 'shows generated Rust');
   check(await js(`document.querySelectorAll('#highlight .ln.changed').length >= 1 && document.querySelectorAll('#out .diff-note').length >= 1`), 'highlights lowered diff lines in source and output');
+  check(await js(`!document.getElementById('out-gutter').hidden && document.querySelectorAll('#out-gutter .changed').length >= 1 && !document.getElementById('out').textContent.startsWith('1')`), 'shows separate output line-number gutter without polluting Rust text');
   check(await js(`document.documentElement.lang`) === 'en', 'English UI for an English browser');
   check(await js(`document.querySelector('#download').textContent`) === 'Download Cargo ZIP', 'English labels');
 
@@ -630,6 +631,36 @@ try {
   check(fs.readFileSync(path.join(unicodeProject, 'src/你好 世界.rs'), 'utf8').includes('println!("你好 世界")'), 'Unicode + space source file preserved');
   const unicodeRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: unicodeProject, encoding: 'utf8' });
   check(unicodeRun.status === 0 && unicodeRun.stdout.trim() === '你好 世界', 'offline cargo run works for Unicode + space project');
+
+  // Local #[path = "./parts/table.in"] non-.rs target ZIP converts cleanly in Playground,
+  // and project-level issues (e.g. missing entry) appear in #problems and open MIGRATION.md on click.
+  await send('Page.navigate', { url: url + '?lang=en' });
+  await until("document.querySelector('#status.ok') && document.documentElement.lang === 'en'", 'en playground for path/problem checks');
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const bytes = zip([
+      ['table_proj/src/main.rs', '#[path = "./parts/table.in"]\\nmod table;\\nfn main() { println!("{}", table::N); }\\n'],
+      ['table_proj/src/parts/table.in', 'pub const N: u32 = 42;\\n'],
+    ]);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'table_proj.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.ok') && document.getElementById('out').textContent.includes('pub const N: u32 = 42')", 'non-.rs #[path] ZIP converts in Playground');
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const bytes = zip([
+      ['no_entry/a.rt', '#![dialect(Rust)]\\npub fn a() {}\\n'],
+      ['no_entry/b.rt', '#![dialect(Rust)]\\npub fn b() {}\\n'],
+    ]);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'no_entry.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.bad') && document.querySelector('#problems li')", 'missing-entry project issue shown in #problems');
+  check(await js("document.getElementById('status').textContent.includes('Blocked (1)') && document.getElementById('out-gutter').hidden"), 'missing-entry reports Blocked (1) and hides Rust line gutter');
+  await js("document.querySelector('#problems li').click()");
+  await until("document.getElementById('tab-report').getAttribute('aria-pressed') === 'true' && document.getElementById('out').textContent.includes('conventional main/lib entry')", 'clicking non-file problem opens MIGRATION.md');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
   const restrictedCases = [

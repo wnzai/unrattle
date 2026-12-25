@@ -667,6 +667,24 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         pending.sort_by(|a, b| a.display.cmp(&b.display));
     }
 
+    // Track which generated source targets themselves declare out-of-line modules,
+    // so non-ASCII `mod` lowering only emits `#[path = "..."]` when submodule lookup
+    // semantics stay identical.
+    let targets_with_submods: BTreeSet<PathBuf> = pending
+        .iter()
+        .filter(|item| {
+            item.converted.module_refs.iter().any(|mref| {
+                matches!(
+                    mref,
+                    ModuleRef::Standard { .. }
+                        | ModuleRef::ExplicitPath { .. }
+                        | ModuleRef::ConditionalPaths { .. }
+                )
+            })
+        })
+        .map(|item| item.target.clone())
+        .collect();
+
     // Resolve modules, dyn Trait async methods, and async Send checks after all
     // files have been visited, independent of filename order.
     for item in pending {
@@ -683,6 +701,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         let file_dir = relative.parent().unwrap_or(Path::new(""));
         let submod_dir = module_dir(&relative, crate_root, path_loaded.contains(&relative));
         let module_refs = std::mem::take(&mut converted.module_refs);
+        let mut non_ascii_mod_paths: Vec<(Vec<String>, String)> = Vec::new();
         for mref in module_refs {
             match mref {
                 ModuleRef::Standard {
@@ -695,10 +714,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         continue;
                     };
                     let module = dir.join(&name);
-                    let found = kind_is_dir
-                        && [module.with_extension("rs"), module.join("mod.rs")]
-                            .iter()
-                            .any(|candidate| destinations.contains_key(candidate));
+                    let file_mod = module.with_extension("rs");
+                    let dir_mod = module.join("mod.rs");
+                    let has_file_mod = kind_is_dir && destinations.contains_key(&file_mod);
+                    let has_dir_mod = kind_is_dir && destinations.contains_key(&dir_mod);
+                    let found = has_file_mod || has_dir_mod;
                     if !found {
                         let shown = display_path.join("::");
                         let message = if kind_is_dir {
@@ -717,6 +737,57 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             disposition: Disposition::Rejected,
                             message,
                         });
+                    } else if !name.is_ascii() {
+                        let shown = display_path.join("::");
+                        if has_file_mod && has_dir_mod {
+                            converted.findings.push(convert::Finding {
+                                line,
+                                disposition: Disposition::Rejected,
+                                message: format!(
+                                    "mod {shown}; is ambiguous because both {} and {} exist under the source root.",
+                                    slash(&file_mod),
+                                    slash(&dir_mod)
+                                ),
+                            });
+                        } else if has_file_mod && targets_with_submods.contains(&file_mod) {
+                            converted.findings.push(convert::Finding {
+                                line,
+                                disposition: Disposition::Rejected,
+                                message: format!(
+                                    "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {} to {} or rename the module to ASCII.",
+                                    slash(&file_mod),
+                                    slash(&dir_mod)
+                                ),
+                            });
+                        } else {
+                            let chosen = if has_file_mod { file_mod } else { dir_mod };
+                            let explicit_base =
+                                resolve_dir_steps(file_dir, &submod_dir, &steps, true)
+                                    .unwrap_or_else(|_| file_dir.to_path_buf());
+                            let rel_str = chosen
+                                .strip_prefix(&explicit_base)
+                                .ok()
+                                .map(slash)
+                                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control));
+                            if let Some(rel_path) = rel_str {
+                                non_ascii_mod_paths.push((display_path, rel_path.clone()));
+                                converted.findings.push(convert::Finding {
+                                    line,
+                                    disposition: Disposition::Lowered,
+                                    message: format!(
+                                        "Added #[path = \"{rel_path}\"] on non-ASCII `mod {shown};` so rustc can load the module file (E0754)."
+                                    ),
+                                });
+                            } else {
+                                converted.findings.push(convert::Finding {
+                                    line,
+                                    disposition: Disposition::Rejected,
+                                    message: format!(
+                                        "mod {shown}; has a non-ASCII name that rustc rejects without #[path] (E0754); rename the module to ASCII or specify #[path]."
+                                    ),
+                                });
+                            }
+                        }
                     }
                 }
                 ModuleRef::ExplicitPath {
@@ -865,6 +936,26 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 });
             }
         }
+        if !non_ascii_mod_paths.is_empty()
+            && !converted.rust.is_empty()
+            && !converted
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        {
+            match convert::insert_mod_path_attrs(&converted.rust, &non_ascii_mod_paths) {
+                Ok(updated) => converted.rust = updated,
+                Err(error) => {
+                    converted.findings.push(convert::Finding {
+                        line: 1,
+                        disposition: Disposition::Rejected,
+                        message: format!(
+                            "Generated Rust did not parse after inserting #[path] on non-ASCII module: {error}."
+                        ),
+                    });
+                }
+            }
+        }
         converted.findings.sort_by_key(|item| item.line);
         let mut failed = false;
         for finding in converted.findings {
@@ -902,10 +993,14 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             if let Some(section) = cargo_target(&target, binary) {
                 manifest.push_str(&section.replace("PACKAGE", &package));
             } else {
-                entries.push_str(&format!(
-                    "    {}:1: Cargo target path needs UTF-8 without control characters. [rejected]\n",
-                    slash(display)
-                ));
+                let msg = "Cargo target path needs UTF-8 without control characters.";
+                located.push(Entry {
+                    file: slash(display),
+                    line: Some(1),
+                    label: "rejected",
+                    message: msg.into(),
+                });
+                entries.push_str(&format!("    {}:1: {msg} [rejected]\n", slash(display)));
                 failed = true;
             }
         }
@@ -923,10 +1018,24 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
     if !saw_source {
         project_issues += 1;
-        entries.push_str("    .:1: no .rt or .rs source files found. [rejected]\n");
+        let msg = "no .rt or .rs source files found.";
+        located.push(Entry {
+            file: ".".into(),
+            line: Some(1),
+            label: "rejected",
+            message: msg.into(),
+        });
+        entries.push_str(&format!("    .:1: {msg} [rejected]\n"));
     } else if kind_is_dir && custom_root.is_none() && !has_root(&all, base) {
         project_issues += 1;
-        entries.push_str("    .:1: directory needs a conventional main/lib entry or exactly one top-level source in the selected source root. [rejected]\n");
+        let msg = "directory needs a conventional main/lib entry or exactly one top-level source in the selected source root.";
+        located.push(Entry {
+            file: ".".into(),
+            line: Some(1),
+            label: "rejected",
+            message: msg.into(),
+        });
+        entries.push_str(&format!("    .:1: {msg} [rejected]\n"));
     }
     if kind_is_dir {
         let local_crate_names: BTreeSet<String> = eligible_nested.keys().cloned().collect();

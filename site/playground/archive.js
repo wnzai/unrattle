@@ -7,6 +7,43 @@ export const safePath = path => path.length <= 512 && path.split('/').every(part
   part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f]/.test(part)
   && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part));
 
+function normalizePosix(base, raw) {
+  const parts = base ? base.split('/').filter(Boolean) : [];
+  for (const seg of raw.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else {
+      if (seg.startsWith('.') || seg === 'target') return null;
+      parts.push(seg);
+    }
+  }
+  const joined = parts.join('/');
+  if (!joined || joined.endsWith('.rt') || !safePath(joined)) return null;
+  return joined;
+}
+
+export function discoverPathTargets(sourcePath, text) {
+  if (sourcePath.endsWith('.rt') || sourcePath.endsWith('.antt')) return [];
+  const slash = sourcePath.lastIndexOf('/');
+  const dir = slash === -1 ? '' : sourcePath.slice(0, slash);
+  const file = slash === -1 ? sourcePath : sourcePath.slice(slash + 1);
+  const dot = file.lastIndexOf('.');
+  const stem = dot > 0 ? file.slice(0, dot) : file;
+  const bases = [dir, dir ? `${dir}/${stem}` : stem];
+  const out = new Set();
+  for (const m of text.matchAll(/\bpath\s*=\s*"([^"]+)"/g)) {
+    const raw = m[1];
+    if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
+    for (const base of bases) {
+      const joined = normalizePosix(base, raw);
+      if (joined) out.add(joined);
+    }
+  }
+  return [...out];
+}
+
 export async function bounded(stream, max, signal) {
   const reader = stream.getReader();
   const data = new Uint8Array(max);
@@ -39,6 +76,23 @@ export async function unzip(file, signal) {
   let pos = u32(end+16), total = 0, sources = 0;
   check(count <= 4096 && count === u16(end+8) && pos + u32(end+12) === end);
   const items = [], seen = new Set();
+  const entriesByPath = new Map();
+  const loaded = new Set();
+  const rsQueue = [];
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  async function inflateEntry(entry) {
+    check((sources += entry.length) <= MiB && items.length < 256);
+    let bytes = b.subarray(entry.start, entry.start + entry.size);
+    if (entry.method === 8) {
+      bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), entry.length, signal);
+    }
+    check(bytes.length === entry.length && crc32(bytes) === entry.crc);
+    loaded.add(entry.path);
+    items.push([entry.path, new File([bytes], entry.path)]);
+    if (!entry.path.endsWith('.rt') && !entry.path.endsWith('.antt') && entry.path !== 'BUILD.bazel' && !entry.path.endsWith('/BUILD.bazel')) {
+      try { rsQueue.push([entry.path, decoder.decode(bytes)]); } catch {}
+    }
+  }
   for (let i = 0; i < count; i++) {
     if (signal?.aborted) throw signal.reason;
     check(u32(pos) === 0x02014b50 && !(u16(pos+8) & 1) && !u16(pos+34));
@@ -54,15 +108,22 @@ export async function unzip(file, signal) {
     check(start + size <= u32(end+16) && (method === 0 || method === 8));
     pos += 46 + u16(pos+28) + u16(pos+30) + u16(pos+32);
     check(pos <= end && (total += length) <= 32 * MiB);
-    if (!/\.(rt|rs|antt)$|(^|\/)BUILD\.bazel$/.test(path)) continue;
-    check((sources += length) <= MiB && items.length < 256);
-    let bytes = b.subarray(start, start+size);
-    if (method === 8) {
-      bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), length, signal);
+    if (path.endsWith('/')) continue;
+    const entry = { path, method, crc, size, length, start };
+    if (/\.(rt|rs|antt)$|(^|\/)BUILD\.bazel$/.test(path)) {
+      await inflateEntry(entry);
+    } else if (!path.split('/').some(p => p.startsWith('.') || p === 'target')) {
+      entriesByPath.set(path, entry);
     }
-    check(bytes.length === length && crc32(bytes) === crc);
-    items.push([path, new File([bytes], path)]);
   }
   check(pos === end);
+  while (rsQueue.length) {
+    const [srcPath, text] = rsQueue.shift();
+    for (const target of discoverPathTargets(srcPath, text)) {
+      if (loaded.has(target)) continue;
+      const entry = entriesByPath.get(target);
+      if (entry) await inflateEntry(entry);
+    }
+  }
   return items;
 }

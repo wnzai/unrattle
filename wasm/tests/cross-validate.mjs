@@ -1,0 +1,215 @@
+// Multi-scenario CLI vs WASM cross-validation and offline Cargo check/test suite.
+//   node wasm/tests/cross-validate.mjs <pkg-dir> <unrattle-binary>
+// Runs in an isolated temporary directory and cleans up on exit. Covers:
+// - Unicode out-of-line modules (`mod 数学;`) + BOM + CRLF + `fn main() -> u8`
+// - Chinese paths with spaces (single-entry and multi-file crates)
+// - Checked runtime equality contracts (including reversed clause order)
+// - Non-.rs `#[path = "parts/table.in"]` local modules
+// - Mixed unsupported constructs / proofs / unsafe / `&pin` / `.antt`
+// - Malformed boundary inputs and missing-entry project diagnostics
+// Verifies byte-identical CLI vs WASM output, 1:1 structured `entries` parity
+// with MIGRATION.md `[rejected]` lines, and offline `cargo check` + `cargo test`.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const [pkg, cli] = process.argv.slice(2);
+if (!pkg || !cli) {
+  console.error('Usage: node wasm/tests/cross-validate.mjs <pkg-dir> <unrattle-binary>');
+  process.exit(2);
+}
+
+const bindings = await import(path.resolve(pkg, 'unrattle_wasm.js'));
+await bindings.default({ module_or_path: fs.readFileSync(path.resolve(pkg, 'unrattle_wasm_bg.wasm')) });
+
+function walk(dir, base = dir, out = [], all = false) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'target') continue;
+    const full = path.join(dir, entry.name);
+    if (fs.statSync(full).isDirectory()) walk(full, base, out, all);
+    else if (all || /\.(rt|rs|antt)$/.test(entry.name) || (entry.name === 'BUILD.bazel' && dir !== base)) {
+      out.push(path.relative(base, full));
+    }
+  }
+  return out;
+}
+
+function discoverPathExtras(rootDir, relFiles) {
+  const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
+  const queue = [...seen];
+  const pathRe = /\bpath\s*=\s*"([^"]+)"/g;
+  while (queue.length) {
+    const rel = queue.shift();
+    if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
+    const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    const dir = path.posix.dirname(rel);
+    const stem = path.posix.basename(rel, path.posix.extname(rel));
+    const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
+    for (const m of text.matchAll(pathRe)) {
+      const raw = m[1];
+      if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
+      for (const b of bases) {
+        const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);
+        if (joined.startsWith('..') || joined === '.' || joined.endsWith('.rt')) continue;
+        if (joined.split('/').some((seg) => seg.startsWith('.') || seg === 'target')) continue;
+        if (seen.has(joined)) continue;
+        const full = path.join(rootDir, joined);
+        if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+          seen.add(joined);
+          relFiles.push(joined);
+          queue.push(joined);
+        }
+      }
+    }
+  }
+}
+
+function writeTree(dir, files) {
+  for (const [rel, text] of Object.entries(files)) {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text, 'utf8');
+  }
+}
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-xval-ci-'));
+const sharedTarget = path.join(tmp, 'cargo-target');
+const scenariosDir = path.join(tmp, 'scenarios');
+fs.mkdirSync(scenariosDir, { recursive: true });
+
+try {
+  const cases = [];
+  const addDir = (name, files, opts = {}) => {
+    const dir = path.join(scenariosDir, name);
+    writeTree(dir, files);
+    cases.push({ name, input: dir, ...opts });
+  };
+  const addFile = (name, text, opts = {}) => {
+    const file = path.join(scenariosDir, name);
+    fs.writeFileSync(file, text, 'utf8');
+    cases.push({ name, input: file, ...opts });
+  };
+
+  addDir('unicode_mod_combo', {
+    'BUILD.bazel': 'program_test(name = "unicode_mod_combo", deps = ["//library/core", "//library/std"])\n',
+    'src/main.rt': '\u{feff}#![dialect(Rust)]\r\nmod 数学;\r\nmod sub;\r\nfn main() -> u8 {\r\n    if 数学::计算(3, 4) + sub::ten() == 17 { return 0; }\r\n    1\r\n}\r\n',
+    'src/数学.rt': 'pub fn 计算<T: Copy + std::ops::Add<Output = T>>(a: T, b: T) -> T { a + b }\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn ok() { assert_eq!(计算(3u32, 4u32), 7); }\n}\n',
+    'src/sub.rt': 'mod 辅助;\npub fn ten() -> u32 { 辅助::VAL }\n',
+    'src/sub/辅助.rt': 'pub const VAL: u32 = 10;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+
+  addDir('checked_contracts', {
+    'src/main.rt': '#![dialect(Rust)]\nfn seven(x: u8) -> u8\n    ensures { result ≡ 7 }\n    requires { x ≡ 7 }\n{ x }\nfn main() { assert_eq!(seven(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+
+  addDir('中文 项目 路径', {
+    'src/主程序 入口.rt': '#![dialect(Rust)]\nfn main() { println!("你好 世界"); }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+
+  addDir('中文 多文件 测试', {
+    'src/main.rt': '#![dialect(Rust)]\nmod helper;\nfn main() { assert_eq!(helper::msg(), "中文路径正常"); }\n',
+    'src/helper.rt': 'pub fn msg() -> &\'static str { "中文路径正常" }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+
+  addDir('non_rs_path', {
+    'src/main.rs': '#[path = "parts/table.in"]\nmod table;\nfn main() { assert_eq!(table::N, 42); }\n',
+    'src/parts/table.in': 'pub const N: u32 = 42;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+
+  addDir('mixed_unsupported', {
+    'src/main.rt': '#![dialect(Rust)]\n#[total]\nfn f(x: u32) -> u32\n    requires { x > 0 }\n{\n    let _ = unsafe { 1u32 };\n    x\n}\n#[derive(Drop)]\nstruct S;\nfn g(x: &pin mut S) { let _ = x; }\nfn main() { let _ = f(1); }\n',
+    'specs/proof.antt': 'theorem t : True\n',
+  }, { expectWrite: { strict: false, checked: false } });
+
+  addDir('missing_entry', {
+    'a.rt': '#![dialect(Rust)]\npub fn a() {}\n',
+    'b.rt': '#![dialect(Rust)]\npub fn b() {}\n',
+  }, { expectWrite: { strict: false, checked: false } });
+
+  addDir('unicode_mod_with_child', {
+    'src/main.rt': '#![dialect(Rust)]\nmod 父模块;\nfn main() {}\n',
+    'src/父模块.rt': 'pub mod child;\n',
+    'src/父模块/child.rt': 'pub const X: u8 = 1;\n',
+  }, { expectWrite: { strict: false, checked: false } });
+
+  addFile('empty.rt', '', { expectWrite: { strict: false, checked: false } });
+  addFile('comments_only.rt', '// comment\n/* block */\n', { expectWrite: { strict: false, checked: false } });
+  addFile('unclosed_attr.rt', '#![dialect(Rust\nfn main() {}\n', { expectWrite: { strict: false, checked: false } });
+  addFile('unclosed_brace.rt', '#![dialect(Rust)]\nfn main() {\n    let x = 1;\n', { expectWrite: { strict: false, checked: false } });
+  addFile('pin_param.rt', '#![dialect(Rust)]\nstruct X;\nimpl X { fn f(pin self) {} }\n', { expectWrite: { strict: false, checked: false } });
+  addFile('named_impl.rt', '#![dialect(Rust)]\ntrait T {}\nstruct X;\nimpl T for X as MyImpl {}\n', { expectWrite: { strict: false, checked: false } });
+
+  let runs = 0;
+  let cargoRuns = 0;
+  const failures = [];
+
+  for (const tc of cases) {
+    const directory = fs.statSync(tc.input).isDirectory();
+    const rel = directory ? walk(tc.input) : [path.basename(tc.input)];
+    if (directory) discoverPathExtras(tc.input, rel);
+    rel.sort();
+    const files = rel.flatMap((r) => [
+      r.split(path.sep).join('/'),
+      fs.readFileSync(directory ? path.join(tc.input, r) : tc.input, 'utf8'),
+    ]);
+    const bazel = directory && fs.existsSync(path.join(tc.input, 'BUILD.bazel'))
+      ? fs.readFileSync(path.join(tc.input, 'BUILD.bazel'), 'utf8')
+      : undefined;
+    const pkgName = directory ? path.basename(fs.realpathSync(tc.input)) : '';
+
+    for (const mode of ['strict', 'checked', 'audit']) {
+      runs++;
+      const out = path.join(tmp, `out-${runs}`);
+      const args = ['convert', tc.input, '--out', out, ...(mode === 'strict' ? [] : [`--${mode}`])];
+      const run = spawnSync(cli, args, { encoding: 'utf8' });
+      const result = JSON.parse(bindings.migrate(files, directory, pkgName, bazel, mode));
+      const problems = [];
+
+      if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
+        problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
+      }
+      if (result.write) {
+        if (fs.readFileSync(path.join(out, 'MIGRATION.md'), 'utf8') !== result.report) problems.push('MIGRATION.md differs');
+        if (mode !== 'audit') {
+          if (fs.readFileSync(path.join(out, 'Cargo.toml'), 'utf8') !== result.manifest) problems.push('Cargo.toml differs');
+          const written = walk(path.join(out, 'src'), path.join(out, 'src'), [], true).sort().map((p) => p.split(path.sep).join('/'));
+          const generated = result.files.map(([p]) => p).sort();
+          if (JSON.stringify(written) !== JSON.stringify(generated)) problems.push(`files ${written} vs ${generated}`);
+          for (const [p, rust] of result.files) {
+            if (fs.readFileSync(path.join(out, 'src', p), 'utf8') !== rust) problems.push(`src/${p} differs`);
+          }
+        }
+      } else if (run.stderr !== `${result.report}\nNo project written.\n`) {
+        problems.push('stderr report differs');
+      }
+
+      const reportRejected = result.report.split('\n').filter((line) => line.startsWith('    ') && line.endsWith('[rejected]')).length;
+      const entryRejected = result.entries.filter((entry) => entry.label === 'rejected').length;
+      if (reportRejected !== entryRejected) {
+        problems.push(`rejected entries ${entryRejected} vs MIGRATION.md ${reportRejected}`);
+      }
+
+      if (result.write && tc.cargoModes?.includes(mode)) {
+        cargoRuns++;
+        const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
+        const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
+        if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);
+        const tst = spawnSync('cargo', ['test', '--offline'], { cwd: out, env, encoding: 'utf8' });
+        if (tst.status !== 0) problems.push(`cargo test failed: ${tst.stderr.slice(0, 300)}`);
+      }
+
+      fs.rmSync(out, { recursive: true, force: true });
+      if (problems.length) failures.push(`${tc.name} [${mode}]: ${problems.join('; ')}`);
+    }
+  }
+
+  console.log(`cross-validate: ${runs - failures.length}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed`);
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exit(1);
+  }
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

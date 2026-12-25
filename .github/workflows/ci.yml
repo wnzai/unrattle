@@ -50,6 +50,7 @@ jobs:
             tests/fixtures/samples/* tests/fixtures/rejected/* tests/fixtures/*.rt \
             tests/fixtures/official/*.rt tests/fixtures/official/first_programs/* \
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
+          node wasm/tests/cross-validate.mjs site/playground/pkg target/release/unrattle
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version

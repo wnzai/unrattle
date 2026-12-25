@@ -209,6 +209,7 @@ function conversionError() {
   $('recovery').hidden = false;
   $('copy').disabled = $('download').disabled = true;
   $('out').textContent = '';
+  if ($('out-gutter')) { $('out-gutter').textContent = ''; $('out-gutter').hidden = true; }
   $('problems').replaceChildren();
   $('generated').hidden = true;
 }
@@ -272,12 +273,21 @@ function render(text, badLines, changedLines = new Set()) {
 function diagnostic(message) {
   if (state.lang === 'en') return message;
   if (message.startsWith("Rattle's Drop derive")) return t().dropDerive;
-  if (message.startsWith('Unsafe Rust requires review')) return t().unsafeCode;
+  if (message.startsWith('Unsafe Rust requires review') || message.startsWith('Unsafe attribute')) return t().unsafeCode;
   if (message.startsWith('Unsupported Rattle attribute')) return t().attribute;
-  if (/^(requires|ensures) /.test(message)) return t().contract;
-  if (message.includes('pinned reference')) return t().pin;
+  if (/^(requires|ensures|total_if|panics_only_if|canceled|always|spec) /.test(message) || message.startsWith('Unconverted ')) return t().contract;
+  if (message.includes('pinned reference') || message.includes('`pin` parameter modifier')) return t().pin;
+  if (message.startsWith('AnTT proof/specification')) return t().antt;
+  if (message.startsWith('Build-dependent macro')) return t().buildMacro;
+  if (message.includes('numeric main exit status')) return t().exitStatus;
+  if (message.includes('#[path') || message.startsWith('Explicit module path')) return t().pathAttr;
+  if (message.includes('async Send check')) return t().asyncSend;
+  if (message.includes('not dyn-compatible')) return t().dynAsync;
+  if (message.includes('named impl alias')) return t().namedImpl;
+  if (message.startsWith('crate_edition') || message.startsWith('conflicting crate_edition')) return t().edition;
+  if (message.startsWith('no .rt or .rs source files') || message.startsWith('directory needs a conventional')) return t().noEntry;
   if (message.startsWith('Unsupported or invalid Rust syntax')) return t().syntax;
-  if (message.includes('has no source file')) return t().module;
+  if (message.includes('has no source file') || message.includes('refers to another file')) return t().module;
   if (message.includes('#![dialect(Rust)]')) return t().dialect;
   return t().manual;
 }
@@ -316,7 +326,7 @@ function convert(cachedResult = null) {
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
   $('problems').innerHTML = problems.map((e) =>
-    `<li data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
+    `<li tabindex="0" data-file="${escape(e.file)}" data-line="${e.line ?? 1}"><b>${escape(e.file)}:${e.line ?? '-'}</b> ${escape(diagnostic(e.message))}</li>`).join('');
   const menu = $('generated');
   const selected = menu.value;
   menu.replaceChildren(new Option(t().all, ''));
@@ -361,14 +371,46 @@ function showOutput() {
   if (!r || state.tab === 'source') return;
   const totalOut = r.files.length + (r.extra_files?.length ?? 0);
   $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || totalOut < 2;
+  const isRustCode = state.tab === 'rust' && r.write && state.mode !== 'audit';
   const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
+  const outGutter = $('out-gutter');
   if (state.tab === 'rust') {
-    $('out').innerHTML = text.split('\n').map((line) => {
+    const lines = text.split('\n');
+    let prevAddedPath = false;
+    const loweredLine = lines.map((line) => {
+      const lowered = isRustCode && (
+        line.includes('/* UnRattle:')
+        || line.includes('::std::process::ExitCode')
+        || line.includes('__unrattle_main')
+        || line.includes('UnRattle requires failed')
+        || line.includes('UnRattle ensures failed')
+        || (prevAddedPath && line.trimStart().startsWith('#[path = "'))
+      );
+      prevAddedPath = line.includes('/* UnRattle: added #[path]');
+      return lowered;
+    });
+    $('out').innerHTML = lines.map((line, i) => {
       const html = highlightLine(line);
-      return line.includes('/* UnRattle:') ? `<span class="diff-note">${html}</span>` : html;
+      return loweredLine[i] ? `<span class="diff-note">${html}</span>` : html;
     }).join('\n');
+    if (outGutter) {
+      if (isRustCode) {
+        outGutter.innerHTML = lines.map((_, i) => {
+          const n = i + 1;
+          return loweredLine[i] ? `<span class="changed">${n}</span>` : `${n}`;
+        }).join('\n');
+        outGutter.hidden = false;
+      } else {
+        outGutter.textContent = '';
+        outGutter.hidden = true;
+      }
+    }
   } else {
     $('out').innerHTML = escape(text);
+    if (outGutter) {
+      outGutter.textContent = '';
+      outGutter.hidden = true;
+    }
   }
 }
 
@@ -813,15 +855,26 @@ async function main() {
   matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
     if (!event.matches && state.tab === 'source') $('tab-rust').click();
   });
-  $('problems').addEventListener('click', (e) => {
-    const item = e.target.closest('li');
+  function activateProblem(item) {
     if (!item) return;
-    if (state.files[item.dataset.file] !== undefined && item.dataset.file !== state.current) {
-      state.current = item.dataset.file; $('file').value = state.current; $('input').value = state.files[state.current]; convert();
+    const file = item.dataset.file;
+    if (state.files[file] === undefined) {
+      $('tab-report').click();
+      return;
+    }
+    if (file !== state.current) {
+      state.current = file; $('file').value = state.current; $('input').value = state.files[state.current]; convert();
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
     const line = document.querySelector(`#highlight .ln[data-line="${item.dataset.line}"]`);
     line?.scrollIntoView({ block: 'center' });
+  }
+  $('problems').addEventListener('click', (e) => activateProblem(e.target.closest('li')));
+  $('problems').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const item = e.target.closest('li');
+      if (item) { e.preventDefault(); activateProblem(item); }
+    }
   });
   $('copy').addEventListener('click', async () => {
     const text = $('out').textContent;

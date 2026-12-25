@@ -137,3 +137,45 @@ try {
 } finally {
   fs.rmSync(unicodeTmp, { recursive: true, force: true });
 }
+
+// Local folder, ZIP, and GitHub imports keep non-.rs files referenced via #[path = "..."]
+// (such as parts/table.in) while ignoring unreferenced non-source files.
+const tableMain = '#[path = "./parts/table.in"]\nmod table;\nfn main() { let _ = table::N; }\n';
+const tableIn = 'pub const N: u8 = 7;\n';
+const pathZip = zip([
+  ['modproj/src/main.rs', tableMain],
+  ['modproj/src/parts/table.in', tableIn],
+  ['modproj/src/ignored.txt', 'ignore me'],
+]);
+const parsedPathZip = await read(pathZip);
+assert.equal(parsedPathZip.files['src/main.rs'], tableMain);
+assert.equal(parsedPathZip.files['src/parts/table.in'], tableIn);
+assert.equal(parsedPathZip.files['src/ignored.txt'], undefined);
+
+const pathLocal = await local([
+  ['modproj/src/main.rs', new TextEncoder().encode(tableMain)],
+  ['modproj/src/parts/table.in', new TextEncoder().encode(tableIn)],
+  ['modproj/src/ignored.txt', new TextEncoder().encode('ignore me')],
+]);
+assert.equal(pathLocal.files['src/parts/table.in'], tableIn);
+assert.equal(pathLocal.files['src/ignored.txt'], undefined);
+
+const ghPathRoutes = new Map([
+  ['https://api.github.com/repos/a/b/git/trees/HEAD?recursive=1', JSON.stringify({
+    tree: [
+      { path: 'src/main.rs', type: 'blob', mode: '100644', size: tableMain.length },
+      { path: 'src/parts/table.in', type: 'blob', mode: '100644', size: tableIn.length },
+      { path: 'README.md', type: 'blob', mode: '100644', size: 5 },
+    ],
+    truncated: false,
+  })],
+  ['https://raw.githubusercontent.com/a/b/HEAD/src/main.rs', tableMain],
+  ['https://raw.githubusercontent.com/a/b/HEAD/src/parts/table.in', tableIn],
+]);
+globalThis.fetch = async (url) => {
+  assert.ok(ghPathRoutes.has(url), 'unexpected url: ' + url);
+  return new Response(ghPathRoutes.get(url));
+};
+const ghPath = await github('https://github.com/a/b');
+assert.equal(ghPath.files['src/parts/table.in'], tableIn);
+assert.equal(ghPath.files['README.md'], undefined);
