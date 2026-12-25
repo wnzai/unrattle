@@ -1,4 +1,4 @@
-# Repository import · v0.6.6
+# Repository import · v0.6.7
 
 Open the [Playground](https://unrattle.online/playground/) (GitHub Pages mirror: [wnzai.github.io/unrattle/playground](https://wnzai.github.io/unrattle/playground/)). On Android use the browser's Install app or Add to Home screen action. Allow the first online visit to finish caching, then reload offline. Storage eviction or clearing site data requires another online visit. Only the Playground shell, examples and converter are cached. Save your ZIP before leaving. The home page and GitHub imports require connectivity.
 
