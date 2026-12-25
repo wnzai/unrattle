@@ -716,6 +716,21 @@ fn build_crate_input_from_source<S: SourceTree>(
     })
 }
 
+fn is_storage_full(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::StorageFull {
+        return true;
+    }
+    #[cfg(unix)]
+    if error.raw_os_error() == Some(28) {
+        return true;
+    }
+    #[cfg(windows)]
+    if error.raw_os_error() == Some(112) {
+        return true;
+    }
+    false
+}
+
 fn out_io_failure(path: &Path, error: io::Error) -> Failure {
     if matches!(
         error.kind(),
@@ -723,6 +738,11 @@ fn out_io_failure(path: &Path, error: io::Error) -> Failure {
     ) {
         Failure(format!(
             "{}: {error}; check directory permissions or choose a writable --out path",
+            path.display()
+        ))
+    } else if is_storage_full(&error) {
+        Failure(format!(
+            "{}: {error}; free disk space or choose a --out path on another filesystem (no partial output was kept)",
             path.display()
         ))
     } else {
@@ -1339,6 +1359,11 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
                 "{}: {error}; check directory permissions or choose a writable path",
                 dir.display()
             ))
+        } else if is_storage_full(&error) {
+            Failure(format!(
+                "{}: {error}; free disk space or choose a path on another filesystem (no partial output was kept)",
+                dir.display()
+            ))
         } else {
             Failure(format!("{}: {error}", dir.display()))
         }
@@ -1367,8 +1392,9 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(fail(error)),
     }
+    let stage = StageDirGuard::new(dir).map_err(fail)?;
     for (relative, text) in EXAMPLE {
-        let path = dir.join(relative);
+        let path = stage.path().join(relative);
         fs::create_dir_all(path.parent().expect("example files are under src")).map_err(fail)?;
         OpenOptions::new()
             .write(true)
@@ -1377,6 +1403,7 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
             .and_then(|mut file| file.write_all(text.as_bytes()))
             .map_err(fail)?;
     }
+    stage.commit().map_err(fail)?;
     let shown = slash(dir);
     println!("Wrote an example Rattle crate to {shown}/src/. Next:");
     println!("  unrattle convert {shown} --out {shown}-rs");
@@ -1666,6 +1693,57 @@ mod archive_tests {
             "{}",
             rofs.0
         );
+    }
+
+    #[test]
+    fn out_io_failure_includes_path_and_next_step_for_storage_full() {
+        let path = Path::new("/tmp/full-disk-output");
+        let err = out_io_failure(
+            path,
+            io::Error::new(io::ErrorKind::StorageFull, "no space left on device"),
+        );
+        assert!(err.0.contains("/tmp/full-disk-output"), "{}", err.0);
+        assert!(
+            err.0
+                .contains("free disk space or choose a --out path on another filesystem")
+                && err.0.contains("no partial output was kept"),
+            "{}",
+            err.0
+        );
+        #[cfg(unix)]
+        {
+            let raw = out_io_failure(path, io::Error::from_raw_os_error(28));
+            assert!(
+                raw.0
+                    .contains("free disk space or choose a --out path on another filesystem"),
+                "{}",
+                raw.0
+            );
+        }
+        #[cfg(windows)]
+        {
+            let raw = out_io_failure(path, io::Error::from_raw_os_error(112));
+            assert!(
+                raw.0
+                    .contains("free disk space or choose a --out path on another filesystem"),
+                "{}",
+                raw.0
+            );
+        }
+    }
+
+    #[test]
+    fn stage_dir_guard_drop_removes_partial_staging_without_creating_target() {
+        let tmp = TempDirGuard::new("unrattle-stage-drop-test").unwrap();
+        let out = tmp.0.join("aborted-out");
+        let stage_path = {
+            let guard = StageDirGuard::new(&out).unwrap();
+            let p = guard.path().to_path_buf();
+            fs::write(p.join("MIGRATION.md"), b"partial").unwrap();
+            p
+        };
+        assert!(!stage_path.exists(), "staging directory must be cleaned up");
+        assert!(!out.exists(), "target directory must not be created");
     }
 
     #[test]

@@ -141,11 +141,10 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release hardening CLI concurrent `--out` error guidance and Playground resilience under disabled or quota-full browser storage:
+          Patch release adding actionable disk-full (`ENOSPC`) CLI diagnostics, atomic `unrattle new` staging, and Android release doc synchronization:
 
-          - **Actionable concurrent `--out` diagnostics**: when two `unrattle convert` processes target the same `--out` directory concurrently, atomic staging prevents interleaved output and preserves user files, and the losing process now reports a clear next step (`choose a new --out path or remove it yourself (UnRattle never overwrites files)`) instead of a raw OS `Directory not empty` error.
-          - **Playground resilience under restricted storage**: fixed a startup crash when `localStorage` access throws `SecurityError` (blocked/private storage), and added a clear 8-language warning banner with a one-click **Save source ZIP** button whenever browser storage is disabled or quota-full (`QuotaExceededError`) so edits are never silently lost.
-          - **Site & Playground**: includes tab-isolated reload drafts, Unicode ZIP export fixes, social preview MIME fixes, and two-line hero title refinements from PRs #33–#35.
+          - **Actionable disk-full CLI diagnostics**: when `--out` hits a full filesystem (`StorageFull` / `ENOSPC`), atomic staging leaves no half-written project or `.unrattle-*` temp directory behind, and UnRattle now reports a clear next step (`free disk space or choose a --out path on another filesystem (no partial output was kept)`) instead of a raw OS error. `unrattle new` now also stages atomically and reports the same disk-full guidance.
+          - **Android release documentation sync**: updated `android/README.md` (linked from the website and 8-language READMEs) and `android/SIGNING.md` to match the current `v0.6.7` (`vc607`) release instead of stale `v0.6.4` links.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 

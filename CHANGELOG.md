@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-25
+
+### Fixed
+
+- **CLI disk-full (`ENOSPC` / `StorageFull`) actionable guidance & atomic `new` staging**: when `--out` or `unrattle new` runs out of disk space, atomic staging guarantees no half-written output or leftover `.unrattle-*` staging directory remains, and the CLI now reports a clear next step (`free disk space or choose a --out path on another filesystem (no partial output was kept)`) instead of a raw OS `No space left on device` error.
+- **Android APK docs version sync**: updated `android/README.md` (linked directly from the website and all 8 READMEs) and `android/SIGNING.md` verification examples from stale `v0.6.4` (`vc604`) references to `v0.6.7` (`vc607`).
+
 ## [0.6.6] - 2026-12-25
 
 ### Fixed
