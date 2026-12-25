@@ -809,7 +809,21 @@ const english = elements.map(el => el.innerHTML);
 languageMenu(lang => {
   const text = translations[lang];
   document.querySelectorAll('[data-first]').forEach(el => {
-    el.textContent = FIRST[lang][el.dataset.first];
+    const value = FIRST[lang][el.dataset.first];
+    if (el.id === 'hero-title') {
+      const splitAt = value.indexOf('UnRattle');
+      if (splitAt > 0) {
+        const s1 = document.createElement('span');
+        s1.className = 'hero-line';
+        s1.textContent = value.slice(0, splitAt).trimEnd();
+        const s2 = document.createElement('span');
+        s2.className = 'hero-line';
+        s2.textContent = value.slice(splitAt).trimStart();
+        el.replaceChildren(s1, document.createTextNode(' '), s2);
+        return;
+      }
+    }
+    el.textContent = value;
   });
   elements.forEach((el, i) => {
     // Only static, bundled translations contain markup.
