@@ -4,6 +4,19 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-25
+
+### Changed
+
+- **Conversion pipeline & WASM bundle optimization (#43)**: eliminated redundant `syn::parse_file` re-parsing on unchanged files, added lazy masking buffers, `O(log L)` `LineIndex` (`col` and trimmed `snippet` in JSON findings/entries), deterministic native multi-file parallel conversion (`std::thread::scope` for `>= 16` files), zero-copy streaming JSON serialization, and trimmed `syn`/`proc-macro2` features plus WASM debuginfo/name-section stripping (~43% smaller raw WASM, `225 KB` gzip -9).
+- **Playground & homepage readiness UX polish (#43, #44)**: fixed light-mode WCAG AA contrast (`>= 4.5:1`) on blocker pills and file labels, added line/gutter jump highlighting (`aria-current="true"`) when navigating from Readiness Strip / diagnostic entries, refined narrow-mobile action/readiness layouts across all 8 languages, and synced measured WASM size copy across the homepage, banners, and 8-language READMEs.
+
+### Fixed
+
+- **Ambiguous ASCII module layouts & circular `#[path]` dependencies (#44)**: rejected dual-layout ASCII modules (`src/dup.rt` + `src/dup/mod.rt`) with an exact `file:line` (`rustc E0761`) diagnostic, and added deterministic 3-color DFS cycle detection across `Standard`, `ExplicitPath`, and `ConditionalPaths` module edges so 2-node, multi-node, and self-loop cycles fail cleanly with the cycle path while diamond DAGs remain valid.
+- **Zero-warning `--checked` `u128` contracts (#44)**: emitted `value == <N>u128` directly without redundant `as ::core::primitive::u128` casts so generated crates pass `cargo clippy --all-targets -- -D warnings` with 0 warnings.
+- **Single-file CLI/Playground `Cargo.toml` parity & nested `.rt` crate diagnostics (#44)**: unified single-file package name derivation (`project::package_name(file_stem)` with `migrated-rattle` fallback) across CLI and WASM/Playground, pointed nested `.rt` library diagnostics to the real `src/lib.rt` entry file instead of hardcoding `src/lib.rs`, and improved boundary Rattle diagnostics for `Fn() -> T` impl headers and `fn f(pin mut self)` (#43).
+
 ## [0.6.9] - 2026-12-25
 
 ### Added
