@@ -119,7 +119,7 @@ Bearbeite links Rattle-Code. Rechts aktualisieren sich Rust, `MIGRATION.md` und 
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · aktuelles Release · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS
+- macOS arm64 · aktuelles Release · `unrattle_wasm_bg.wasm` · 666,176 B → **225 KB** (225,268 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - Bericht, `Cargo.toml` und Quelltexte stimmen in allen drei Modi Byte für Byte mit der CLI überein. Geprüft wurden 201/201 Durchläufe mit allen Testdaten in der CI und 2,070/2,070 mit den 690 ursprünglichen Crates.
 
@@ -146,7 +146,7 @@ Das offizielle [`anthropics/rattle`](https://github.com/anthropics/rattle) zielt
 | --- | --- | --- | --- |
 | **Zielplattformen** | Offiziell `x86_64-linux` (Community-Ports unbewiesen) | Beliebiges Rust-Ziel | **Standard-Cargo-Projekt für macOS, Linux, Windows & ARM64** |
 | **Was installiert werden muss** | Bazel + Rattle-Checkout + C++/Rust-Toolchain | Editor + Handarbeit | **Nichts im Browser (WASM)** · oder **1 Offline-CLI** |
-| **Download-Größe** | Bazel + komplettes Rattle-Repo + Cache | N/A | **285 KB** gzip WASM · **726 KB** macOS-CLI · **837 KB** Linux-CLI · **465 KB** APK |
+| **Download-Größe** | Bazel + komplettes Rattle-Repo + Cache | N/A | **225 KB** gzip WASM · **726 KB** macOS-CLI · **837 KB** Linux-CLI · **465 KB** APK |
 | **Konvertierungszeit** | Setup + kalter Bazel-Build (Minuten) | Stunden bis Tage | **3,92 s** für **690 Crates (76.595 Zeilen)** · WASM **21,0 ms / 1k Zeilen** |
 | **Offizielle `first_programs`** | Nur Rattle-Toolchain | Manuelle Tests | **26/26 (100 %)** direkt zu lauffähigem Rust, **bytegleich** |
 | **Upstream-Korpus** | Nur Rattle-Toolchain | Fehleranfällig | **84/97** bytegleich · **0** Build-Fehler · **0** Abweichungen |

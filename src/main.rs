@@ -349,7 +349,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
                 .and_then(|n| n.to_str()),
         )
     } else {
-        project::package_name(None)
+        project::package_name(input.file_stem().and_then(|n| n.to_str()))
     };
     Ok(Input {
         directory: kind.is_dir(),
@@ -369,7 +369,7 @@ fn single(name: &str, text: String) -> Input {
             path: name.into(),
             text: Ok(text),
         }],
-        package: project::package_name(None),
+        package: project::package_name(Path::new(name).file_stem().and_then(|n| n.to_str())),
         build_bazel: None,
     }
 }

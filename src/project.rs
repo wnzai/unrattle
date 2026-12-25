@@ -980,6 +980,143 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         .map(|item| item.target.clone())
         .collect();
 
+    // Detect circular module dependencies across `mod` / `#[path]` / `#[cfg_attr(..., path = ...)]`
+    // edges using deterministic 3-color DFS (white=0, gray=1, black=2) so diamond DAGs stay allowed
+    // while true cycles (including self-loops) are rejected on the offending back-edge line.
+    let mut cycle_errors: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
+    if kind_is_dir {
+        let mut adj: BTreeMap<PathBuf, Vec<(PathBuf, usize)>> = BTreeMap::new();
+        let mut target_display: BTreeMap<PathBuf, String> = BTreeMap::new();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for item in &pending {
+            target_display
+                .entry(item.target.clone())
+                .or_insert_with(|| slash(&item.display));
+            if item.crate_root {
+                roots.push(item.target.clone());
+            }
+            let file_dir = item.relative.parent().unwrap_or(Path::new(""));
+            let submod_dir = module_dir(
+                &item.relative,
+                item.crate_root,
+                path_loaded.contains(&item.relative),
+            );
+            let edges = adj.entry(item.target.clone()).or_default();
+            for mref in &item.converted.module_refs {
+                match mref {
+                    ModuleRef::Standard {
+                        line, steps, name, ..
+                    } => {
+                        let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, false) else {
+                            continue;
+                        };
+                        let module = dir.join(name);
+                        let file_mod = module.with_extension("rs");
+                        let dir_mod = module.join("mod.rs");
+                        let has_file_mod = destinations.contains_key(&file_mod);
+                        let has_dir_mod = destinations.contains_key(&dir_mod);
+                        if has_file_mod && !has_dir_mod {
+                            edges.push((file_mod, *line));
+                        } else if !has_file_mod && has_dir_mod {
+                            edges.push((dir_mod, *line));
+                        }
+                    }
+                    ModuleRef::ExplicitPath {
+                        attr_line,
+                        steps,
+                        raw_path,
+                        ..
+                    } => {
+                        if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true)
+                            && let Ok(norm) = normalize_local_path(&dir, raw_path, false)
+                            && rs_relatives.contains(&norm)
+                        {
+                            edges.push((norm, *attr_line));
+                        }
+                    }
+                    ModuleRef::ConditionalPaths {
+                        steps, raw_paths, ..
+                    } => {
+                        if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true) {
+                            for (attr_line, raw_path) in raw_paths {
+                                if let Ok(norm) = normalize_local_path(&dir, raw_path, false)
+                                    && rs_relatives.contains(&norm)
+                                {
+                                    edges.push((norm, *attr_line));
+                                }
+                            }
+                        }
+                    }
+                    ModuleRef::InlinePathDir { .. } => {}
+                }
+            }
+        }
+        let mut color: BTreeMap<PathBuf, u8> = BTreeMap::new();
+        let mut stack: Vec<PathBuf> = Vec::new();
+        #[allow(clippy::too_many_arguments)]
+        fn dfs_cycles(
+            node: &PathBuf,
+            adj: &BTreeMap<PathBuf, Vec<(PathBuf, usize)>>,
+            target_display: &BTreeMap<PathBuf, String>,
+            color: &mut BTreeMap<PathBuf, u8>,
+            stack: &mut Vec<PathBuf>,
+            cycle_errors: &mut BTreeMap<PathBuf, Vec<(usize, String)>>,
+        ) {
+            color.insert(node.clone(), 1);
+            stack.push(node.clone());
+            if let Some(neighbors) = adj.get(node) {
+                for (next, line) in neighbors {
+                    match color.get(next).copied().unwrap_or(0) {
+                        0 => dfs_cycles(next, adj, target_display, color, stack, cycle_errors),
+                        1 => {
+                            let start = stack.iter().position(|p| p == next).unwrap_or(0);
+                            let cycle: String = stack[start..]
+                                .iter()
+                                .chain(std::iter::once(next))
+                                .map(|p| target_display.get(p).cloned().unwrap_or_else(|| slash(p)))
+                                .collect::<Vec<_>>()
+                                .join(" -> ");
+                            let msg = format!(
+                                "circular module dependency detected ({cycle}); Rust forbids cyclic `mod` / `#[path]` graphs."
+                            );
+                            let list = cycle_errors.entry(node.clone()).or_default();
+                            if !list.iter().any(|(l, m)| *l == *line && m == &msg) {
+                                list.push((*line, msg));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            stack.pop();
+            color.insert(node.clone(), 2);
+        }
+        for root_node in roots {
+            if color.get(&root_node).copied().unwrap_or(0) == 0 {
+                dfs_cycles(
+                    &root_node,
+                    &adj,
+                    &target_display,
+                    &mut color,
+                    &mut stack,
+                    &mut cycle_errors,
+                );
+            }
+        }
+        for node in adj.keys() {
+            if color.get(node).copied().unwrap_or(0) == 0 {
+                dfs_cycles(
+                    node,
+                    &adj,
+                    &target_display,
+                    &mut color,
+                    &mut stack,
+                    &mut cycle_errors,
+                );
+            }
+        }
+    }
+
     // Resolve modules, dyn Trait async methods, and async Send checks after all
     // files have been visited, independent of filename order.
     for item in pending {
@@ -992,6 +1129,15 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             mut converted,
             ..
         } = item;
+        if let Some(cycles) = cycle_errors.remove(&target) {
+            for (line, message) in cycles {
+                converted.findings.push(convert::Finding::simple(
+                    line,
+                    Disposition::Rejected,
+                    message,
+                ));
+            }
+        }
         let display = display.as_path();
         let file_dir = relative.parent().unwrap_or(Path::new(""));
         let submod_dir = module_dir(&relative, crate_root, path_loaded.contains(&relative));
@@ -1032,19 +1178,20 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             Disposition::Rejected,
                             message,
                         ));
+                    } else if has_file_mod && has_dir_mod {
+                        let shown = display_path.join("::");
+                        converted.findings.push(convert::Finding::simple(
+                            line,
+                            Disposition::Rejected,
+                            format!(
+                                "mod {shown}; is ambiguous because both {} and {} exist under the source root (rustc E0761).",
+                                slash(&file_mod),
+                                slash(&dir_mod)
+                            ),
+                        ));
                     } else if !name.is_ascii() {
                         let shown = display_path.join("::");
-                        if has_file_mod && has_dir_mod {
-                            converted.findings.push(convert::Finding::simple(
-                                line,
-                                Disposition::Rejected,
-                                format!(
-                                    "mod {shown}; is ambiguous because both {} and {} exist under the source root.",
-                                    slash(&file_mod),
-                                    slash(&dir_mod)
-                                ),
-                            ));
-                        } else if has_file_mod && targets_with_submods.contains(&file_mod) {
+                        if has_file_mod && targets_with_submods.contains(&file_mod) {
                             converted.findings.push(convert::Finding::simple(
                                 line,
                                 Disposition::Rejected,
@@ -1358,6 +1505,17 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 continue;
             };
             let sub_files = nested_inputs.remove(&name).unwrap_or_default();
+            let sub_entry_rel = sub_files
+                .iter()
+                .find_map(|f| {
+                    let s = slash(&f.path);
+                    matches!(
+                        s.as_str(),
+                        "src/lib.rt" | "src/lib.rs" | "lib.rt" | "lib.rs"
+                    )
+                    .then_some(s)
+                })
+                .unwrap_or_else(|| "src/lib.rs".to_owned());
             let sub_bazel = match nested_bazels.get(sub_root) {
                 Some(Ok(text)) => Some(text.clone()),
                 Some(Err(err)) => {
@@ -1431,7 +1589,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 );
                 entries.push_str(&format!("    {sub_prefix}/: {msg} [lowered]\n"));
                 located.push(Entry::simple(
-                    format!("{sub_prefix}/src/lib.rs"),
+                    format!("{sub_prefix}/{sub_entry_rel}"),
                     Some(1),
                     "lowered",
                     msg,

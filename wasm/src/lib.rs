@@ -29,6 +29,14 @@ pub fn migrate_json(
     if files.len() & 1 != 0 {
         return Err("files must be path/text pairs".into());
     }
+    let inferred_pkg = if !directory && package.is_empty() {
+        files
+            .first()
+            .and_then(|name| std::path::Path::new(name).file_stem())
+            .and_then(|stem| stem.to_str())
+    } else {
+        Some(package)
+    };
     let files = files
         .chunks(2)
         .map(|pair| SourceFile {
@@ -41,7 +49,7 @@ pub fn migrate_json(
             directory,
             files,
             build_bazel,
-            package: project::package_name(Some(package)),
+            package: project::package_name(inferred_pkg),
         },
         mode(mode_name)?,
     );

@@ -125,7 +125,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | macOS arm64 · 目前版本 · `unrattle_wasm_bg.wasm` · 1,129,650 B → **285 KB** (285,236 B, gzip -9) + 2,776 B JS |
+| WebAssembly 體積 | macOS arm64 · 目前版本 · `unrattle_wasm_bg.wasm` · 666,176 B → **225 KB** (225,268 B, gzip -9) + 2,776 B JS |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 30.2 ms） |
 | wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 201/201 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 
@@ -152,7 +152,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **目標平台** | 官方僅 `x86_64-linux`（社群移植未完整證明） | 任意 Rust 平台 | **標準 Cargo 專案，可用 `cargo` 建置 macOS / Linux / Windows / ARM64** |
 | **需要安裝的項目** | Bazel + Rattle 儲存庫 + C++/Rust 建置工具鏈 | 編輯器 + 人工移植 | **瀏覽器免安裝（WASM）** · 或 **單一離線 CLI 執行檔** |
-| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **285 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
+| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **225 KB** gzip WASM · **726 KB** macOS CLI · **837 KB** Linux CLI · **465 KB** APK |
 | **轉換速度** | 環境設定 + Bazel 冷建置（數分鐘） | 數小時至數天人工改寫 | **3.92 s** 掃完 **690 個 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 僅限 Rattle 工具鏈 | 需手動寫回歸測試 | **26/26 (100%)** 直轉可執行 Rust，**輸出逐位元組一致** |
 | **上游可執行程式實測** | 僅限 Rattle 工具鏈 | 人工核對易遺漏 | **84/97** 逐位元組一致 · **0** 編譯失敗 · **0** 輸出偏差 |

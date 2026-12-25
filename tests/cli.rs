@@ -107,7 +107,7 @@ fn strict_rejects_contracts_checked_assertions_execute_in_release() {
     success(cargo(&project, "build", &["--release"]));
     let exe = project
         .join("target/release")
-        .join(format!("migrated-rattle{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("contracts{}", std::env::consts::EXE_SUFFIX));
     success(Command::new(&exe).current_dir(&project).output().unwrap());
     for (arg, clause) in [("pre", "requires"), ("post", "ensures")] {
         let failed = Command::new(&exe)
@@ -790,7 +790,7 @@ fn numeric_main_u8_lowers_to_exit_code_and_rejects_ineligible() {
     success(cargo(&out, "build", &["--quiet"]));
     let exe = out
         .join("target/debug")
-        .join(format!("migrated-rattle{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("nonzero{}", std::env::consts::EXE_SUFFIX));
     let run = Command::new(&exe).current_dir(&out).output().unwrap();
     assert_eq!(run.status.code(), Some(7));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "exiting");
@@ -1774,4 +1774,161 @@ fn doctor_check_update_and_convert_json_offline_quiet_work_and_stay_silent() {
         "{}",
         String::from_utf8_lossy(&gh_offline.stderr)
     );
+}
+
+#[test]
+fn track_d_adversarial_regressions_are_guarded() {
+    let tmp = Scratch::new();
+
+    // 1. ASCII ambiguous module layout (src/dup.rt + src/dup/mod.rt) must be rejected (E0761).
+    let ambig = tmp.0.join("ascii_ambig");
+    fs::create_dir_all(ambig.join("src/dup")).unwrap();
+    fs::write(
+        ambig.join("src/main.rt"),
+        "#![dialect(Rust)]\nmod dup;\nfn main() { let _ = dup::X; }\n",
+    )
+    .unwrap();
+    fs::write(ambig.join("src/dup.rt"), "pub const X: u8 = 1;\n").unwrap();
+    fs::write(ambig.join("src/dup/mod.rt"), "pub const X: u8 = 2;\n").unwrap();
+    let ambig_out = tmp.0.join("ascii_ambig_out");
+    let ambig_res = migrate(&ambig, &ambig_out, None);
+    assert_eq!(ambig_res.status.code(), Some(1));
+    assert!(!ambig_out.exists());
+    let ambig_err = String::from_utf8_lossy(&ambig_res.stderr);
+    assert!(
+        ambig_err.contains("src/main.rt:2:")
+            && ambig_err.contains("ambiguous")
+            && ambig_err.contains("E0761"),
+        "{ambig_err}"
+    );
+
+    // 2. Circular #[path] module dependencies (a.rs <-> b.rs and self-loop) must be rejected.
+    let cyclic = tmp.0.join("cyclic_mod");
+    fs::create_dir_all(cyclic.join("src")).unwrap();
+    fs::write(
+        cyclic.join("src/main.rs"),
+        "mod a;\nfn main() { let _ = a::X; }\n",
+    )
+    .unwrap();
+    fs::write(
+        cyclic.join("src/a.rs"),
+        "#[path = \"b.rs\"]\npub mod b;\npub const X: u8 = 1;\n",
+    )
+    .unwrap();
+    fs::write(
+        cyclic.join("src/b.rs"),
+        "#[path = \"a.rs\"]\npub mod a;\npub const Y: u8 = 2;\n",
+    )
+    .unwrap();
+    let cyclic_out = tmp.0.join("cyclic_mod_out");
+    let cyclic_res = migrate(&cyclic, &cyclic_out, None);
+    assert_eq!(cyclic_res.status.code(), Some(1));
+    assert!(!cyclic_out.exists());
+    let cyclic_err = String::from_utf8_lossy(&cyclic_res.stderr);
+    assert!(
+        cyclic_err.contains("src/b.rs:1:")
+            && cyclic_err.contains("circular module dependency")
+            && cyclic_err.contains("src/a.rs -> src/b.rs -> src/a.rs"),
+        "{cyclic_err}"
+    );
+
+    // Self-loop #[path] must also be rejected.
+    let self_loop = tmp.0.join("self_loop");
+    fs::create_dir_all(self_loop.join("src")).unwrap();
+    fs::write(
+        self_loop.join("src/main.rs"),
+        "#[path = \"main.rs\"]\nmod again;\nfn main() {}\n",
+    )
+    .unwrap();
+    let self_out = tmp.0.join("self_loop_out");
+    let self_res = migrate(&self_loop, &self_out, None);
+    assert_eq!(self_res.status.code(), Some(1));
+    assert!(!self_out.exists());
+    let self_err = String::from_utf8_lossy(&self_res.stderr);
+    assert!(
+        self_err.contains("src/main.rs:1:") && self_err.contains("circular module dependency"),
+        "{self_err}"
+    );
+
+    // 3. --checked u128 contracts must not emit unnecessary `as u128` casts and pass clippy -D warnings.
+    let u128_file = tmp.0.join("u128_checked.rt");
+    fs::write(
+        &u128_file,
+        "#![dialect(Rust)]\n\nfn exact_big(x: u128) -> u128\n    requires { x ≡ 42 }\n    ensures { result ≡ 42 }\n{ x }\n\nfn main() {\n    assert_eq!(exact_big(42), 42);\n}\n",
+    )
+    .unwrap();
+    let u128_out = tmp.0.join("u128_checked_out");
+    success(migrate(&u128_file, &u128_out, Some("--checked")));
+    let u128_rs = fs::read_to_string(u128_out.join("src/main.rs")).unwrap();
+    assert!(
+        !u128_rs.contains("as ::core::primitive::u128") && u128_rs.contains("value == 42u128"),
+        "{u128_rs}"
+    );
+    // 4. Single-file package name matches valid file stem and falls back for invalid stems.
+    let u128_toml = fs::read_to_string(u128_out.join("Cargo.toml")).unwrap();
+    assert!(u128_toml.contains("name = \"u128_checked\""), "{u128_toml}");
+    success(cargo(
+        &u128_out,
+        "clippy",
+        &["--all-targets", "--", "-D", "warnings"],
+    ));
+    success(cargo(&u128_out, "run", &["--quiet"]));
+
+    let invalid_stem = tmp.0.join("123-bad.rt");
+    fs::write(&invalid_stem, "#![dialect(Rust)]\nfn main() {}\n").unwrap();
+    let invalid_out = tmp.0.join("invalid_stem_out");
+    success(migrate(&invalid_stem, &invalid_out, None));
+    let invalid_toml = fs::read_to_string(invalid_out.join("Cargo.toml")).unwrap();
+    assert!(
+        invalid_toml.contains("name = \"migrated-rattle\""),
+        "{invalid_toml}"
+    );
+
+    // 5. Nested .rt library crate diagnostic entry points to real sub_lib/src/lib.rt, not .rs.
+    let nested = tmp.0.join("nested_rt_app");
+    fs::create_dir_all(nested.join("src")).unwrap();
+    fs::create_dir_all(nested.join("sub_lib/src")).unwrap();
+    fs::write(
+        nested.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main() { assert_eq!(sub_lib::val(), 9); }\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("sub_lib/src/lib.rt"),
+        "#![dialect(Rust)]\npub fn val() -> u8 { 9 }\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("BUILD.bazel"),
+        "program_test(name = \"nested_rt_app\", deps = [\"//library/std\", \"//tests/sub_lib\"])\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("sub_lib/BUILD.bazel"),
+        "rattle_library(name = \"sub_lib\", deps = [\"//library/std\"])\n",
+    )
+    .unwrap();
+    let nested_out = tmp.0.join("nested_rt_out");
+    let nested_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            nested.to_str().unwrap(),
+            "--out",
+            nested_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(nested_json.clone());
+    let nested_stdout = String::from_utf8_lossy(&nested_json.stdout);
+    assert!(
+        nested_stdout.contains("\"file\":\"sub_lib/src/lib.rt\"")
+            && !nested_stdout.contains("\"file\":\"sub_lib/src/lib.rs\""),
+        "{nested_stdout}"
+    );
+    success(cargo(
+        &nested_out,
+        "clippy",
+        &["--all-targets", "--", "-D", "warnings"],
+    ));
 }
