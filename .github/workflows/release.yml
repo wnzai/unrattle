@@ -142,11 +142,11 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release converging CLI, WebAssembly Playground, and Android APK on PR #40 with hardened update checks, `unrattle doctor`, and the Migration Readiness Summary:
+          Patch release converging CLI, WebAssembly Playground, and Android APK on PR #43 and PR #44 with conversion pipeline & WASM bundle optimizations, Readiness UX polish, and five adversarial migration fixes:
 
-          - **Timely update checks & `unrattle doctor`**: shortened CLI and Playground auto-check cache TTL from 24 hours to **6 hours**, added `unrattle doctor [--offline] [--json]` to verify release status and local Rust (`>= 1.88`), Cargo, and curl readiness, and upgraded interactive TTY reminders to print a single actionable `stderr` line with the platform-matched upgrade command while staying silent in scripts/CI/`--json`/`--offline`.
-          - **Playground SW update resilience**: added rate-limited `visibilitychange` + `online` Service Worker re-checks (`swReg.update()`) for long-lived tabs while preserving primary and secondary example drafts across update reloads.
-          - **Migration Readiness Summary (CLI + WASM + Playground)**: exposed structured readiness counts and Markdown reports in `unrattle convert --json` and WASM, and added the 8-language Playground Readiness Strip (`#readiness`) with convertible percentage, click-to-jump `file:line` blockers, and one-click **Copy report (.md)**.
+          - **Faster pipeline & smaller WASM bundle (#43)**: eliminated redundant second-pass parsing, added deterministic native parallel conversion (`>= 16` files), `O(log L)` `LineIndex` (`col` + `snippet` in JSON diagnostics), zero-copy JSON serialization, and trimmed WASM build flags cutting raw WASM size by ~43% (`225 KB` gzip -9).
+          - **Homepage & Playground Readiness UX polish (#43)**: improved light-mode WCAG AA contrast (`>= 4.5:1`), added line/gutter jump highlights (`aria-current="true"`) from Readiness/diagnostic entries, and refined narrow-mobile layouts across all 8 languages.
+          - **Track D adversarial migration fixes (#44)**: rejects ambiguous ASCII module layouts (`E0761`) and circular `mod` / `#[path]` module graphs (2-node, multi-node, and self-loops) with friendly `file:line` diagnostics instead of reporting 100% ready, eliminates `clippy::unnecessary_cast` on `--checked` `u128` contracts, unifies single-file `Cargo.toml` package naming across CLI and Playground, and points nested `.rt` library diagnostics to the actual `src/lib.rt` entry file.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
