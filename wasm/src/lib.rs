@@ -484,4 +484,138 @@ mod tests {
         .unwrap();
         assert!(inner_doc.contains("\"write\":true"), "{inner_doc}");
     }
+
+    #[test]
+    fn wasm_guards_alternating_chains_flat_rust_shebang_outer_docs_async_and_pipes() {
+        for (label, src) in [
+            (
+                "and_mut_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                    "&mut ".repeat(500)
+                ),
+            ),
+            (
+                "fn_arrow_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|| ".repeat(500)
+                ),
+            ),
+            (
+                "assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a = ".repeat(500)
+                ),
+            ),
+        ] {
+            let res = migrate_json(&["main.rt".into(), src], false, label, None, "strict").unwrap();
+            assert!(
+                res.contains("\"write\":false") && res.contains("stack-safety limit"),
+                "{label}: {res}"
+            );
+        }
+
+        let flat_closures = format!(
+            "#![dialect(Rust)]\nfn main() {{ let _: [fn(i32) -> bool; 130] = [{}]; }}\n",
+            vec!["|x: i32| x < 0"; 130].join(", ")
+        );
+        let flat_res = migrate_json(
+            &["main.rt".into(), flat_closures],
+            false,
+            "flat_closures",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(flat_res.contains("\"write\":true"), "{flat_res}");
+
+        let utf8_shebang = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#!/usr/bin/env 编程工具\n#![dialect(Rust)]\nmod 数学;\nfn main() { let _ = 数学::v(); }\n".into(),
+                "src/数学.rt".into(),
+                "pub fn v() -> u8 { 1 }\n".into(),
+            ],
+            true,
+            "shebang_utf8",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            utf8_shebang.contains("\"write\":true")
+                && utf8_shebang.contains("#[path = \\\"数学.rs\\\"]\\nmod 数学;"),
+            "{utf8_shebang}"
+        );
+
+        let outer_doc = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    //! inner\n    /// outer\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\n".into(),
+            ],
+            false,
+            "outer_doc",
+            None,
+            "checked",
+        )
+        .unwrap();
+        let assert_pos = outer_doc.find("UnRattle requires failed").unwrap();
+        let doc_pos = outer_doc.find("/// outer").unwrap();
+        assert!(
+            outer_doc.contains("\"write\":true") && assert_pos < doc_pos,
+            "{outer_doc}"
+        );
+
+        let expr_async = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n".into(),
+            ],
+            true,
+            "expr_async",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(expr_async.contains("\"write\":true"), "{expr_async}");
+
+        let let_await = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n".into(),
+            ],
+            true,
+            "let_await",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            let_await.contains("\"write\":false") && let_await.contains("\"line\":7"),
+            "{let_await}"
+        );
+
+        let pipe_chain = format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let _ = {}always; }}\n",
+            "1 | ".repeat(2000)
+        );
+        let pipe_res = migrate_json(
+            &["main.rt".into(), pipe_chain],
+            false,
+            "pipe_chain",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(pipe_res.contains("\"write\":true"), "{pipe_res}");
+    }
 }

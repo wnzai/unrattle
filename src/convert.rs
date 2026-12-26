@@ -270,16 +270,55 @@ fn is_raw_c_str_start(rest: &str) -> bool {
     bytes.get(i) == Some(&b'"')
 }
 
+#[inline]
+fn is_primitive_type_ident(ident: &str) -> bool {
+    matches!(
+        ident,
+        "u8" | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "f32"
+            | "f64"
+            | "bool"
+            | "char"
+            | "str"
+    )
+}
+
 #[derive(Clone, Copy)]
-struct DepthTracker {
+struct DepthScalars {
     delim_depth: usize,
-    angle_depth: usize,
-    unary_run: usize,
+    prefix_chain: usize,
+    arrow_chain: usize,
+    arrow_base_depth: usize,
+    type_def_braces: u128,
+    pending_type_def: bool,
     in_type_context: bool,
     in_type_alias: bool,
+    in_as_type: bool,
+    as_delim: usize,
+    in_let_decl: bool,
+    let_delim: usize,
+    pending_fn_params: bool,
+    in_fn_params: bool,
+    fn_params_delim: usize,
+    in_closure_params: bool,
+    closure_param_delim: usize,
+    or_started_after_expr: bool,
+    skip_next_lt: bool,
     prev_kind: TokenKind,
     prev2_kind: TokenKind,
     prev_end: usize,
+    prev_was_expr_end: bool,
+    prev_was_prim_ident: bool,
     overflow: Option<(usize, usize)>,
     saw_async: bool,
     saw_send_or_spawn: bool,
@@ -287,123 +326,537 @@ struct DepthTracker {
     saw_dyn: bool,
 }
 
+#[derive(Clone, Copy)]
+struct DepthSnapshot {
+    scalars: DepthScalars,
+    angle_len: usize,
+    expr_tail_len: usize,
+}
+
+struct DepthTracker {
+    s: DepthScalars,
+    angle_stack: Vec<usize>,
+    expr_tail_stack: Vec<usize>,
+}
+
 impl DepthTracker {
     fn new() -> Self {
         Self {
-            delim_depth: 0,
-            angle_depth: 0,
-            unary_run: 0,
-            in_type_context: false,
-            in_type_alias: false,
-            prev_kind: TokenKind::Unknown,
-            prev2_kind: TokenKind::Unknown,
-            prev_end: 0,
-            overflow: None,
-            saw_async: false,
-            saw_send_or_spawn: false,
-            saw_trait: false,
-            saw_dyn: false,
+            s: DepthScalars {
+                delim_depth: 0,
+                prefix_chain: 0,
+                arrow_chain: 0,
+                arrow_base_depth: 0,
+                type_def_braces: 0,
+                pending_type_def: false,
+                in_type_context: false,
+                in_type_alias: false,
+                in_as_type: false,
+                as_delim: 0,
+                in_let_decl: false,
+                let_delim: 0,
+                pending_fn_params: false,
+                in_fn_params: false,
+                fn_params_delim: 0,
+                in_closure_params: false,
+                closure_param_delim: 0,
+                or_started_after_expr: false,
+                skip_next_lt: false,
+                prev_kind: TokenKind::Unknown,
+                prev2_kind: TokenKind::Unknown,
+                prev_end: 0,
+                prev_was_expr_end: false,
+                prev_was_prim_ident: false,
+                overflow: None,
+                saw_async: false,
+                saw_send_or_spawn: false,
+                saw_trait: false,
+                saw_dyn: false,
+            },
+            angle_stack: Vec::new(),
+            expr_tail_stack: Vec::new(),
         }
     }
 
-    fn observe(&mut self, source: &str, kind: TokenKind, start: usize, end: usize) {
-        if matches!(
-            kind,
-            TokenKind::And | TokenKind::Star | TokenKind::Not | TokenKind::Minus
-        ) {
-            self.unary_run += 1;
-        } else {
-            self.unary_run = 0;
+    #[inline]
+    fn snapshot(&self) -> DepthSnapshot {
+        DepthSnapshot {
+            scalars: self.s,
+            angle_len: self.angle_stack.len(),
+            expr_tail_len: self.expr_tail_stack.len(),
         }
+    }
+
+    #[inline]
+    fn rollback(&mut self, snap: DepthSnapshot) {
+        self.s = snap.scalars;
+        self.angle_stack.truncate(snap.angle_len);
+        self.expr_tail_stack.truncate(snap.expr_tail_len);
+    }
+
+    #[inline]
+    fn delim_depth(&self) -> usize {
+        self.s.delim_depth
+    }
+
+    #[inline]
+    fn overflow(&self) -> Option<(usize, usize)> {
+        self.s.overflow
+    }
+
+    #[inline]
+    fn in_type_def_brace(&self) -> bool {
+        self.s.delim_depth > 0
+            && self.s.delim_depth < 128
+            && ((self.s.type_def_braces >> self.s.delim_depth) & 1) != 0
+    }
+
+    fn observe(&mut self, source: &str, kind: TokenKind, start: usize, end: usize) {
+        let in_type_def_brace = self.in_type_def_brace();
+        let s = &mut self.s;
+        let is_arrow_gt =
+            kind == TokenKind::Gt && s.prev_kind == TokenKind::Minus && s.prev_end == start;
+        let is_fat_arrow =
+            kind == TokenKind::Gt && s.prev_kind == TokenKind::Eq && s.prev_end == start;
+
+        // Track recursive prefix/alternating syntax chains (`&mut`, `&'a`, `*const`,
+        // `*mut`, `return`, `break`, `||`, `|params|`, `!`, `-`).
+        let mut next_expr_end = false;
+        let mut next_prim_ident = false;
+
         match kind {
-            TokenKind::OpenParen | TokenKind::OpenBracket => {
-                self.delim_depth += 1;
+            TokenKind::And | TokenKind::Star | TokenKind::Not | TokenKind::Minus => {
+                if !s.in_closure_params {
+                    s.prefix_chain += 1;
+                }
+            }
+            TokenKind::Lifetime { .. } => {
+                // Lifetimes like `&'a` or `break 'a` continue an active prefix chain.
+            }
+            TokenKind::Ident => {
+                let text = &source[start..end];
+                next_prim_ident = is_primitive_type_ident(text);
+                let continues_prefix = matches!(
+                    text,
+                    "mut"
+                        | "const"
+                        | "raw"
+                        | "ref"
+                        | "move"
+                        | "static"
+                        | "async"
+                        | "unsafe"
+                        | "extern"
+                );
+                if matches!(text, "return" | "break") {
+                    self.expr_tail_stack.push(s.delim_depth);
+                } else if !s.in_closure_params && !continues_prefix {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = !matches!(
+                    text,
+                    "move"
+                        | "async"
+                        | "static"
+                        | "return"
+                        | "break"
+                        | "else"
+                        | "in"
+                        | "match"
+                        | "if"
+                        | "while"
+                        | "for"
+                        | "let"
+                        | "ref"
+                        | "mut"
+                        | "const"
+                        | "unsafe"
+                        | "pub"
+                        | "as"
+                        | "where"
+                        | "type"
+                        | "struct"
+                        | "enum"
+                        | "union"
+                        | "trait"
+                        | "impl"
+                        | "fn"
+                        | "dyn"
+                );
+            }
+            TokenKind::RawIdent | TokenKind::Literal { .. } => {
+                if !s.in_closure_params {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = true;
+            }
+            TokenKind::Or => {
+                let is_double_or = s.prev_kind == TokenKind::Or && s.prev_end == start;
+                if s.in_closure_params && s.delim_depth == s.closure_param_delim {
+                    // Closing `|` of `|params|` (or second `|` of empty `||` closure).
+                    s.in_closure_params = false;
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    self.expr_tail_stack.push(s.delim_depth);
+                } else if is_double_or {
+                    // Boolean `||` when preceded by an expression; empty closure `||` otherwise.
+                    s.in_closure_params = false;
+                    if !s.or_started_after_expr {
+                        self.expr_tail_stack.push(s.delim_depth);
+                    } else {
+                        s.prefix_chain = 0;
+                    }
+                } else if !s.in_closure_params && !s.prev_was_expr_end {
+                    s.in_closure_params = true;
+                    s.closure_param_delim = s.delim_depth;
+                    s.or_started_after_expr = false;
+                } else if !s.in_closure_params {
+                    s.or_started_after_expr = true;
+                    s.prefix_chain = 0;
+                }
+            }
+            TokenKind::Gt if is_arrow_gt => {
+                // `->` is a return arrow, not a unary minus prefix.
+                if !s.in_closure_params {
+                    s.prefix_chain = s.prefix_chain.saturating_sub(1);
+                }
+            }
+            _ => {
+                if !s.in_closure_params {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = matches!(
+                    kind,
+                    TokenKind::CloseParen
+                        | TokenKind::CloseBracket
+                        | TokenKind::CloseBrace
+                        | TokenKind::Question
+                );
+            }
+        }
+
+        // Track delimiters, generic angle-brackets, and chained `->` return types.
+        match kind {
+            TokenKind::OpenParen => {
+                s.delim_depth += 1;
+                if s.pending_fn_params {
+                    s.pending_fn_params = false;
+                    s.in_fn_params = true;
+                    s.fn_params_delim = s.delim_depth;
+                }
+            }
+            TokenKind::OpenBracket => {
+                s.delim_depth += 1;
             }
             TokenKind::OpenBrace => {
-                self.delim_depth += 1;
-                self.angle_depth = 0;
-                self.in_type_context = false;
-                self.in_type_alias = false;
+                let keep_outer_angles = matches!(
+                    s.prev_kind,
+                    TokenKind::Lt | TokenKind::Comma | TokenKind::Eq
+                );
+                s.delim_depth += 1;
+                if s.delim_depth < 128 {
+                    if s.pending_type_def {
+                        s.type_def_braces |= 1u128 << s.delim_depth;
+                    } else {
+                        s.type_def_braces &= !(1u128 << s.delim_depth);
+                    }
+                }
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                if !keep_outer_angles {
+                    while self
+                        .angle_stack
+                        .last()
+                        .is_some_and(|&d| d >= s.delim_depth - 1)
+                    {
+                        self.angle_stack.pop();
+                    }
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth - 1)
+                {
+                    self.expr_tail_stack.pop();
+                }
             }
             TokenKind::CloseParen | TokenKind::CloseBracket => {
-                self.delim_depth = self.delim_depth.saturating_sub(1);
+                s.delim_depth = s.delim_depth.saturating_sub(1);
+                while self.angle_stack.last().is_some_and(|&d| d > s.delim_depth) {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+                if s.in_as_type && s.delim_depth < s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+                if s.in_fn_params && s.delim_depth < s.fn_params_delim {
+                    s.in_fn_params = false;
+                    s.in_type_context = false;
+                }
+                if s.in_closure_params && s.delim_depth < s.closure_param_delim {
+                    s.in_closure_params = false;
+                    s.in_type_context = false;
+                }
+                if s.arrow_chain > 0 && s.delim_depth < s.arrow_base_depth {
+                    s.arrow_chain = 0;
+                }
             }
             TokenKind::CloseBrace => {
-                self.delim_depth = self.delim_depth.saturating_sub(1);
-                self.angle_depth = 0;
-                self.in_type_context = false;
-                self.in_type_alias = false;
+                if s.delim_depth < 128 {
+                    s.type_def_braces &= !(1u128 << s.delim_depth);
+                }
+                s.delim_depth = s.delim_depth.saturating_sub(1);
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                while self.angle_stack.last().is_some_and(|&d| d > s.delim_depth) {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
             }
             TokenKind::Semi => {
-                self.angle_depth = 0;
-                self.in_type_context = false;
-                self.in_type_alias = false;
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_fn_params = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                while self.angle_stack.last().is_some_and(|&d| d >= s.delim_depth) {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+            }
+            TokenKind::Comma => {
+                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+                if s.arrow_chain > 0 && s.delim_depth <= s.arrow_base_depth && !in_open_angle {
+                    s.arrow_chain = 0;
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
             }
             TokenKind::Lt => {
-                if self.in_type_context
-                    || self.angle_depth > 0
-                    || (self.prev_kind == TokenKind::Colon && self.prev2_kind == TokenKind::Colon)
-                {
-                    self.angle_depth += 1;
+                if s.skip_next_lt {
+                    s.skip_next_lt = false;
+                } else {
+                    let next_byte = source.as_bytes().get(end).copied();
+                    if next_byte == Some(b'=') {
+                        // `<=` comparison operator.
+                        if s.in_as_type && s.delim_depth <= s.as_delim {
+                            s.in_as_type = false;
+                            s.in_type_context = false;
+                        }
+                    } else if next_byte == Some(b'<') && s.prev_was_expr_end {
+                        // `<<` left-shift operator after an expression.
+                        s.skip_next_lt = true;
+                        if s.in_as_type && s.delim_depth <= s.as_delim {
+                            s.in_as_type = false;
+                            s.in_type_context = false;
+                        }
+                    } else {
+                        let is_turbofish =
+                            s.prev_kind == TokenKind::Colon && s.prev2_kind == TokenKind::Colon;
+                        let after_ident =
+                            matches!(s.prev_kind, TokenKind::Ident | TokenKind::RawIdent)
+                                && !(s.in_as_type && s.prev_was_prim_ident);
+                        let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                        let is_qself_or_prefix_angle = !s.prev_was_expr_end;
+                        if is_turbofish
+                            || is_qself_or_prefix_angle
+                            || ((s.in_type_context || in_open_angle) && after_ident)
+                            || (s.in_type_context && s.prev_kind == TokenKind::Lt)
+                        {
+                            self.angle_stack.push(s.delim_depth);
+                            if is_qself_or_prefix_angle {
+                                s.in_type_context = true;
+                            }
+                        }
+                    }
                 }
             }
             TokenKind::Gt => {
-                let is_arrow = matches!(self.prev_kind, TokenKind::Minus | TokenKind::Eq)
-                    && self.prev_end == start;
-                if is_arrow {
-                    self.in_type_context = self.prev_kind == TokenKind::Minus;
-                } else {
-                    self.angle_depth = self.angle_depth.saturating_sub(1);
+                if is_arrow_gt {
+                    if s.arrow_chain == 0 {
+                        s.arrow_base_depth = s.delim_depth;
+                    }
+                    s.arrow_chain += 1;
+                    s.in_type_context = true;
+                } else if is_fat_arrow {
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    s.arrow_chain = 0;
+                    while self.angle_stack.last().is_some_and(|&d| d >= s.delim_depth) {
+                        self.angle_stack.pop();
+                    }
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&d| d >= s.delim_depth)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
+                } else if self.angle_stack.last() == Some(&s.delim_depth) {
+                    self.angle_stack.pop();
+                }
+            }
+            TokenKind::Dot => {
+                // `..` / `..=` range expressions are right-recursive in `syn`.
+                if s.prev_kind == TokenKind::Dot && s.prev_end == start {
+                    self.expr_tail_stack.push(s.delim_depth);
                 }
             }
             TokenKind::Eq => {
-                if !self.in_type_alias && self.angle_depth == 0 {
-                    self.in_type_context = false;
+                let next_byte = source.as_bytes().get(end).copied();
+                let is_non_assign_eq = next_byte == Some(b'=')
+                    || next_byte == Some(b'>')
+                    || (s.prev_kind == TokenKind::Eq && s.prev_end == start)
+                    || (s.prev_kind == TokenKind::Not && s.prev_end == start)
+                    || (s.prev_kind == TokenKind::Lt
+                        && s.prev_end == start
+                        && s.prev2_kind != TokenKind::Lt)
+                    || (s.prev_kind == TokenKind::Gt
+                        && s.prev_end == start
+                        && s.prev2_kind != TokenKind::Gt)
+                    || (s.prev_kind == TokenKind::Dot && s.prev_end == start);
+                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                if !is_non_assign_eq && !in_open_angle && !s.in_type_alias {
+                    self.expr_tail_stack.push(s.delim_depth);
+                }
+                if !s.in_type_alias && !in_open_angle {
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    if s.in_let_decl && s.delim_depth == s.let_delim {
+                        s.in_let_decl = false;
+                    }
+                    s.arrow_chain = 0;
                 }
             }
-            TokenKind::And if self.prev_kind == TokenKind::And && self.prev_end == start => {
-                self.angle_depth = 0;
-                self.in_type_context = false;
+            TokenKind::And if s.prev_kind == TokenKind::And && s.prev_end == start => {
+                if s.in_as_type && s.delim_depth <= s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
             }
-            TokenKind::Or if self.prev_kind == TokenKind::Or && self.prev_end == start => {
-                self.angle_depth = 0;
-                self.in_type_context = false;
+            TokenKind::Or if s.prev_kind == TokenKind::Or && s.prev_end == start => {
+                if s.in_as_type && s.delim_depth <= s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Plus | TokenKind::Slash | TokenKind::Percent | TokenKind::Caret => {
+                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
             }
             TokenKind::Colon => {
-                if self.prev_kind != TokenKind::Colon && self.prev2_kind == TokenKind::Comma {
-                    self.angle_depth = 0;
+                let is_double_colon = s.prev_kind == TokenKind::Colon && s.prev_end == start;
+                if !is_double_colon
+                    && (in_type_def_brace
+                        || s.in_let_decl
+                        || s.in_fn_params
+                        || s.in_closure_params
+                        || s.in_type_context
+                        || self.angle_stack.last() == Some(&s.delim_depth))
+                {
+                    s.in_type_context = true;
                 }
-                self.in_type_context = true;
             }
             TokenKind::Ident => match &source[start..end] {
                 "type" => {
-                    self.in_type_alias = true;
-                    self.in_type_context = true;
+                    s.in_type_alias = true;
+                    s.in_type_context = true;
                 }
-                "struct" | "enum" | "union" | "impl" | "where" | "as" | "fn" => {
-                    self.in_type_context = true;
+                "struct" | "enum" | "union" => {
+                    s.pending_type_def = true;
+                    s.in_type_context = true;
+                }
+                "let" | "const" | "static" => {
+                    s.in_let_decl = true;
+                    s.let_delim = s.delim_depth;
+                }
+                "fn" => {
+                    s.pending_fn_params = true;
+                    s.in_type_context = true;
+                }
+                "as" => {
+                    s.in_as_type = true;
+                    s.as_delim = s.delim_depth;
+                    s.in_type_context = true;
+                }
+                "impl" | "where" => {
+                    s.in_type_context = true;
                 }
                 "trait" => {
-                    self.saw_trait = true;
-                    self.in_type_context = true;
+                    s.saw_trait = true;
+                    s.in_type_context = true;
                 }
                 "dyn" => {
-                    self.saw_dyn = true;
-                    self.in_type_context = true;
+                    s.saw_dyn = true;
+                    s.in_type_context = true;
                 }
-                "async" => self.saw_async = true,
-                "Send" | "spawn" => self.saw_send_or_spawn = true,
+                "async" => s.saw_async = true,
+                "Send" | "spawn" => s.saw_send_or_spawn = true,
                 _ => {}
             },
             _ => {}
         }
-        let total = self.delim_depth + self.angle_depth + self.unary_run;
-        if self.overflow.is_none() && total > MAX_SYNTAX_NESTING_DEPTH {
-            self.overflow = Some((start, total));
+
+        let total = s.delim_depth
+            + self.angle_stack.len()
+            + self.expr_tail_stack.len()
+            + s.prefix_chain
+            + s.arrow_chain;
+        if s.overflow.is_none() && total > MAX_SYNTAX_NESTING_DEPTH {
+            s.overflow = Some((start, total));
         }
-        self.prev2_kind = self.prev_kind;
-        self.prev_kind = kind;
-        self.prev_end = end;
+        s.prev2_kind = s.prev_kind;
+        s.prev_kind = kind;
+        s.prev_end = end;
+        s.prev_was_expr_end = next_expr_end;
+        s.prev_was_prim_ident = next_prim_ident;
     }
 }
 
@@ -416,6 +869,18 @@ fn skip_shebang(source: &str) -> usize {
         }
     }
     0
+}
+
+/// Masks a leading shebang line with ASCII spaces (preserving 1:1 UTF-8 byte
+/// offsets) so `syn::parse_file` spans align identically with `source`.
+fn mask_shebang(source: &str) -> Option<String> {
+    let shebang_end = skip_shebang(source);
+    if shebang_end == 0 {
+        return None;
+    }
+    let mut masked = None;
+    mask_lazy(&mut masked, source, 0..shebang_end);
+    masked.map(|b| String::from_utf8(b).expect("mask preserves UTF-8"))
 }
 
 #[inline]
@@ -451,7 +916,7 @@ fn exceeds_nesting_limit(source: &str) -> bool {
     let mut depth = DepthTracker::new();
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
         depth.observe(source, kind, start, end);
-        if depth.overflow.is_some() {
+        if depth.overflow().is_some() {
             return true;
         }
     }
@@ -536,17 +1001,32 @@ fn trivia(kind: TokenKind) -> bool {
 fn follows_contract_signature_candidates(
     source: &str,
     candidates: &[(usize, bool, usize)],
+    last_arrow_at_depth: Option<usize>,
     cur_depth: usize,
     end: usize,
 ) -> bool {
+    let mut closures_checked = 0usize;
     for &(depth, is_fn, start) in candidates.iter().rev() {
         if depth != cur_depth {
             continue;
         }
-        let prefix = &source[start..end];
         if is_fn {
+            let prefix = &source[start..end];
             return syn::parse_str::<syn::Signature>(prefix).is_ok();
-        } else if syn::parse_str::<syn::ExprClosure>(&format!("{prefix} {{}}"))
+        }
+        // Only closures with an explicit `-> RetType` before `end` can take a contract clause.
+        let Some(arrow_pos) = last_arrow_at_depth else {
+            continue;
+        };
+        if start >= arrow_pos {
+            continue;
+        }
+        closures_checked += 1;
+        if closures_checked > 2 {
+            break;
+        }
+        let prefix = &source[start..end];
+        if syn::parse_str::<syn::ExprClosure>(&format!("{prefix} {{}}"))
             .is_ok_and(|closure| matches!(closure.output, syn::ReturnType::Type(..)))
         {
             return true;
@@ -966,6 +1446,7 @@ fn analyze_source(
     let mut masked: Option<Vec<u8>> = None;
     let mut attr_buf: Vec<Token> = Vec::new();
     let mut sig_candidates: Vec<(usize, bool, usize)> = Vec::new();
+    let mut arrow_at_depth: Vec<(usize, usize)> = Vec::new();
     let mut leading = true;
     let mut dialect = false;
     let mut has_structural_edits = false;
@@ -978,23 +1459,23 @@ fn analyze_source(
         if kind == TokenKind::Pound && !unclosed_bracket {
             let saved_offset = offset;
             let mut probe = offset;
-            let mut probe_depth = depth;
-            probe_depth.observe(source, kind, start, end);
+            let snap = depth.snapshot();
+            depth.observe(source, kind, start, end);
             if let Some((k1, s1, e1)) = next_non_trivia(source, &mut probe) {
                 let (inner, open_tok) = if k1 == TokenKind::Not {
-                    probe_depth.observe(source, k1, s1, e1);
+                    depth.observe(source, k1, s1, e1);
                     (true, next_non_trivia(source, &mut probe))
                 } else {
                     (false, Some((k1, s1, e1)))
                 };
                 if let Some((TokenKind::OpenBracket, os, oe)) = open_tok {
-                    probe_depth.observe(source, TokenKind::OpenBracket, os, oe);
+                    depth.observe(source, TokenKind::OpenBracket, os, oe);
                     attr_buf.clear();
                     let mut bdepth = 1usize;
                     let mut close_end = None;
                     while let Some((ak, as_, ae)) = next_non_trivia(source, &mut probe) {
-                        probe_depth.observe(source, ak, as_, ae);
-                        if probe_depth.overflow.is_some() {
+                        depth.observe(source, ak, as_, ae);
+                        if depth.overflow().is_some() {
                             break;
                         }
                         match ak {
@@ -1022,12 +1503,10 @@ fn analyze_source(
                             }),
                         }
                     }
-                    if probe_depth.overflow.is_some() {
-                        depth = probe_depth;
+                    if depth.overflow().is_some() {
                         break;
                     }
                     if let Some(attr_end) = close_end {
-                        depth = probe_depth;
                         offset = probe;
                         prev_tok_end = attr_end;
                         let first_name = attr_buf.first().map(|t| t.text(source));
@@ -1153,25 +1632,44 @@ fn analyze_source(
                         continue;
                     }
                     unclosed_bracket = true;
-                    offset = saved_offset;
                 }
             }
+            depth.rollback(snap);
+            offset = saved_offset;
         }
 
         leading = false;
-        let cur_delim_depth = depth.delim_depth;
+        let cur_delim_depth = depth.delim_depth();
+        let prev_was_expr_end = depth.s.prev_was_expr_end;
+        let is_return_arrow = kind == TokenKind::Gt
+            && depth.s.prev_kind == TokenKind::Minus
+            && depth.s.prev_end == start;
         depth.observe(source, kind, start, end);
-        if depth.overflow.is_some() {
+        if depth.overflow().is_some() {
             break;
         }
 
         match kind {
-            TokenKind::Semi if is_rt => sig_candidates.clear(),
-            TokenKind::CloseBrace if is_rt => {
-                let d = depth.delim_depth;
-                sig_candidates.retain(|&(cand_d, _, _)| cand_d <= d);
+            TokenKind::Semi if is_rt => {
+                sig_candidates.clear();
+                arrow_at_depth.clear();
             }
-            TokenKind::Or if is_rt => {
+            TokenKind::CloseBrace if is_rt => {
+                let d = depth.delim_depth();
+                sig_candidates.retain(|&(cand_d, _, _)| cand_d <= d);
+                arrow_at_depth.retain(|&(arr_d, _)| arr_d <= d);
+            }
+            TokenKind::Gt if is_rt && is_return_arrow => {
+                if let Some(slot) = arrow_at_depth
+                    .iter_mut()
+                    .find(|(arr_d, _)| *arr_d == cur_delim_depth)
+                {
+                    slot.1 = start;
+                } else {
+                    arrow_at_depth.push((cur_delim_depth, start));
+                }
+            }
+            TokenKind::Or if is_rt && !prev_was_expr_end => {
                 sig_candidates.push((cur_delim_depth, false, start));
             }
             TokenKind::And => {
@@ -1210,31 +1708,35 @@ fn analyze_source(
                                 }) || follows_contract_signature_candidates(
                                     source,
                                     &sig_candidates,
+                                    arrow_at_depth
+                                        .iter()
+                                        .find(|(d, _)| *d == cur_delim_depth)
+                                        .map(|(_, pos)| *pos),
                                     cur_delim_depth,
                                     start,
                                 )))) =>
                     {
                         let saved_offset = offset;
                         let mut probe = offset;
-                        let mut probe_depth = depth;
+                        let snap = depth.snapshot();
                         let mut next_tok = next_non_trivia(source, &mut probe);
                         if let Some((TokenKind::Star, s1, e1)) = next_tok {
-                            probe_depth.observe(source, TokenKind::Star, s1, e1);
+                            depth.observe(source, TokenKind::Star, s1, e1);
                             next_tok = next_non_trivia(source, &mut probe);
                         }
                         if let Some((TokenKind::Ident, s1, e1)) = next_tok {
-                            probe_depth.observe(source, TokenKind::Ident, s1, e1);
+                            depth.observe(source, TokenKind::Ident, s1, e1);
                             next_tok = next_non_trivia(source, &mut probe);
                         }
                         if !unclosed_brace
                             && let Some((TokenKind::OpenBrace, brace_s, brace_e)) = next_tok
                         {
-                            probe_depth.observe(source, TokenKind::OpenBrace, brace_s, brace_e);
+                            depth.observe(source, TokenKind::OpenBrace, brace_s, brace_e);
                             let mut bdepth = 1usize;
                             let mut close_span = None;
                             while let Some((ck, cs, ce)) = next_non_trivia(source, &mut probe) {
-                                probe_depth.observe(source, ck, cs, ce);
-                                if probe_depth.overflow.is_some() {
+                                depth.observe(source, ck, cs, ce);
+                                if depth.overflow().is_some() {
                                     break;
                                 }
                                 match ck {
@@ -1249,12 +1751,10 @@ fn analyze_source(
                                     _ => {}
                                 }
                             }
-                            if probe_depth.overflow.is_some() {
-                                depth = probe_depth;
+                            if depth.overflow().is_some() {
                                 break;
                             }
                             if let Some((close_s, close_e)) = close_span {
-                                depth = probe_depth;
                                 offset = probe;
                                 prev_tok_end = close_e;
                                 let proposition = &source[brace_e..close_s];
@@ -1270,8 +1770,9 @@ fn analyze_source(
                                 continue;
                             }
                             unclosed_brace = true;
-                            offset = saved_offset;
                         }
+                        depth.rollback(snap);
+                        offset = saved_offset;
                         findings.push(finding(
                             source,
                             lines.get(source),
@@ -1333,7 +1834,7 @@ fn analyze_source(
         ));
     }
 
-    if let Some((overflow_offset, overflow_depth)) = depth.overflow {
+    if let Some((overflow_offset, overflow_depth)) = depth.overflow() {
         findings.push(finding(
             source,
             lines.get(source),
@@ -1356,10 +1857,10 @@ fn analyze_source(
         };
     }
 
-    let saw_async = depth.saw_async;
-    let saw_send_or_spawn = depth.saw_send_or_spawn;
-    let saw_trait = depth.saw_trait;
-    let saw_dyn = depth.saw_dyn;
+    let saw_async = depth.s.saw_async;
+    let saw_send_or_spawn = depth.s.saw_send_or_spawn;
+    let saw_trait = depth.s.saw_trait;
+    let saw_dyn = depth.s.saw_dyn;
 
     let mut main = false;
     let mut modules = Vec::new();
@@ -2140,7 +2641,9 @@ pub(crate) fn insert_mod_path_attrs(
     output_lines: &mut Vec<usize>,
     findings: &mut [Finding],
 ) -> Result<String, String> {
-    let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
+    let masked = mask_shebang(rust);
+    let parse_input = masked.as_deref().unwrap_or(rust);
+    let file = syn::parse_file(parse_input).map_err(|e| e.to_string())?;
     let mut insertions = Vec::new();
 
     fn visit_items(
@@ -2223,7 +2726,9 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
     if source.len() > u32::MAX as usize || exceeds_nesting_limit(source) {
         return Vec::new();
     }
-    let Ok(file) = syn::parse_file(source) else {
+    let masked = mask_shebang(source);
+    let parse_input = masked.as_deref().unwrap_or(source);
+    let Ok(file) = syn::parse_file(parse_input) else {
         return Vec::new();
     };
     let mut lines = LazyLines::new();
@@ -2355,17 +2860,39 @@ fn position(span: Span) -> usize {
     span.byte_range().start
 }
 
-/// Advances past leading whitespace, comments (including `//!` / `/*! ... */`
-/// inner doc comments), and `#![doc = ...]` attributes at the top of a block so
-/// an inserted `requires` assertion stays syntactically valid in Rust.
+/// Advances past leading whitespace, non-outer comments (including `//!` and
+/// `/*! ... */` inner doc comments), and `#![doc = ...]` inner attributes at
+/// the top of a block, stopping before any outer doc comment (`///` or
+/// `/** ... */`) belonging to the first inner item or statement.
 fn after_inner_doc_attrs(source: &str, start: usize, limit: usize) -> usize {
     let mut offset = start;
     while offset < limit {
         let rest = &source[offset..limit];
         let tok = rustc_lexer::first_token(rest);
-        if trivia(tok.kind) {
-            offset += tok.len;
-            continue;
+        match tok.kind {
+            TokenKind::Whitespace => {
+                offset += tok.len;
+                continue;
+            }
+            TokenKind::LineComment => {
+                let comment = &rest[..tok.len];
+                // `///` (but not `////`) is an outer doc comment for the next item.
+                if comment.starts_with("///") && !comment.starts_with("////") {
+                    break;
+                }
+                offset += tok.len;
+                continue;
+            }
+            TokenKind::BlockComment { .. } => {
+                let comment = &rest[..tok.len];
+                // `/** ... */` (but not `/**/` or `/*** ... */`) is an outer doc comment.
+                if comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/" {
+                    break;
+                }
+                offset += tok.len;
+                continue;
+            }
+            _ => {}
         }
         if rest.starts_with("#!") {
             let mut cursor = offset + 2;
@@ -2710,6 +3237,112 @@ fn async_send_reassignments(
     issues
 }
 
+/// If `tokens[j]` starts a nested async block/fn/closure (braced or expression-bodied)
+/// or nested synchronous `fn` item, returns the token index immediately after it.
+fn skip_nested_async_or_fn(
+    source: &str,
+    tokens: &[Token],
+    j: usize,
+    end: usize,
+    matcher: &mut DelimMatcher,
+) -> Option<usize> {
+    let text = tokens[j].text(source);
+    if text == "async" {
+        let next = tokens.get(j + 1).map(|t| t.text(source));
+        if next == Some("{") {
+            return matcher
+                .find_close(source, tokens, j + 1, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        if next == Some("move") && tokens.get(j + 2).map(|t| t.text(source)) == Some("{") {
+            return matcher
+                .find_close(source, tokens, j + 2, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        if next == Some("fn") {
+            let open = find_fn_body_open(source, tokens, j + 2, end, matcher)?;
+            return matcher
+                .find_close(source, tokens, open, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        let mut k = j + 1;
+        if tokens.get(k).map(|t| t.text(source)) == Some("move") {
+            k += 1;
+        }
+        if tokens.get(k).map(|t| t.text(source)) == Some("|") {
+            k += 1;
+            while k < end && tokens[k].text(source) != "|" {
+                k += 1;
+            }
+            if k < end && tokens[k].text(source) == "|" {
+                let body_start = k + 1;
+                let after = tokens.get(body_start).map(|t| t.text(source));
+                if after == Some("{") {
+                    return matcher
+                        .find_close(source, tokens, body_start, "{", "}")
+                        .map(|close| (close + 1).min(end));
+                }
+                if after == Some("-")
+                    && tokens.get(body_start + 1).map(|t| t.text(source)) == Some(">")
+                {
+                    let open = find_fn_body_open(source, tokens, body_start + 2, end, matcher)?;
+                    return matcher
+                        .find_close(source, tokens, open, "{", "}")
+                        .map(|close| (close + 1).min(end));
+                }
+                // Expression-bodied `async [move] |...| expr`: scan to `,`, `;`, or enclosing closer.
+                let mut expr_depth = 0usize;
+                let mut m = body_start;
+                while m < end {
+                    match tokens[m].text(source) {
+                        "(" | "[" | "{" => expr_depth += 1,
+                        ")" | "]" | "}" => {
+                            if expr_depth == 0 {
+                                return Some(m);
+                            }
+                            expr_depth -= 1;
+                        }
+                        "," | ";" if expr_depth == 0 => return Some(m),
+                        _ => {}
+                    }
+                    m += 1;
+                }
+                return Some(end);
+            }
+        }
+    } else if text == "fn"
+        && tokens.get(j + 1).is_some_and(|t| is_ident(t.text(source)))
+        && let Some(open) = find_fn_body_open(source, tokens, j + 2, end, matcher)
+        && let Some(close) = matcher.find_close(source, tokens, open, "{", "}")
+    {
+        return Some((close + 1).min(end));
+    }
+    None
+}
+
+/// Finds the first `.await` directly inside `tokens[start..end]` (skipping any
+/// nested async blocks/closures/functions and nested sync functions).
+fn first_direct_await(
+    source: &str,
+    tokens: &[Token],
+    start: usize,
+    end: usize,
+    matcher: &mut DelimMatcher,
+) -> Option<usize> {
+    let mut k = start;
+    while k < end {
+        if let Some(next_k) = skip_nested_async_or_fn(source, tokens, k, end, matcher) {
+            k = next_k;
+            continue;
+        }
+        if tokens[k].text(source) == "." && k + 1 < end && tokens[k + 1].text(source) == "await" {
+            return Some(tokens[k + 1].start());
+        }
+        k += 1;
+    }
+    None
+}
+
 fn scan_async_body(
     source: &str,
     lines: &mut LazyLines,
@@ -2732,51 +3365,11 @@ fn scan_async_body(
     let mut stmt_start = start;
     let mut j = start;
     while j < end {
-        let text = tokens[j].text(source);
-        // Skip nested async blocks/functions/closures; the outer loop visits them independently.
-        if text == "async" {
-            let next = tokens.get(j + 1).map(|t| t.text(source));
-            let nested_open = if next == Some("{") {
-                Some(j + 1)
-            } else if next == Some("move") && tokens.get(j + 2).map(|t| t.text(source)) == Some("{")
-            {
-                Some(j + 2)
-            } else if next == Some("fn") {
-                find_fn_body_open(source, tokens, j + 2, end, matcher)
-            } else {
-                let mut k = j + 1;
-                if tokens.get(k).map(|t| t.text(source)) == Some("move") {
-                    k += 1;
-                }
-                if tokens.get(k).map(|t| t.text(source)) == Some("|") {
-                    k += 1;
-                    while k < end && tokens[k].text(source) != "|" {
-                        k += 1;
-                    }
-                    if k < end && tokens[k].text(source) == "|" {
-                        find_fn_body_open(source, tokens, k + 1, end, matcher)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            };
-            if let Some(open) = nested_open
-                && let Some(close) = matcher.find_close(source, tokens, open, "{", "}")
-            {
-                j = close + 1;
-                continue;
-            }
-        } else if text == "fn"
-            && tokens.get(j + 1).is_some_and(|t| is_ident(t.text(source)))
-            && let Some(open) = find_fn_body_open(source, tokens, j + 2, end, matcher)
-            && let Some(close) = matcher.find_close(source, tokens, open, "{", "}")
-        {
-            // Nested synchronous `fn` items have independent scopes and cannot await in this future.
-            j = close + 1;
+        if let Some(next_j) = skip_nested_async_or_fn(source, tokens, j, end, matcher) {
+            j = next_j;
             continue;
         }
+        let text = tokens[j].text(source);
         match text {
             "{" => {
                 depth += 1;
@@ -2820,6 +3413,18 @@ fn scan_async_body(
                             break;
                         }
                         _ => {}
+                    }
+                }
+                // Any direct `.await` inside the initializer executes before the new
+                // binding is introduced, so it marks previously declared bindings.
+                if let Some(eq) = eq_pos
+                    && let Some(await_off) =
+                        first_direct_await(source, tokens, eq + 1, stmt_end, matcher)
+                {
+                    for binding in &mut bindings {
+                        if binding.saw_await.is_none() {
+                            binding.saw_await = Some(await_off);
+                        }
                     }
                 }
                 let pat_end = colon_pos.or(eq_pos).unwrap_or(stmt_end);
@@ -3313,5 +3918,293 @@ mod tests {
             }
             other => panic!("unexpected module_refs: {other:?}"),
         }
+    }
+
+    #[test]
+    fn stack_safety_handles_alternating_chains_and_accepts_flat_rust() {
+        for (label, src) in [
+            (
+                "and_mut_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                    "&mut ".repeat(500)
+                ),
+            ),
+            (
+                "and_lt_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T<'a> = {}i32;\n",
+                    "&'a ".repeat(500)
+                ),
+            ),
+            (
+                "ptr_const_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}i32;\n",
+                    "*const ".repeat(500)
+                ),
+            ),
+            (
+                "ptr_mut_500",
+                format!("#![dialect(Rust)]\ntype T = {}i32;\n", "*mut ".repeat(500)),
+            ),
+            (
+                "fn_arrow_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "hrtb_fn_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "for<'a> fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "return_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ {}(); }}\n",
+                    "return ".repeat(500)
+                ),
+            ),
+            (
+                "break_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ loop {{ {}; }} }}\n",
+                    "break ".repeat(500)
+                ),
+            ),
+            (
+                "closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|| ".repeat(500)
+                ),
+            ),
+            (
+                "closure_arg_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|x: u8| ".repeat(500)
+                ),
+            ),
+            (
+                "interleaved_closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "1 + || ".repeat(500)
+                ),
+            ),
+            (
+                "box_dyn_fn_120",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}(){};\n",
+                    "Box<dyn Fn() -> ".repeat(120),
+                    ">".repeat(120)
+                ),
+            ),
+            (
+                "qself_300",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}i32{}; }}\n",
+                    "<".repeat(300),
+                    " as A>::X".repeat(300)
+                ),
+            ),
+            (
+                "range_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    ".. ".repeat(500)
+                ),
+            ),
+            (
+                "assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a = ".repeat(500)
+                ),
+            ),
+            (
+                "add_assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a += ".repeat(500)
+                ),
+            ),
+        ] {
+            let res = convert(&src, true, true, Mode::Strict);
+            let rej = res
+                .findings
+                .iter()
+                .find(|f| f.disposition == Disposition::Rejected)
+                .unwrap_or_else(|| panic!("{label}: expected stack-safety rejection"));
+            assert!(
+                rej.message.contains("stack-safety limit"),
+                "{label}: {}",
+                rej.message
+            );
+        }
+
+        // Valid flat Rust constructs must never be misclassified as deep nesting.
+        for (label, src) in [
+            (
+                "closures_130",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ let _: [fn(i32) -> bool; 130] = [{}]; }}\n",
+                    vec!["|x: i32| x < 0"; 130].join(", ")
+                ),
+            ),
+            (
+                "shift_after_as_70",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ let x: u32 = 1; let _ = (x as u64){}; }}\n",
+                    " << 0".repeat(70)
+                ),
+            ),
+            (
+                "struct_lit_shift_70",
+                format!(
+                    "#![dialect(Rust)]\nstruct S {{ f: u32 }}\nfn main() {{ let x: u32 = 1; let _ = S {{ f: {} }}; }}\n",
+                    vec!["(x << 0)"; 70].join(" + ")
+                ),
+            ),
+            (
+                "slice_as_cmp_130",
+                format!(
+                    "#![dialect(Rust)]\nfn sink(_: &[bool]) {{}}\nfn main() {{ let x: i32 = 1; sink(&[{}]); }}\n",
+                    (0..130)
+                        .map(|i| format!("(x as u32) < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+            (
+                "for_loops_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ {} }}\n",
+                    "for _ in 0..10 {} ".repeat(200)
+                ),
+            ),
+            (
+                "if_let_200",
+                format!(
+                    "#![dialect(Rust)]\nfn f(o: Option<u8>) {{ {} }}\n",
+                    "if let Some(_) = o {} ".repeat(200)
+                ),
+            ),
+        ] {
+            let res = convert(&src, true, true, Mode::Strict);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: unexpected rejection: {:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn shebang_path_attrs_outer_doc_checked_async_expr_and_pipe_chain() {
+        // ASCII and multi-byte UTF-8 shebangs preserve exact byte offsets in `insert_mod_path_attrs`
+        // and `extract_rs_module_refs`.
+        for (label, rust) in [
+            (
+                "ascii_shebang",
+                "#!/usr/bin/env rattle\nmod 数学;\nfn main() {}\n",
+            ),
+            (
+                "utf8_shebang",
+                "#!/usr/bin/env 编程工具\n// padding comment\nmod 数学;\nfn main() {}\n",
+            ),
+        ] {
+            let mut out_lines = (1..=rust.lines().count()).collect();
+            let mut findings = vec![Finding {
+                line: 2,
+                col: Some(1),
+                snippet: None,
+                disposition: Lowered,
+                message: "Added #[path]".into(),
+                suggestion: None,
+                output_line: None,
+            }];
+            let updated = insert_mod_path_attrs(
+                rust,
+                &[(vec!["数学".into()], "数学.rs".into(), 0)],
+                &mut out_lines,
+                &mut findings,
+            )
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert!(
+                updated.contains("#[path = \"数学.rs\"]\nmod 数学;"),
+                "{label}: {updated}"
+            );
+        }
+        let rs_shebang = "#!/usr/bin/env 编程工具\n#[path = \"helper.rs\"]\nmod 数学;\n";
+        let rs_refs = extract_rs_module_refs(rs_shebang);
+        assert_eq!(rs_refs.len(), 1, "{rs_refs:?}");
+
+        // `--checked` inserts `requires` before outer doc comments (`///` and `/** */`).
+        for (label, src, marker) in [
+            (
+                "outer_line_doc",
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    //! Inner doc\n    /// Outer doc\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\n",
+                "/// Outer doc",
+            ),
+            (
+                "outer_block_doc",
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    /*! Inner block */\n    /** Outer block */\n    const K: u8 = 0;\n    x + K\n}\n",
+                "/** Outer block */",
+            ),
+        ] {
+            let res = convert(src, true, false, Mode::Checked);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: {:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+            let assert_pos = res.rust.find("UnRattle requires failed").expect(label);
+            let doc_pos = res.rust.find(marker).expect(label);
+            assert!(
+                assert_pos < doc_pos,
+                "{label}: requires assertion must appear before outer doc comment:\n{}",
+                res.rust
+            );
+        }
+
+        // Expression-bodied `async || ready().await` is skipped, while `let _v = ready().await;`
+        // marks prior mutable bindings as crossing `.await`.
+        let expr_closure = "use std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\n";
+        assert!(
+            convert(expr_closure, false, false, Mode::Strict)
+                .traits
+                .async_send_issues
+                .is_empty()
+        );
+        let let_await = "use std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\n";
+        let let_issues = convert(let_await, false, false, Mode::Strict)
+            .traits
+            .async_send_issues;
+        assert_eq!(let_issues.len(), 1);
+        assert_eq!(let_issues[0].await_line, 6);
+        assert_eq!(let_issues[0].name, "x");
+
+        // Long bitwise `|` chain ending in `always` stays linear-time and succeeds.
+        let pipe_chain = format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let _ = {}always; }}\n",
+            "1 | ".repeat(2000)
+        );
+        let pipe_res = convert(&pipe_chain, true, true, Mode::Strict);
+        assert!(
+            !pipe_res
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
     }
 }

@@ -2321,3 +2321,187 @@ fn adversarial_matrix_stack_safety_malformed_cycles_diamonds_and_clippy_clean() 
     success(cargo(&complex_out, "test", &[]));
     success(cargo(&complex_out, "run", &["--quiet"]));
 }
+
+#[test]
+fn pr57_review_regressions_stack_flat_shebang_docs_async_and_pipe() {
+    let tmp = Scratch::new();
+
+    // 1. Alternating/prefix/right-recursive chains reject cleanly without stack overflow.
+    for (name, src) in [
+        (
+            "and_mut_2500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                "&mut ".repeat(2500)
+            ),
+        ),
+        (
+            "and_lt_1000.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T<'a> = {}i32;\n",
+                "&'a ".repeat(1000)
+            ),
+        ),
+        (
+            "ptr_const_1000.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}i32;\n",
+                "*const ".repeat(1000)
+            ),
+        ),
+        (
+            "fn_arrow_500.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}();\n",
+                "fn() -> ".repeat(500)
+            ),
+        ),
+        (
+            "return_500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ {}(); }}\n",
+                "return ".repeat(500)
+            ),
+        ),
+        (
+            "closure_500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                "|| ".repeat(500)
+            ),
+        ),
+        (
+            "range_1000.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                ".. ".repeat(1000)
+            ),
+        ),
+        (
+            "assign_1000.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                "a = ".repeat(1000)
+            ),
+        ),
+    ] {
+        let file = tmp.0.join(name);
+        fs::write(&file, src).unwrap();
+        let out = tmp.0.join(format!("out-{name}"));
+        let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                file.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(1), "{name}");
+        assert!(!out.exists(), "{name}");
+        let stdout = String::from_utf8_lossy(&res.stdout);
+        assert!(
+            stdout.contains("\"write\":false") && stdout.contains("stack-safety limit"),
+            "{name}: {stdout}"
+        );
+    }
+
+    // 2. Valid flat Rust (130 closures, 70 shifts after `as`, struct literal shifts, 130 slice `<`).
+    let flat_dir = tmp.0.join("flat_rust");
+    fs::create_dir_all(flat_dir.join("src")).unwrap();
+    let flat_src = format!(
+        "#![dialect(Rust)]\nstruct S {{ f: u32 }}\nfn sink(_: &[bool]) {{}}\nfn main() {{\n    let fs: [fn(i32) -> bool; 130] = [\n{}    ];\n    assert!(fs[0](-1));\n    let x: u32 = 1;\n    let shift: u32 = 0;\n    let y = (x as u64){};\n    assert_eq!(y, 1);\n    let s = S {{ f: {} }};\n    assert_eq!(s.f, 70);\n    let z: i32 = 1;\n    sink(&[\n{}    ]);\n    for _ in 0..2 {{}}\n}}\n",
+        "        |v: i32| v < 0,\n".repeat(130),
+        " << shift".repeat(70),
+        vec!["(x << shift)"; 70].join(" + "),
+        (1..=130)
+            .map(|i| format!("        (z as u32) < {i},\n"))
+            .collect::<String>(),
+    );
+    fs::write(flat_dir.join("src/main.rt"), flat_src).unwrap();
+    let flat_out = tmp.0.join("out-flat");
+    success(migrate(&flat_dir, &flat_out, None));
+    cargo_clippy_or_check(&flat_out);
+    success(cargo(&flat_out, "run", &["--quiet"]));
+
+    // 3. ASCII and multi-byte UTF-8 shebang + non-ASCII `mod 数学;` compile cleanly.
+    for (dir_name, shebang) in [
+        ("shebang_ascii", "#!/usr/bin/env rattle"),
+        ("shebang_utf8", "#!/usr/bin/env 编程工具"),
+    ] {
+        let dir = tmp.0.join(dir_name);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("src/main.rt"),
+            format!("{shebang}\n#![dialect(Rust)]\n// padding\nmod 数学;\nfn main() {{ assert_eq!(数学::val(), 42); }}\n"),
+        )
+        .unwrap();
+        fs::write(dir.join("src/数学.rt"), "pub fn val() -> u32 { 42 }\n").unwrap();
+        let out = tmp.0.join(format!("out-{dir_name}"));
+        success(migrate(&dir, &out, None));
+        let main_rs = fs::read_to_string(out.join("src/main.rs")).unwrap();
+        assert!(
+            main_rs.contains("#[path = \"数学.rs\"]\nmod 数学;"),
+            "{main_rs}"
+        );
+        cargo_clippy_or_check(&out);
+        success(cargo(&out, "run", &["--quiet"]));
+    }
+
+    // 4. `--checked` with inner doc + outer `///` and `/** */` doc comments passes `clippy -D warnings`.
+    let doc_dir = tmp.0.join("checked_outer_docs");
+    fs::create_dir_all(doc_dir.join("src")).unwrap();
+    fs::write(
+        doc_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn f(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    //! Inner line doc\n    /// Outer line doc on helper\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\nfn g(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    /*! Inner block doc */\n    /** Outer block doc on const */\n    const K: u8 = 0;\n    x + K\n}\nfn main() { assert_eq!(f(7) + g(7), 14); }\n",
+    )
+    .unwrap();
+    let doc_out = tmp.0.join("out-checked-docs");
+    success(migrate(&doc_dir, &doc_out, Some("--checked")));
+    cargo_clippy_or_check(&doc_out);
+    success(cargo(&doc_out, "run", &["--quiet"]));
+
+    // 5. Expression-bodied `async || ready().await` is accepted and clippy-clean; `let _v = ready().await;` rejects.
+    let async_ok = tmp.0.join("async_expr_closure");
+    fs::create_dir_all(async_ok.join("src")).unwrap();
+    fs::write(
+        async_ok.join("src/main.rs"),
+        "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n",
+    )
+    .unwrap();
+    let async_ok_out = tmp.0.join("out-async-ok");
+    success(migrate(&async_ok, &async_ok_out, None));
+    cargo_clippy_or_check(&async_ok_out);
+
+    let async_bad = tmp.0.join("async_let_await");
+    fs::create_dir_all(async_bad.join("src")).unwrap();
+    fs::write(
+        async_bad.join("src/main.rs"),
+        "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n",
+    )
+    .unwrap();
+    let async_bad_out = tmp.0.join("out-async-bad");
+    let bad = migrate(&async_bad, &async_bad_out, None);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(!async_bad_out.exists());
+    let bad_err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        bad_err.contains("src/main.rs:7:") && bad_err.contains("mut x"),
+        "{bad_err}"
+    );
+
+    // 6. 2000-element bitwise `|` chain ending in `always` converts linearly and runs.
+    let pipe_file = tmp.0.join("pipe_always_2k.rt");
+    fs::write(
+        &pipe_file,
+        format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let x = {}always; assert_eq!(x, 1); }}\n",
+            "1 | ".repeat(2000)
+        ),
+    )
+    .unwrap();
+    let pipe_out = tmp.0.join("out-pipe-2k");
+    success(migrate(&pipe_file, &pipe_out, None));
+    success(cargo(&pipe_out, "run", &["--quiet"]));
+}
