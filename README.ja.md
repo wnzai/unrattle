@@ -119,7 +119,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux x86_64（Rust 1.88）· 現行リリース · `unrattle_wasm_bg.wasm` · 693,499 B → **224 KB** (223,511 B, gzip -9) + 2,776 B JS
+- Linux x86_64（Rust 1.88）· 現行リリース · `unrattle_wasm_bg.wasm` · 693,499 B → **224 KB** (223,518 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - 3 モードすべてで報告書、`Cargo.toml`、ソースが CLI とバイト単位で一致。CI の全テストデータで 201/201 回、上流の 690 クレートで 2,070/2,070 回。
 
@@ -146,7 +146,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **対応プラットフォーム** | 公式は `x86_64-linux` のみ（コミュニティ移植は未証明部あり） | 任意の Rust ターゲット | **macOS / Linux / Windows / ARM64 でビルド可能な標準 Cargo 出力** |
 | **導入が必要なもの** | Bazel + Rattle リポジトリ + C++/Rust ツールチェーン | エディター + 手動移植 | **ブラウザーは導入不要（WASM）** · または **単一オフライン CLI** |
-| **ダウンロード容量** | Bazel 本体 + Rattle 全ソース + ビルドキャッシュ | 対象外 | **224 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **395 KB** APK |
+| **ダウンロード容量** | Bazel 本体 + Rattle 全ソース + ビルドキャッシュ | 対象外 | **224 KB** gzip WASM · **710 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
 | **変換速度** | 環境構築 + Bazel コールドビルド（数分） | 手作業で数時間〜数日 | **3.92 s** で **690 crate（76,595 行）** · WASM **21.0 ms / 1,000 行** |
 | **公式 `first_programs`** | Rattle 専用ツールチェーン | 手動で回帰テスト | **26/26 (100%)** 実行可能な標準 Rust へ直接変換・**バイト単位で一致** |
 | **上流実行可能コーパス** | Rattle 専用ツールチェーン | 見落としリスク | **84/97** バイト一致 · ビルド失敗 **0** · 出力不一致 **0** |

@@ -129,7 +129,7 @@ Baseline measured on Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | Linux x86_64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 693,499 B → **224 KB** (223,511 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | Linux x86_64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 693,499 B → **224 KB** (223,518 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 201/201 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
@@ -156,7 +156,7 @@ Official [`anthropics/rattle`](https://github.com/anthropics/rattle) targets `x8
 | --- | --- | --- | --- |
 | **Target platforms** | Official `x86_64-linux` (community ports unproved) | Any Rust target | **Standard Cargo project for macOS, Linux, Windows & ARM64** |
 | **What you install** | Bazel + Rattle checkout + C++/Rust build toolchain | Editor + manual porting | **Nothing in browser (WASM)** · or **1 offline CLI binary** |
-| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **224 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **395 KB** APK |
+| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **224 KB** gzip WASM · **710 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
 | **Conversion speed** | Cold Bazel setup (minutes) | Hours to days by hand | **3.92 s** for **690 crates (76,595 lines)** · **21.0 ms / 1k lines** in WASM |
 | **Official `first_programs`** | Rattle toolchain only | Manual regression tests | **26/26 (100%)** direct to runnable Rust, **byte-for-byte identical** |
 | **Upstream runnable corpus** | Rattle toolchain only | Error-prone manual pass | **84/97** byte-identical · **0** build failures · **0** output mismatches |
