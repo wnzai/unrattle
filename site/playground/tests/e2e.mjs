@@ -147,6 +147,7 @@ try {
   await send('Fetch.disable');
   check(await js(`navigator.language`) === 'zh-CN' && await js(`document.documentElement.lang`) === 'zh-CN', 'Chinese UI for a zh-CN browser');
   check(await js(`document.querySelector('[data-i18n=share]').textContent`) === '分享链接', 'Chinese labels');
+  check(await js(`document.getElementById('readiness-pct').textContent.includes('可转换') && !document.getElementById('readiness-pct').textContent.includes('可直编')`), 'Chinese readiness badge says 可转换 instead of 可直编');
   await shot('playground-1280-light-zh.png', 'light', 1280);
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setLocaleOverride', { locale: 'en-US' });

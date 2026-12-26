@@ -23,15 +23,18 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 立即浏览器试用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.13 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.13)** &nbsp;·&nbsp; **[⚡ 为什么选 UnRattle](#why-unrattle)**
+**[▶ 立即浏览器试用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.14 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.14)** &nbsp;·&nbsp; **[⚡ 为什么选 UnRattle](#why-unrattle)**
 
 **[免安装体验](https://unrattle.pages.dev/playground/) · [首次使用与系统拦截说明](docs/first-run.md#中文)**<br>
 macOS 未公证，Windows 未签名。受管设备可能禁止运行。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.13/scripts/install.sh | sh -s -- v0.6.13
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.14/scripts/install.sh | sh -s -- v0.6.14
+export PATH="$HOME/.local/bin:$PATH"
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
+
+<sub>默认安装到 <code>~/.local/bin</code>；可将 <code>export PATH="$HOME/.local/bin:$PATH"</code> 写入 shell 配置文件（如 <code>~/.zshrc</code> 或 <code>~/.bashrc</code>）使其长期生效。</sub>
 
 [为什么选 UnRattle](#why-unrattle) · [快速开始](#快速开始) · [在线试用](#在线试用) · [上游实测](#上游实测) · [支持矩阵](docs/support-matrix.md) · [迁移指南](docs/migration-guide.md) · [Android APK](android/README.md) · [常见问题](#常见问题faq)
 
@@ -93,9 +96,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **证明不随迁移保留。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 按文件、行号与原因标注已识别的阻塞项，不做翻译也不会静默丢弃。
 
-**[v0.6.13 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.13) · [官方网站](https://unrattle.online/?lang=zh-CN) ([GitHub Pages 备用镜像](https://wnzai.github.io/unrattle/?lang=zh-CN)) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（正式签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.14 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.14) · [官方网站](https://unrattle.online/?lang=zh-CN) ([GitHub Pages 备用镜像](https://wnzai.github.io/unrattle/?lang=zh-CN)) · [仓库 / ZIP 导入](docs/repository-import.md) · [Android APK（正式签名）](android/README.md) · [快速开始](#快速开始) · [安装](docs/installation.md) · [支持矩阵](docs/support-matrix.md) · [上游实测](#上游实测) · [离线演示](demo/index.html) · [更新日志](CHANGELOG.md) · [讨论区](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.13
+## `unrattle <target>` · v0.6.14
 
 省略 `--out` 会新建同级目录（`hello` → `hello-rs`，`foo.rt` → `foo-rs`），链接输入写到当前目录下。若目标已存在，请用 `--out` 另选目录。转换后可用 `--check` 检查编译，或用 `--run` 直接运行。Cargo 失败时返回 1，保留项目。两者均不能与 `--audit` 合用。
 
@@ -108,7 +111,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 > **只检查或运行可信代码。Cargo 离线运行，没有沙箱隔离。** 本地文件只在浏览器中处理，不会上传。仅 GitHub 导入会访问 api.github.com + raw.githubusercontent.com。
 
-- CLI · `curl` · HTTPS · `github.com/<owner>/<repo>` / `/tree/<ref>/<dir>` (`codeload.github.com` ZIP, ≤ 256 MiB) · `blob`/`raw` `.rt` (≤ 1 MiB)
+- CLI · `curl` · HTTPS · `/tree/<ref>/<dir>`（通过 GitHub API + `raw.githubusercontent.com` 按需拉取；匿名 60 次/小时，可配 `GITHUB_TOKEN`）· 仓库根 `github.com/<owner>/<repo>`（`codeload.github.com` ZIP，≤ 256 MiB）· `blob`/`raw` `.rt`（≤ 1 MiB）
 - WebAssembly · UTF-8 · ≤ 256 × (`.rt`, `.rs`, `.antt`, `BUILD.bazel`) · ≤ 1 MiB
 - `word_frequency` → `Words: 31` · `Sentences: 4` · `Average word length: 3.94`
 - [`modules`](tests/fixtures/samples/modules) → ZIP → `cargo run --offline` → `total: 7.14`
@@ -162,7 +165,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | **隐私与离线能力** | 本地工具链 | 本地 | **0 字节上传** · 100% 本地 WASM、离线 CLI 与离线 Android APK |
 | **生态锁定与导出** | 锁死在 `.rt` + `BUILD.bazel` | 标准 Cargo 工程 | **一键导出标准 `Cargo.toml` + `src/*.rs` ZIP** —— 随处编译运行 |
 
-<sub>以上全部数字均真实可复现：上游数据实测于（<code>anthropics/rattle@3237c14</code>），执行 <code>sh scripts/measure-upstream.sh</code> 可复现；发布包体积见 <code>gh release view v0.6.13</code>；WASM gzip 体积见 <code>sh scripts/build-wasm.sh</code>。</sub>
+<sub>以上全部数字均真实可复现：上游数据实测于（<code>anthropics/rattle@3237c14</code>），执行 <code>sh scripts/measure-upstream.sh</code> 可复现；发布包体积见 <code>gh release view v0.6.14</code>；WASM gzip 体积见 <code>sh scripts/build-wasm.sh</code>。</sub>
 
 ## 范围与边界
 
@@ -208,7 +211,7 @@ sh scripts/measure-upstream.sh /tmp/rattle target/release/unrattle
 
 ```sh
 # 1. 安装发布版（Linux x86_64、macOS Apple Silicon），会校验 SHA-256
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.13/scripts/install.sh | sh -s -- v0.6.13
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.14/scripts/install.sh | sh -s -- v0.6.14
 export PATH="$HOME/.local/bin:$PATH"
 # 2. 生成示例 Rattle crate（也可以用你自己的 crate 目录）
 unrattle new hello
@@ -217,7 +220,7 @@ unrattle convert hello --out hello-rs
 cd hello-rs && cargo run
 ```
 
-v0.6.13 新增非打扰式稳定版更新检查（`unrattle update` / `--disable` / `--skip`、Playground 刷新提示与 Android 零权限发布页入口）；详见[安装与升级说明](docs/installation.md#checking-for-updates--upgrading)。
+v0.6.14 新增非打扰式稳定版更新检查（`unrattle update` / `--disable` / `--skip`、Playground 刷新提示与 Android 零权限发布页入口）；详见[安装与升级说明](docs/installation.md#checking-for-updates--upgrading)。
 
 遇到无法翻译的写法时，`convert` 不写任何文件，按 `文件:行号: 原因 [rejected]`
 逐条报告并以状态 1 退出；用法或 I/O 错误退出码为 2。`--out` 必须是输入目录之外的

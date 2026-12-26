@@ -496,8 +496,12 @@ fn new_writes_an_example_that_converts_and_runs_and_never_overwrites() {
     let arg = std::ffi::OsStr::new;
     let created = unrattle(&[arg("new"), arg("hello")], &temp.0);
     success(created.clone());
+    let created_stdout = String::from_utf8_lossy(&created.stdout);
     assert!(
-        String::from_utf8_lossy(&created.stdout).contains("unrattle convert hello --out hello-rs")
+        created_stdout.contains("unrattle convert hello --run")
+            && !created_stdout.contains("--out hello-rs")
+            && !created_stdout.contains("cargo run"),
+        "{created_stdout}"
     );
     let again = unrattle(&[arg("new"), arg("hello")], &temp.0);
     assert_eq!(again.status.code(), Some(2));
@@ -548,13 +552,27 @@ fn shortcuts_and_cargo() {
     success(go(&["new", "hello"]));
     let run = go(&["hello", "--run"]);
     assert!(String::from_utf8_lossy(&run.stdout).contains("total area 19"));
+    let run_stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        run_stderr.contains("cargo run: OK.")
+            && run_stderr.contains("Next: edit in hello-rs or review hello-rs/MIGRATION.md")
+            && !run_stderr.contains("cd hello-rs && cargo run"),
+        "{run_stderr}"
+    );
     success(run);
     let file = temp.0.join("hello-rs/src/main.rs");
     let before = fs::read(&file).unwrap();
     assert!(!go(&["hello"]).status.success());
     assert_eq!(fs::read(file).unwrap(), before);
     fs::write(temp.0.join("foo.rt"), "#![dialect(Rust)]\nfn main(){}").unwrap();
-    success(go(&["convert", "foo.rt", "--check"]));
+    let checked = go(&["convert", "foo.rt", "--check"]);
+    let checked_stderr = String::from_utf8_lossy(&checked.stderr);
+    assert!(
+        checked_stderr.contains("cargo check: OK.")
+            && checked_stderr.contains("Next: cd foo-rs && cargo run"),
+        "{checked_stderr}"
+    );
+    success(checked);
     assert!(temp.0.join("foo-rs/Cargo.toml").is_file());
     assert!(!go(&["foo.rt", "--audit", "--run"]).status.success());
     success(go(&["foo.rt", "--out", "other"]));
