@@ -8,7 +8,7 @@ body:
     attributes:
       label: "`unrattle --version`"
       description: Paste the exact output of `unrattle --version` (or the Playground version shown in the footer).
-      placeholder: "unrattle 0.6.11"
+      placeholder: "unrattle 0.6.12"
     validations:
       required: true
 

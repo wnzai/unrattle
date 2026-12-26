@@ -4,6 +4,15 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-26
+
+### Changed
+
+- Resolve raw identifiers and out-of-line test modules, including non-ASCII module paths. Checked mode supports documented contracts, and reserved package names fall back to `migrated-rattle`.
+- Diagnostics include source context and repair suggestions. Invalid UTF-8 reports the first affected line. The Playground names duplicate ZIP entries and oversized archives, and asks before replacing an imported draft.
+- Diagnostic jumps follow generated lines after inserted attributes, retain highlights after edits and handle emoji in source columns. Narrow screens wrap long diagnostics, and the homepage improves text contrast.
+- **Rust library API:** `SourceFile.text` now uses `SourceError` instead of `String` for errors. `Entry` adds an `output` field for the generated path and line. The crate is unpublished. The CLI JSON schema is unchanged. (#48)
+
 ## [0.6.11] - 2026-12-26
 
 ### Fixed

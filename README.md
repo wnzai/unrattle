@@ -23,13 +23,13 @@ Drop a `.rt` file, folder, ZIP, or GitHub URL to export plain `Cargo.toml` + `sr
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ Launch Browser Playground](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Official Website](https://unrattle.online/?lang=en)** &nbsp;·&nbsp; **[📦 v0.6.11 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.11)** &nbsp;·&nbsp; **[⚡ Why UnRattle](#why-unrattle)**
+**[▶ Launch Browser Playground](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Official Website](https://unrattle.online/?lang=en)** &nbsp;·&nbsp; **[📦 v0.6.12 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.12)** &nbsp;·&nbsp; **[⚡ Why UnRattle](#why-unrattle)**
 
 **[Try without installing](https://unrattle.pages.dev/playground/) · [First run & OS warnings](docs/first-run.md)**<br>
 macOS builds are not notarized. Windows builds are unsigned. Managed devices may block them.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.12/scripts/install.sh | sh -s -- v0.6.12
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
@@ -92,9 +92,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
 
-**[v0.6.11 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.11) · [Website](https://unrattle.online/?lang=en) ([GitHub Pages mirror](https://wnzai.github.io/unrattle/?lang=en)) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (release-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.12 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.12) · [Website](https://unrattle.online/?lang=en) ([GitHub Pages mirror](https://wnzai.github.io/unrattle/?lang=en)) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (release-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.11
+## `unrattle <target>` · v0.6.12
 
 Omit `--out` to create a new sibling directory (`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URLs write under the current directory. If the destination exists, choose another with `--out`. Use `--check` to compile-check or `--run` to run after conversion. Cargo failure returns 1 and keeps the project. Neither option works with `--audit`.
 
@@ -129,7 +129,7 @@ Baseline measured on Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | macOS arm64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 686,579 B → **222 KB** (222,491 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | Linux x86_64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 693,499 B → **224 KB** (223,511 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 201/201 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
@@ -156,7 +156,7 @@ Official [`anthropics/rattle`](https://github.com/anthropics/rattle) targets `x8
 | --- | --- | --- | --- |
 | **Target platforms** | Official `x86_64-linux` (community ports unproved) | Any Rust target | **Standard Cargo project for macOS, Linux, Windows & ARM64** |
 | **What you install** | Bazel + Rattle checkout + C++/Rust build toolchain | Editor + manual porting | **Nothing in browser (WASM)** · or **1 offline CLI binary** |
-| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **222 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **403 KB** APK |
+| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **224 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **395 KB** APK |
 | **Conversion speed** | Cold Bazel setup (minutes) | Hours to days by hand | **3.92 s** for **690 crates (76,595 lines)** · **21.0 ms / 1k lines** in WASM |
 | **Official `first_programs`** | Rattle toolchain only | Manual regression tests | **26/26 (100%)** direct to runnable Rust, **byte-for-byte identical** |
 | **Upstream runnable corpus** | Rattle toolchain only | Error-prone manual pass | **84/97** byte-identical · **0** build failures · **0** output mismatches |
@@ -164,7 +164,7 @@ Official [`anthropics/rattle`](https://github.com/anthropics/rattle) targets `x8
 | **Privacy & offline use** | Local toolchain | Local | **0 B uploaded** · 100% local WASM, offline CLI & offline Android APK |
 | **Lock-in & portability** | Locked to `.rt` + `BUILD.bazel` | Standard Cargo | **One-click standard `Cargo.toml` + `src/*.rs` ZIP** — runs anywhere |
 
-<sub>All figures are real and reproducible: upstream corpus measured on <code>anthropics/rattle@3237c14</code> via <code>sh scripts/measure-upstream.sh</code>; release archive sizes from <code>gh release view v0.6.11</code>; WASM gzip size from <code>sh scripts/build-wasm.sh</code>.</sub>
+<sub>All figures are real and reproducible: upstream corpus measured on <code>anthropics/rattle@3237c14</code> via <code>sh scripts/measure-upstream.sh</code>; release archive sizes from <code>gh release view v0.6.12</code>; WASM gzip size from <code>sh scripts/build-wasm.sh</code>.</sub>
 
 ## Quick start
 
@@ -176,7 +176,7 @@ a single binary with no other dependencies.
 script verifies the archive's SHA-256 and installs to `~/.local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.12/scripts/install.sh | sh -s -- v0.6.12
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -190,7 +190,7 @@ On Windows, or to build from source, see the [installation guide](docs/installat
 unrattle new hello
 ```
 
-v0.6.11 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
+v0.6.12 includes `unrattle new` and migration fixes. [Build from source](docs/installation.md#install-from-source).
 
 **3. Convert and run:**
 
