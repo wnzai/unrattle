@@ -7,7 +7,7 @@ Use the archive for your platform from [GitHub Releases](https://github.com/wnza
 On Linux x86_64 or macOS arm64, without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.14/scripts/install.sh | sh -s -- v0.6.14
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.15/scripts/install.sh | sh -s -- v0.6.15
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -16,7 +16,7 @@ Or from a checkout of this repository:
 ```sh
 sh scripts/install.sh
 # Or choose an explicitly published version:
-sh scripts/install.sh v0.6.14
+sh scripts/install.sh v0.6.15
 "$HOME/.local/bin/unrattle" --version
 ```
 
@@ -31,7 +31,7 @@ The installer uses public HTTPS downloads and verifies SHA-256 before replacing 
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 
 ```powershell
-$archive = 'unrattle-v0.6.14-x86_64-pc-windows-msvc.zip'
+$archive = 'unrattle-v0.6.15-x86_64-pc-windows-msvc.zip'
 $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).TrimEnd()
 if ($expected -cne "$digest  $archive") { throw 'SHA-256 verification failed' }
@@ -47,7 +47,7 @@ Add the installation directory to your user `Path` to run `unrattle` by name.
 Use Rust 1.88 or later. Run the Cargo command from the checkout root so Cargo uses the included configuration and vendored dependencies.
 
 ```sh
-git clone --branch v0.6.14 --depth 1 https://github.com/wnzai/unrattle.git
+git clone --branch v0.6.15 --depth 1 https://github.com/wnzai/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --version
@@ -73,7 +73,7 @@ UnRattle never performs silent installations and never uploads source code or us
   unrattle update --status         # Show current config, cache path, and cached release info (offline)
   unrattle update --disable        # Turn off automatic reminders
   unrattle update --enable         # Turn automatic reminders back on
-  unrattle update --skip 0.6.14     # Skip reminders for a specific stable version
+  unrattle update --skip 0.6.15     # Skip reminders for a specific stable version
   unrattle update --clear-skip     # Clear the skipped version
   ```
   Settings are saved in `config.toml` under `$XDG_CONFIG_HOME/unrattle/` (or `~/.config/unrattle/` on macOS/Linux, `%APPDATA%\unrattle\` on Windows, overridable via `UNRATTLE_CONFIG_DIR`) and remain intact when upgrading the binary.

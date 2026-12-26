@@ -4,6 +4,20 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.15] - 2026-12-27
+
+### Changed
+
+- **Hot-path scanner, streaming AST & graph optimizations (#57):** replaced upfront `Vec<Token>` allocation on the common sync path with a single-pass `TokenKind`-dispatched streaming scanner, an `O(N)` `DelimMatcher` bracket-table fallback, and brace-depth-bounded contract signature tracking; streamed item-by-item `syn::Item` parsing with zero-copy `convert_owned_with_dialect` and borrowed readiness JSON serialization (`LazyLines`, ASCII fast paths in `LineIndex`); upgraded `#[path]` discovery to an `O(N)` `VecDeque` worklist, replaced recursive cycle DFS with iterative dense-index 3-color DFS, switched multi-file parallel conversion to a size-sorted LPT work-stealing queue, and cached created output directories.
+- **Measured impact (#57, macOS arm64, `rustc 1.100.1`, Node `v26.9.0`, interleaved A/B 9-run median):** peak RSS dropped **44.2%** on `single_5k_lines` (`15.69 MB → 8.75 MB`) and **17.0%** on `50_files` (`6.70 MB → 5.56 MB`); skewed multi-file latency improved **-16.1%** (`23.70 ms → 19.89 ms`); pathological inputs improved **5.7×** (`quad_spec_1000`: `41.52 ms → 7.29 ms`) and **16.5×** (`unclosed_attrs_10000`: `65.73 ms → 3.99 ms`); single-threaded WASM throughput improved **-5.6%** on `50_files` (`32.89 ms → 31.04 ms`) and **-4.5%** on `200_files` (`95.15 ms → 90.84 ms`).
+- **Package size calibration (#56):** calibrated documented download sizes across all 8 READMEs, `site/index.html`, and `site/home.js` from published `v0.6.14` release assets.
+
+### Fixed
+
+- **Stack-safety guard (`DepthTracker`, `MAX_SYNTAX_NESTING_DEPTH = 128`) (#57):** tracks delimiter (`() [] {}`), type/turbofish generic (`< >`), and consecutive unary prefix depth before recursive `syn` parsing, returning structured `file:line` `[rejected]` diagnostics instead of WASM traps or CLI stack overflows.
+- **CLI ↔ WASM `usize` contract parity & `--checked` inner docs (#57):** aligned `fits("usize", n)` to portable `u32::MAX` across 64-bit CLI and 32-bit WASM, and inserted `--checked` `requires` assertions after leading inner doc comments (`//!` / `/*! ... */` / `#![doc = ...]`).
+- **Async `Send` scoping & diagnostic precision (#57):** skipped nested `async fn`, nested sync `fn`, and Rust 2024 `async` closures during outer `Send` scans; fixed `dyn Trait` column calculation with multi-byte UTF-8 masking, post-shebang byte-offset alignment, `cr#...` raw C-string detection, raw identifiers (`r#ident`), and UTF-8 BOM stripping on `.antt` and `BUILD.bazel` snippets. Expanded automated adversarial coverage (78 CLI/lib tests, 5 WASM tests, 201/201 parity, 123/123 cross-validation).
+
 ## [0.6.14] - 2026-12-27
 
 ### Fixed
@@ -232,7 +246,17 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.5...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.15...HEAD
+[0.6.15]: https://github.com/wnzai/unrattle/compare/v0.6.14...v0.6.15
+[0.6.14]: https://github.com/wnzai/unrattle/compare/v0.6.13...v0.6.14
+[0.6.13]: https://github.com/wnzai/unrattle/compare/v0.6.12...v0.6.13
+[0.6.12]: https://github.com/wnzai/unrattle/compare/v0.6.11...v0.6.12
+[0.6.11]: https://github.com/wnzai/unrattle/compare/v0.6.10...v0.6.11
+[0.6.10]: https://github.com/wnzai/unrattle/compare/v0.6.9...v0.6.10
+[0.6.9]: https://github.com/wnzai/unrattle/compare/v0.6.8...v0.6.9
+[0.6.8]: https://github.com/wnzai/unrattle/compare/v0.6.7...v0.6.8
+[0.6.7]: https://github.com/wnzai/unrattle/compare/v0.6.6...v0.6.7
+[0.6.6]: https://github.com/wnzai/unrattle/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/wnzai/unrattle/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/wnzai/unrattle/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/wnzai/unrattle/compare/v0.6.2...v0.6.3
