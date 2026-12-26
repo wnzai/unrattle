@@ -2135,3 +2135,189 @@ fn invalid_source_utf8_reports_the_first_bad_line_and_recovery() {
         "{diagnostics}"
     );
 }
+
+#[test]
+fn adversarial_matrix_stack_safety_malformed_cycles_diamonds_and_clippy_clean() {
+    let tmp = Scratch::new();
+
+    // 1. Deep nesting (parens, blocks, generics, inline modules) rejects cleanly without stack overflow.
+    for (name, src) in [
+        (
+            "deep_parens.rt",
+            format!(
+                "#![dialect(Rust)]\nfn main() {{ let _ = {}1{}; }}\n",
+                "(".repeat(2500),
+                ")".repeat(2500)
+            ),
+        ),
+        (
+            "deep_blocks.rt",
+            format!(
+                "#![dialect(Rust)]\nfn main() {}1;{}\n",
+                "{".repeat(2500),
+                "}".repeat(2500)
+            ),
+        ),
+        (
+            "deep_generics.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}u8{};\nfn main() {{}}\n",
+                "Option<".repeat(400),
+                ">".repeat(400)
+            ),
+        ),
+        (
+            "deep_mods.rt",
+            format!(
+                "#![dialect(Rust)]\n{}pub const X: u8 = 1;{}\nfn main() {{}}\n",
+                (0..400).map(|i| format!("mod m{i} {{")).collect::<String>(),
+                "}".repeat(400)
+            ),
+        ),
+    ] {
+        let file = tmp.0.join(name);
+        fs::write(&file, src).unwrap();
+        let out = tmp.0.join(format!("out-{name}"));
+        let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                file.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(1), "{name}");
+        assert!(!out.exists(), "{name}");
+        let stdout = String::from_utf8_lossy(&res.stdout);
+        assert!(
+            stdout.contains("\"write\":false") && stdout.contains("stack-safety limit"),
+            "{name}: {stdout}"
+        );
+    }
+
+    // 2. Malformed unterminated block comment & raw string report exact line/col.
+    let unterm_comment = tmp.0.join("unterm_comment.rt");
+    fs::write(
+        &unterm_comment,
+        "#![dialect(Rust)]\n// line 2\n/* outer /* inner */\nfn main() {}\n",
+    )
+    .unwrap();
+    let uc_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            unterm_comment.to_str().unwrap(),
+            "--out",
+            tmp.0.join("out-uc").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(uc_res.status.code(), Some(1));
+    let uc_out = String::from_utf8_lossy(&uc_res.stdout);
+    assert!(
+        uc_out.contains("\"line\":3") && uc_out.contains("\"col\":1"),
+        "{uc_out}"
+    );
+
+    let unterm_raw = tmp.0.join("unterm_raw.rt");
+    fs::write(
+        &unterm_raw,
+        "#![dialect(Rust)]\nfn main() {\n    let _ = r##\"unclosed\"#;\n}\n",
+    )
+    .unwrap();
+    let ur_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            unterm_raw.to_str().unwrap(),
+            "--out",
+            tmp.0.join("out-ur").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ur_res.status.code(), Some(1));
+    let ur_out = String::from_utf8_lossy(&ur_res.stdout);
+    assert!(
+        ur_out.contains("\"line\":3") && ur_out.contains("\"col\":13"),
+        "{ur_out}"
+    );
+
+    // 3. Deep 250-module chain with a cycle back-edge at the end is rejected iteratively (stack-safe).
+    let deep_cycle = tmp.0.join("deep_cycle");
+    fs::create_dir_all(deep_cycle.join("src")).unwrap();
+    fs::write(
+        deep_cycle.join("src/main.rs"),
+        "#[path = \"m_0000.rs\"]\nmod m0;\nfn main() {}\n",
+    )
+    .unwrap();
+    for i in 0..250 {
+        let body = if i + 1 < 250 {
+            format!("#[path = \"m_{:04}.rs\"]\npub mod next;\n", i + 1)
+        } else {
+            "#[path = \"m_0000.rs\"]\npub mod loop_back;\n".to_owned()
+        };
+        fs::write(deep_cycle.join(format!("src/m_{i:04}.rs")), body).unwrap();
+    }
+    let dc_out = tmp.0.join("out-dc");
+    let dc_res = migrate(&deep_cycle, &dc_out, None);
+    assert_eq!(dc_res.status.code(), Some(1));
+    assert!(!dc_out.exists());
+    let dc_err = String::from_utf8_lossy(&dc_res.stderr);
+    assert!(
+        dc_err.contains("src/m_0249.rs:1:") && dc_err.contains("circular module dependency"),
+        "{dc_err}"
+    );
+
+    // 4. Diamond #[path] DAG is allowed and passes cargo check + cargo test.
+    let diamond = tmp.0.join("diamond_dag");
+    fs::create_dir_all(diamond.join("src")).unwrap();
+    fs::write(
+        diamond.join("src/main.rs"),
+        "mod left;\nmod right;\nfn main() { assert_eq!(left::shared::VAL + right::shared::VAL, 14); }\n",
+    )
+    .unwrap();
+    fs::write(
+        diamond.join("src/left.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(
+        diamond.join("src/right.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(diamond.join("src/shared.rs"), "pub const VAL: u8 = 7;\n").unwrap();
+    let dia_out = tmp.0.join("out-dia");
+    success(migrate(&diamond, &dia_out, None));
+    success(cargo(&dia_out, "check", &["--all-targets"]));
+    success(cargo(&dia_out, "run", &["--quiet"]));
+
+    // 5. Complex realistic Rattle edge-case crate (Unicode path + BOM + CRLF + nested comments +
+    //    raw strings + raw C strings + nested generics/closures + Unicode --checked with inner docs +
+    //    fn main() -> u8 + nested async fn) compiles with ZERO clippy warnings and passes cargo test!
+    let complex = tmp.0.join("边界 综合 测试");
+    fs::create_dir_all(complex.join("src")).unwrap();
+    fs::write(
+        complex.join("src/main.rt"),
+        "\u{feff}#![dialect(Rust)]\r\n/* outer /* nested */ comment */\r\nmod 数学;\r\nmod 异步;\r\n\r\nfn 核验(数量: u8) -> u8\r\n    ensures { result ≡ 7 }\r\n    requires { 数量 ≡ 7 }\r\n{\r\n    //! Inner doc comment inside checked fn.\r\n    数量\r\n}\r\n\r\nfn main() -> u8 {\r\n    let raw = r##\"unsafe requires { x } /* not comment */\"##;\r\n    let raw_c = cr#\"unsafe ghost /* not comment */\"#;\r\n    let sum = 数学::求和::<u32>(&[1, 2, 3], |x| x * 2);\r\n    let ok = sum == 12 && 核验(7) == 7 && raw.len() + raw_c.to_bytes().len() > 0;\r\n    异步::check_send();\r\n    u8::from(!ok)\r\n}\r\n",
+    )
+    .unwrap();
+    fs::write(
+        complex.join("src/数学.rt"),
+        "pub fn 求和<T>(items: &[T], f: impl Fn(T) -> T) -> T\nwhere\n    T: Copy + Default + std::ops::Add<Output = T>,\n{\n    items.iter().copied().fold(T::default(), |acc, x| acc + f(x))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums_doubled() {\n        assert_eq!(求和(&[2u32, 3u32], |x| x * 2), 10);\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        complex.join("src/异步.rt"),
+        "use std::future::Future;\nuse std::rc::Rc;\n\nasync fn ready() {}\n\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    async fn inner() {\n        ready().await;\n    }\n    x = Rc::new(2u8);\n    let _ = (x, inner);\n}\n\nfn require_send(_: impl Future<Output = ()> + Send) {}\n\npub fn check_send() {\n    require_send(outer());\n}\n",
+    )
+    .unwrap();
+
+    let complex_out = tmp.0.join("out-complex");
+    success(migrate(&complex, &complex_out, Some("--checked")));
+    cargo_clippy_or_check(&complex_out);
+    success(cargo(&complex_out, "test", &[]));
+    success(cargo(&complex_out, "run", &["--quiet"]));
+}

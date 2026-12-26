@@ -167,6 +167,33 @@ try {
   addDir('missing_cfg_test', {
     'src/main.rt': '#![dialect(Rust)]\n#[cfg(test)]\nmod missing_tests;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addFile(
+    'deep_nesting_blocks.rt',
+    `#![dialect(Rust)]\nfn main() ${'{'.repeat(350)}1;${'}'.repeat(350)}\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'deep_nesting_generics.rt',
+    `#![dialect(Rust)]\ntype T = ${'Option<'.repeat(350)}u8${'>'.repeat(350)};\nfn main() {}\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'usize_over_u32_parity.rt',
+    '#![dialect(Rust)]\nfn big(n: usize) -> usize requires { n ≡ 5000000000 } { n }\nfn main() { let _ = big(0); }\n',
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addDir('checked_inner_doc_and_unicode', {
+    'src/main.rt': '#![dialect(Rust)]\nfn 核验(数量: u8) -> u8\n    requires { 数量 ≡ 7 }\n    ensures { result ≡ 7 }\n{\n    //! Inner doc comment.\n    数量\n}\nfn main() { assert_eq!(核验(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('nested_async_fn_send', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    async fn inner() { ready().await; }\n    x = Rc::new(2u8);\n    let _ = (x, inner);\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('diamond_path_dag', {
+    'src/main.rs': 'mod left;\nmod right;\nfn main() { assert_eq!(left::shared::V + right::shared::V, 2); }\n',
+    'src/left.rs': '#[path = "shared.rs"]\npub mod shared;\n',
+    'src/right.rs': '#[path = "shared.rs"]\npub mod shared;\n',
+    'src/shared.rs': 'pub const V: u8 = 1;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
 
   let runs = 0;
   let cargoRuns = 0;

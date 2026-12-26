@@ -11,8 +11,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
 use unrattle::project::{
-    self, Input, SourceFile, extension, push_entries_json, push_json_quoted, push_readiness_json,
-    slash,
+    self, Input, SourceFile, extension, push_entries_json, push_json_quoted,
+    push_migration_readiness_json, slash,
 };
 use zip_read::{Limits, ZipArchive};
 
@@ -319,42 +319,21 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
         })
         .collect();
     if kind.is_dir() {
-        let mut any_rs_path = files.iter().any(|f| {
-            !matches!(extension(&f.path), Some("rt" | "antt"))
-                && f.text.as_ref().is_ok_and(|t| t.contains("path"))
-        });
-        if any_rs_path {
-            for _ in 0..16 {
-                let readable: Vec<(PathBuf, String)> = files
-                    .iter()
-                    .filter_map(|f| {
-                        let text = f.text.as_ref().ok()?;
-                        if !matches!(extension(&f.path), Some("rt" | "antt"))
-                            && text.contains("path")
-                        {
-                            Some((f.path.clone(), text.clone()))
-                        } else {
-                            Some((f.path.clone(), String::new()))
-                        }
-                    })
-                    .collect();
-                let extra = project::extra_path_targets(&readable);
-                let mut added = false;
-                any_rs_path = false;
-                for rel in extra {
-                    let full = input.join(&rel);
-                    if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
-                        let text = read_source(&full);
-                        if text.as_ref().is_ok_and(|t| t.contains("path")) {
-                            any_rs_path = true;
-                        }
-                        files.push(SourceFile { text, path: rel });
-                        added = true;
-                    }
+        let mut scan_from = 0usize;
+        for _ in 0..16 {
+            let extra = project::extra_path_targets_from_sources(&files, scan_from);
+            scan_from = files.len();
+            let mut added = false;
+            for rel in extra {
+                let full = input.join(&rel);
+                if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
+                    let text = read_source(&full);
+                    files.push(SourceFile { text, path: rel });
+                    added = true;
                 }
-                if !added || !any_rs_path {
-                    break;
-                }
+            }
+            if !added {
+                break;
             }
         }
     }
@@ -505,21 +484,18 @@ fn migrate(
 
 fn print_convert_json(
     migration: &project::Migration,
-    readiness: &project::Readiness,
     out: &Path,
     mode: Mode,
     cargo_ok: Option<bool>,
 ) {
     use std::fmt::Write as _;
-    let md = project::Migration::readiness_markdown_from(readiness);
     let mode_name = match mode {
         Mode::Strict => "strict",
         Mode::Checked => "checked",
         Mode::Audit => "audit",
     };
-    let mut json = String::with_capacity(
-        512 + migration.summary.len() + md.len() + migration.entries.len() * 128,
-    );
+    let mut json =
+        String::with_capacity(768 + migration.summary.len() + migration.entries.len() * 240);
     let _ = write!(json, "{{\"write\":{},\"mode\":", migration.write);
     push_json_quoted(&mut json, mode_name);
     json.push_str(",\"out\":");
@@ -538,7 +514,7 @@ fn print_convert_json(
     json.push_str(",\"summary\":");
     push_json_quoted(&mut json, &migration.summary);
     let _ = write!(json, ",\"counts\":{:?},\"readiness\":", migration.counts);
-    push_readiness_json(&mut json, readiness, &md);
+    push_migration_readiness_json(&mut json, migration);
     json.push_str(",\"files\":[");
     for (idx, (p, _)) in migration.files.iter().enumerate() {
         if idx > 0 {
@@ -567,10 +543,9 @@ fn migrate_single_input(
     opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let migration = project::migrate(data, mode);
-    let readiness = migration.readiness();
     if !migration.write {
         if opts.json {
-            print_convert_json(&migration, &readiness, out, mode, None);
+            print_convert_json(&migration, out, mode, None);
         } else {
             eprintln!(
                 "{}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.",
@@ -590,8 +565,9 @@ fn migrate_single_input(
     .map_err(|error| out_io_failure(out, error))?;
     if mode == Mode::Audit {
         if opts.json {
-            print_convert_json(&migration, &readiness, out, mode, None);
+            print_convert_json(&migration, out, mode, None);
         } else if !opts.quiet {
+            let readiness = migration.readiness_counts();
             println!(
                 "{} Readiness: {}% ({} blocker(s), {} review item(s)). Wrote {}.",
                 migration.summary,
@@ -609,7 +585,7 @@ fn migrate_single_input(
     if let Some(cmd) = action {
         if !check_cargo_available() {
             if opts.json {
-                print_convert_json(&migration, &readiness, out, mode, Some(false));
+                print_convert_json(&migration, out, mode, Some(false));
             } else {
                 print_missing_cargo_hint(out, cmd, None);
             }
@@ -637,13 +613,14 @@ fn migrate_single_input(
         status = format!(" cargo {cmd}: {}.", if ok { "OK" } else { "failed" });
     }
     if opts.json {
-        print_convert_json(&migration, &readiness, out, mode, cargo_ok);
+        print_convert_json(&migration, out, mode, cargo_ok);
         return Ok(ok);
     }
     if !ok {
         eprintln!("Review the Cargo diagnostics above and MIGRATION.md before retrying.");
     }
     if !opts.quiet {
+        let readiness = migration.readiness_counts();
         let path = slash(out);
         let shown = shell_quote(&path);
         let next = if action == Some("run") && ok {
@@ -851,12 +828,10 @@ fn build_crate_input_from_source<S: SourceTree>(
     }
 
     // Load local non-.rs targets referenced via `#[path = "..."]` in `.rs` files.
+    let mut scan_from = 0usize;
     for _ in 0..16 {
-        let readable: Vec<(PathBuf, String)> = files
-            .iter()
-            .filter_map(|f| f.text.as_ref().ok().map(|t| (f.path.clone(), t.clone())))
-            .collect();
-        let extra = project::extra_path_targets(&readable);
+        let extra = project::extra_path_targets_from_sources(&files, scan_from);
+        scan_from = files.len();
         let mut added = false;
         for rel in extra {
             let rel_str = slash(&rel);
@@ -1488,9 +1463,15 @@ fn write_project(
     fs::write(stage.path().join("MIGRATION.md"), report)?;
     if mode != Mode::Audit {
         fs::write(stage.path().join("Cargo.toml"), manifest)?;
+        let src_root = stage.path().join("src");
+        let mut created_dirs: BTreeSet<PathBuf> = BTreeSet::new();
         for (relative, rust) in files {
-            let target = stage.path().join("src").join(relative);
-            fs::create_dir_all(target.parent().expect("target is under src"))?;
+            let target = src_root.join(relative);
+            let parent = target.parent().expect("target is under src");
+            if !created_dirs.contains(parent) {
+                fs::create_dir_all(parent)?;
+                created_dirs.insert(parent.to_path_buf());
+            }
             OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -1499,8 +1480,11 @@ fn write_project(
         }
         for (relative, content) in extra_files {
             let target = stage.path().join(relative);
-            if let Some(parent) = target.parent() {
+            if let Some(parent) = target.parent()
+                && !created_dirs.contains(parent)
+            {
                 fs::create_dir_all(parent)?;
+                created_dirs.insert(parent.to_path_buf());
             }
             OpenOptions::new()
                 .write(true)

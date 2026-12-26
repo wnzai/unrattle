@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use unrattle::convert::Mode;
 use unrattle::project::{
-    self, Input, SourceFile, push_entries_json, push_json_quoted, push_readiness_json, slash,
+    self, Input, SourceFile, push_entries_json, push_json_quoted, push_migration_readiness_json,
+    slash,
 };
 use wasm_bindgen::prelude::*;
 
@@ -28,6 +29,16 @@ pub fn migrate_json(
     build_bazel: Option<String>,
     mode_name: &str,
 ) -> Result<String, String> {
+    migrate_json_owned(files.to_vec(), directory, package, build_bazel, mode_name)
+}
+
+fn migrate_json_owned(
+    files: Vec<String>,
+    directory: bool,
+    package: &str,
+    build_bazel: Option<String>,
+    mode_name: &str,
+) -> Result<String, String> {
     if files.len() & 1 != 0 {
         return Err("files must be path/text pairs".into());
     }
@@ -36,28 +47,27 @@ pub fn migrate_json(
             .first()
             .and_then(|name| std::path::Path::new(name).file_stem())
             .and_then(|stem| stem.to_str())
+            .map(str::to_owned)
     } else {
-        Some(package)
+        Some(package.to_owned())
     };
-    let files = files
-        .chunks(2)
-        .map(|pair| SourceFile {
-            path: PathBuf::from(&pair[0]),
-            text: Ok(pair[1].clone()),
-        })
-        .collect();
+    let mut source_files = Vec::with_capacity(files.len() / 2);
+    let mut iter = files.into_iter();
+    while let (Some(path), Some(text)) = (iter.next(), iter.next()) {
+        source_files.push(SourceFile {
+            path: PathBuf::from(path),
+            text: Ok(text),
+        });
+    }
     let migration = project::migrate(
         Input {
             directory,
-            files,
+            files: source_files,
             build_bazel,
-            package: project::package_name(inferred_pkg),
+            package: project::package_name(inferred_pkg.as_deref()),
         },
         mode(mode_name)?,
     );
-    let readiness = migration.readiness();
-    let readiness_md = project::Migration::readiness_markdown_from(&readiness);
-
     // Pre-size a single JSON output buffer to avoid intermediate Vec<String>
     // allocations and double copies across WASM linear memory.
     let files_bytes: usize = migration
@@ -70,14 +80,13 @@ pub fn migrate_json(
         .iter()
         .map(|(_, text)| text.len() + 64)
         .sum();
-    let cap = 512
+    let cap = 768
         + migration.summary.len()
         + migration.report.len()
         + migration.manifest.len()
-        + readiness_md.len()
         + files_bytes
         + extra_bytes
-        + migration.entries.len() * 140;
+        + migration.entries.len() * 240;
     let mut out = String::with_capacity(cap);
 
     let _ = write!(out, "{{\"write\":{},\"summary\":", migration.write);
@@ -130,7 +139,7 @@ pub fn migrate_json(
     }
     out.push(']');
     out.push_str(",\"readiness\":");
-    push_readiness_json(&mut out, &readiness, &readiness_md);
+    push_migration_readiness_json(&mut out, &migration);
     out.push('}');
     Ok(out)
 }
@@ -143,7 +152,7 @@ pub fn migrate(
     build_bazel: Option<String>,
     mode: &str,
 ) -> Result<String, JsError> {
-    migrate_json(&files, directory, package, build_bazel, mode)
+    migrate_json_owned(files, directory, package, build_bazel, mode)
         .map_err(|error| JsError::new(&error))
 }
 
@@ -426,5 +435,53 @@ mod tests {
                 && cfg_test_raw.contains("\"suggestion\":"),
             "{cfg_test_raw}"
         );
+    }
+
+    #[test]
+    fn wasm_guards_deep_nesting_usize_parity_inner_docs_and_nested_async() {
+        let deep_blocks = format!(
+            "#![dialect(Rust)]\nfn main() {}1;{}\n",
+            "{".repeat(350),
+            "}".repeat(350)
+        );
+        let deep_res = migrate_json(
+            &["main.rt".into(), deep_blocks],
+            false,
+            "deep",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            deep_res.contains("\"write\":false") && deep_res.contains("stack-safety limit"),
+            "{deep_res}"
+        );
+
+        let usize_big = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn big(n: usize) -> usize requires { n ≡ 5000000000 } { n }\n"
+                    .into(),
+            ],
+            false,
+            "usize_big",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(usize_big.contains("\"write\":false"), "{usize_big}");
+
+        let inner_doc = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } ensures { result ≡ 7 } {\n    //! inner doc\n    x\n}\nfn main() { assert_eq!(f(7), 7); }\n".into(),
+            ],
+            false,
+            "inner_doc",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(inner_doc.contains("\"write\":true"), "{inner_doc}");
     }
 }
