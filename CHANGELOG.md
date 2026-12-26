@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-26
+
+### Fixed
+
+- **Playground imported-project draft slot:** preserve imported projects and their unsaved edits in a dedicated draft slot when switching `#example` to a built-in sample (including mid-conversion), keep a localized switch-back entry in `#example` across all 8 languages, persist the imported draft across tab reloads and Service Worker refreshes, and confirm before overwriting a dirty imported draft when re-importing from a built-in example.
+- **Documentation:** clarify in all 8 READMEs that the `word_frequency` stdout block shows the first 4 summary lines of upstream `expected.txt` (followed by the top-5 frequency histogram and `Used only once` list).
+
 ## [0.6.12] - 2026-12-26
 
 ### Changed
