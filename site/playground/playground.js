@@ -31,6 +31,7 @@ let updater = null;
 let pendingConvert = 0;
 let cancelActiveImport = () => {};
 const exampleDrafts = new Map();
+let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
 let tabDraftDirty = false;
@@ -94,7 +95,7 @@ function saveTabDraft() {
       if (id === state.example) continue;
       if (Object.keys(draft.files).every(safePath)) otherDrafts.push([id, draft]);
     }
-    const payload = JSON.stringify({
+    const base = {
       v: 1,
       example: state.example,
       mode: state.mode,
@@ -106,13 +107,27 @@ function saveTabDraft() {
       drafts: otherDrafts,
       crates: state.crates?.length > 1 ? state.crates : null,
       crateIndex: state.crates?.length > 1 ? state.crateIndex : 0,
-    });
+    };
+    if (state.example === null && importedDraft) {
+      base.importedDirty = !!importedDraft.dirty;
+    }
+    const validImported = state.example !== null && importedDraft
+      && Object.keys(importedDraft.files).every(safePath)
+      && (!importedDraft.crates || importedDraft.crates.every((c) => Object.keys(c.files).every(safePath)));
+    if (validImported && importedDraft.dirty) {
+      base.imported = importedDraft;
+    }
+    let payload = JSON.stringify(base);
     if (payload.length > 256 * 1024) {
       tabDraftUnsaved = true;
       draftBannerMode = 'unsaved';
       renderDraftBanner();
       try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
       return false;
+    }
+    if (validImported && !importedDraft.dirty) {
+      const withImported = JSON.stringify({ ...base, imported: importedDraft });
+      if (withImported.length <= 256 * 1024) payload = withImported;
     }
     sessionStorage.setItem(TAB_DRAFT_KEY, payload);
     if (sessionStorage.getItem(TAB_DRAFT_KEY) === payload) {
@@ -166,10 +181,102 @@ function loadTabDraft() {
       drafts,
       crates,
       crateIndex,
+      imported: parseImportedProject(data.imported),
+      importedDirty: data.importedDirty !== false,
     };
   } catch {
     return null;
   }
+}
+
+function cloneCrates(crates) {
+  return crates?.length > 1
+    ? crates.map((c) => ({ ...c, files: { ...c.files } }))
+    : null;
+}
+
+function snapshotImportedProject(src = state, dirty = importedDraft?.dirty ?? false) {
+  return {
+    files: { ...src.files },
+    current: src.current,
+    directory: !!src.directory,
+    build: src.build ?? null,
+    name: src.name,
+    crates: cloneCrates(src.crates),
+    crateIndex: src.crates?.length > 1 ? src.crateIndex : 0,
+    dirty: !!dirty,
+  };
+}
+
+function parseImportedProject(data) {
+  if (!data || typeof data !== 'object' || typeof data.files !== 'object') return null;
+  const files = Object.fromEntries(
+    Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'),
+  );
+  if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
+  let crates = null;
+  if (Array.isArray(data.crates) && data.crates.length > 1) {
+    const validCrates = data.crates.every(
+      (c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object'
+        && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath)
+        && Object.values(c.files).every((v) => typeof v === 'string'),
+    );
+    if (validCrates) {
+      crates = data.crates.map((c) => ({
+        id: c.id,
+        name: c.name,
+        directory: c.directory !== false,
+        build: typeof c.build === 'string' ? c.build : null,
+        files: { ...c.files },
+        current: c.files[c.current] !== undefined ? c.current : Object.keys(c.files)[0],
+      }));
+    }
+  }
+  const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length
+    ? data.crateIndex
+    : 0;
+  return {
+    files,
+    current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+    directory: !!data.directory,
+    build: typeof data.build === 'string' ? data.build : null,
+    name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
+    crates,
+    crateIndex,
+    dirty: !!data.dirty,
+  };
+}
+
+function importedProjectLabel(proj) {
+  const raw = (!proj.directory && proj.current)
+    ? proj.current
+    : (proj.name && proj.name !== 'playground' && proj.name !== 'project'
+      ? proj.name
+      : (proj.current || t().custom));
+  const chars = [...String(raw)];
+  return chars.length > 20 ? chars.slice(0, 19).join('') + '…' : raw;
+}
+
+function importedOptionLabel() {
+  const proj = state.example === null ? state : importedDraft;
+  if (!proj) return t().custom;
+  const label = importedProjectLabel(proj);
+  return importedDraft?.dirty
+    ? format(t().customDraft, [label])
+    : format(t().customProject, [label]);
+}
+
+function refreshImportedOptionLabel() {
+  const opt = $('example')?.options?.[0];
+  if (opt && opt.value === '') opt.textContent = importedOptionLabel();
+}
+
+function saveImportedDraft(markDirty = false) {
+  if (state.example !== null) return;
+  const nextDirty = markDirty || !!importedDraft?.dirty;
+  const dirtyChanged = !importedDraft || importedDraft.dirty !== nextDirty;
+  importedDraft = snapshotImportedProject(state, nextDirty);
+  if (dirtyChanged) refreshImportedOptionLabel();
 }
 
 function cancelPendingConvert() {
@@ -689,7 +796,9 @@ function applyLanguage() {
 function fillExamples() {
   const select = $('example');
   select.innerHTML = '';
-  if (state.example === null) select.append(new Option(t().custom, ''));
+  if (state.example === null || importedDraft !== null) {
+    select.append(new Option(importedOptionLabel(), ''));
+  }
   const sections = new Map();
   for (const ex of EXAMPLES) {
     if (!sections.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; sections.set(ex.group, g); select.append(g); }
@@ -797,6 +906,28 @@ function loadExample(id) {
   $('generated').value = '';
   convert();
 }
+function loadImportedDraft() {
+  if (!importedDraft) return;
+  cancelActiveImport();
+  cancelPendingConvert();
+  state.example = null;
+  state.directory = importedDraft.directory;
+  state.build = importedDraft.build;
+  state.name = importedDraft.name;
+  state.crates = cloneCrates(importedDraft.crates);
+  state.crateIndex = state.crates ? importedDraft.crateIndex : 0;
+  state.batchSummary = '';
+  state.problemView = 'blockers';
+  state.selectedProblem = null;
+  state.fileFilter = 'all';
+  fillCrates();
+  const files = state.crates ? state.crates[state.crateIndex].files : importedDraft.files;
+  const current = state.crates ? state.crates[state.crateIndex].current : importedDraft.current;
+  loadFiles(files, current);
+  fillExamples();
+  $('generated').value = '';
+  convert(state.crateResults?.[state.crateIndex] ?? null);
+}
 function flash(message) {
   const status = $('status');
   status.textContent = message;
@@ -830,9 +961,14 @@ function enableImports() {
         $('progress').value = value;
       });
       if (id !== request) return;
-      const replacing = state.example === null && (tabDraftDirty || state.name === data.name
-        || Object.keys(data.files).some(path => Object.hasOwn(state.files, path)));
-      if (replacing && !confirm(format(t().replaceImport, [state.current]))) {
+      const existingImport = state.example === null ? state : importedDraft;
+      const replacing = existingImport !== null && (
+        state.example === null
+          ? (importedDraft?.dirty || tabDraftDirty || state.name === data.name
+              || Object.keys(data.files).some(path => Object.hasOwn(state.files, path)))
+          : importedDraft.dirty
+      );
+      if (replacing && !confirm(format(t().replaceImport, [existingImport.current]))) {
         convert();
         return;
       }
@@ -840,6 +976,7 @@ function enableImports() {
       clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
       Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '', problemView: 'blockers', selectedProblem: null, fileFilter: 'all' });
+      importedDraft = snapshotImportedProject(state, false);
       fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
@@ -925,11 +1062,23 @@ function savePendingReloadState() {
       snapshot.crates = state.crates;
       snapshot.crateIndex = state.crateIndex;
     }
+    if (state.example === null && importedDraft && !importedDraft.dirty) {
+      snapshot.importedDirty = false;
+    }
+    const validImported = state.example !== null && importedDraft
+      && Object.keys(importedDraft.files).every(safePath)
+      && (!importedDraft.crates || importedDraft.crates.every((c) => Object.keys(c.files).every(safePath)));
+    if (validImported && importedDraft.dirty) {
+      snapshot.imported = importedDraft;
+    }
     let payload = JSON.stringify(snapshot);
     if (payload.length > 256 * 1024) return false;
-    if (otherDrafts.length) {
-      const withDrafts = JSON.stringify({ ...snapshot, drafts: otherDrafts });
-      if (withDrafts.length <= 256 * 1024) payload = withDrafts;
+    const extras = {};
+    if (otherDrafts.length) extras.drafts = otherDrafts;
+    if (validImported && !importedDraft.dirty) extras.imported = importedDraft;
+    if (Object.keys(extras).length) {
+      const withExtras = JSON.stringify({ ...snapshot, ...extras });
+      if (withExtras.length <= 256 * 1024) payload = withExtras;
     }
     sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
     if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) {
@@ -978,6 +1127,8 @@ function consumePendingReloadState() {
       drafts,
       crates,
       crateIndex,
+      imported: parseImportedProject(data.imported),
+      importedDirty: data.importedDirty !== false,
     };
   } catch {
     return null;
@@ -1027,6 +1178,7 @@ async function main() {
   if (shared) {
     Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
     loadFiles(shared.files, shared.current);
+    importedDraft = snapshotImportedProject(state, false);
   } else if (restored) {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     for (const [id, draft] of restored.drafts ?? []) exampleDrafts.set(id, draft);
@@ -1042,9 +1194,13 @@ async function main() {
     });
     loadFiles(restored.files, restored.current);
     saveExampleDraft();
+    importedDraft = restored.example === null
+      ? snapshotImportedProject(state, restored.importedDirty)
+      : (restored.imported ?? null);
     // Keep restored edits durable across any subsequent manual browser reload.
     const baseEx = restored.example ? EXAMPLES.find((e) => e.id === restored.example) : null;
     const modified = !baseEx || restored.drafts?.length > 0 || restored.crates?.length > 1
+      || !!restored.imported?.dirty
       || Object.keys(restored.files).length !== Object.keys(baseEx.files).length
       || Object.entries(restored.files).some(([k, v]) => baseEx.files[k] !== v);
     if (modified) {
@@ -1066,6 +1222,9 @@ async function main() {
     });
     loadFiles(tabDraft.files, tabDraft.current);
     saveExampleDraft();
+    importedDraft = tabDraft.example === null
+      ? snapshotImportedProject(state, tabDraft.importedDirty)
+      : (tabDraft.imported ?? null);
     tabDraftDirty = true;
     draftBannerMode = 'restored';
     renderDraftBanner();
@@ -1084,6 +1243,7 @@ async function main() {
   $('draft-reset')?.addEventListener('click', () => {
     const targetId = state.example;
     exampleDrafts.clear();
+    importedDraft = null;
     clearTabDraft();
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const fallback = param === 'word_frequency' ? 'upstream/word_frequency'
@@ -1105,14 +1265,19 @@ async function main() {
     });
   }
   $('example').addEventListener('change', (e) => {
+    history.replaceState(null, '', location.pathname + location.search);
     if (e.target.value) {
-      history.replaceState(null, '', location.pathname + location.search);
+      if (state.example === null) saveImportedDraft();
       loadExample(e.target.value);
+      saveTabDraft();
+    } else if (importedDraft) {
+      loadImportedDraft();
       saveTabDraft();
     }
   });
   $('crate').addEventListener('change', (e) => {
     selectCrate(Number(e.target.value));
+    saveImportedDraft();
     saveTabDraft();
   });
   $('file').addEventListener('change', (e) => {
@@ -1120,6 +1285,7 @@ async function main() {
     state.current = e.target.value;
     if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
     if (state.example && exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = state.current;
+    saveImportedDraft();
     $('input').value = state.files[state.current];
     saveTabDraft();
     convert();
@@ -1139,6 +1305,7 @@ async function main() {
     state.current = target;
     if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
     if (state.example && exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = state.current;
+    saveImportedDraft();
     $('file').value = state.current;
     $('input').value = state.files[state.current];
     saveTabDraft();
@@ -1153,6 +1320,7 @@ async function main() {
       if (state.crateResults) state.crateResults[state.crateIndex] = null;
     }
     saveExampleDraft();
+    saveImportedDraft(true);
     tabDraftDirty = true;
     saveTabDraft();
     cancelPendingConvert();
@@ -1237,6 +1405,7 @@ async function main() {
     if (file !== state.current) {
       state.current = file;
       if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
+      saveImportedDraft();
       $('file').value = state.current;
       $('input').value = state.files[state.current];
       convert(state.result);
@@ -1337,6 +1506,7 @@ async function main() {
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
     syncModeLabels();
     loadFiles(s.files, s.current);
+    importedDraft = snapshotImportedProject(state, false);
     fillExamples();
     convert();
   });

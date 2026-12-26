@@ -151,10 +151,8 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - Resolve raw identifiers and out-of-line test modules, including non-ASCII module paths. Checked mode supports documented contracts, and reserved package names fall back to `migrated-rattle`.
-          - Diagnostics include source context and repair suggestions. Invalid UTF-8 reports the first affected line. The Playground names duplicate ZIP entries and oversized archives, and asks before replacing an imported draft.
-          - Diagnostic jumps follow generated lines after inserted attributes, retain highlights after edits and handle emoji in source columns. Narrow screens wrap long diagnostics, and the homepage improves text contrast.
-          - **Rust library API:** `SourceFile.text` now uses `SourceError` instead of `String` for errors. `Entry` adds an `output` field for the generated path and line. The crate is unpublished. The CLI JSON schema is unchanged.
+          - Preserve imported projects and their unsaved edits in a dedicated Playground draft slot when switching `#example` to a built-in sample, with a localized switch-back entry in all 8 languages, persistence across tab reloads and Service Worker refreshes, and confirmation before overwriting an edited imported draft on re-import.
+          - Clarify in all 8 READMEs that the `word_frequency` stdout excerpt shows the first 4 summary lines of upstream `expected.txt` (followed by the top-5 frequency histogram and `Used only once` list).
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 

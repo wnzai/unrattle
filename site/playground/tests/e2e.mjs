@@ -962,6 +962,35 @@ try {
   await until("!document.querySelector('#draft-banner')?.hidden && " + kept, 'draft restored after cancelled and failed imports');
   await same('replacement');
   await until("document.querySelector('#input').value.includes('// replacement')", 'confirmed replacement succeeds');
+
+  // Imported project draft slot: switching #example mid-conversion keeps unsaved imported edits,
+  // persists across reload, confirms before overwriting on re-import, and offers a switch-back entry.
+  await pick(`new File(['#![dialect(Rust)]\\nfn main() { println!("imported"); }\\n'], 'main.rt')`);
+  await until("document.querySelector('#input').value.includes('imported') && document.querySelector('#example').value === ''", 'main.rt imported for D1 check');
+  await js(`(() => {
+    const input = document.querySelector('#input');
+    input.value += '// D1_IMPORTED_DRAFT_MARKER\\n';
+    input.dispatchEvent(new Event('input'));
+    const ex = document.querySelector('#example');
+    ex.value = 'upstream/word_frequency';
+    ex.dispatchEvent(new Event('change'));
+  })()`);
+  await until("document.querySelector('#example').value === 'upstream/word_frequency' && document.querySelector('#out').textContent.includes('count_words')", 'switched from edited import to word_frequency');
+  check(await js(`(() => {
+    const opt = document.querySelector('#example option[value=""]');
+    const raw = sessionStorage.getItem('unrattle-tab-draft') || '';
+    return !!opt && opt.textContent.includes('Imported draft') && opt.textContent.includes('main.rt')
+      && raw.includes('D1_IMPORTED_DRAFT_MARKER') && !document.querySelector('#out').textContent.includes('D1_IMPORTED_DRAFT_MARKER');
+  })()`), 'switching example preserves imported draft in sessionStorage and dropdown without output bleed');
+  await js(`window.confirm = message => { window.__d1Prompt = message; return false; };`);
+  await pick(`new File(['#![dialect(Rust)]\\nfn main() { println!("overwrite"); }\\n'], 'main.rt')`);
+  await until("window.__d1Prompt?.includes('main.rt') && document.querySelector('#cancel').hidden", 're-importing same-name file from example asks before overwriting dirty imported draft');
+  await send('Page.reload');
+  await until("!document.querySelector('#draft-banner').hidden && document.querySelector('#example').value === 'upstream/word_frequency' && !!document.querySelector('#example option[value=\"\"]')", 'reload preserves imported draft entry while on built-in example');
+  await js(`(() => { const ex = document.querySelector('#example'); ex.value = ''; ex.dispatchEvent(new Event('change')); })()`);
+  await until("document.querySelector('#example').value === '' && document.querySelector('#input').value.includes('D1_IMPORTED_DRAFT_MARKER') && document.querySelector('#out').textContent.includes('D1_IMPORTED_DRAFT_MARKER')", 'switching back restores imported draft after reload');
+  await js("document.getElementById('draft-reset').click()");
+  await until("document.querySelector('#status.ok') && !document.querySelector('#example option[value=\"\"]')", 'draft reset clears saved imported draft entry');
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
