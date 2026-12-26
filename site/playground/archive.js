@@ -1,6 +1,13 @@
 import { crc32 } from './zip.js';
 
 export const MiB = 1024 * 1024;
+export class ImportError extends Error {
+  constructor(key, ...args) {
+    super(args.join(': '));
+    this.key = key;
+    this.args = args;
+  }
+}
 export const relevant = path => /(?:\.(rt|rs|antt)|(?:^|\/)BUILD\.bazel)$/.test(path)
   && !path.split('/').some(p => p.startsWith('.') || p === 'target');
 export const safePath = path => path.length <= 512 && path.split('/').every(part =>
@@ -61,8 +68,8 @@ export async function bounded(stream, max, signal) {
 }
 
 // Read in memory. Never extract paths to the host. Reject ZIP64 and multipart.
-export async function unzip(file, signal) {
-  if (file.size > 16 * MiB) throw Error('ZIP > 16 MiB');
+export async function unzip(file, signal, filename = file.name) {
+  if (file.size > 16 * MiB) throw new ImportError('zipLimit', filename, '16 MiB');
   const b = new Uint8Array(await file.arrayBuffer());
   const view = new DataView(b.buffer);
   const u16 = i => view.getUint16(i, true);
@@ -74,14 +81,16 @@ export async function unzip(file, signal) {
   check(end >= 0 && end + 22 + u16(end+20) === b.length && !u32(end+4));
   const count = u16(end+10);
   let pos = u32(end+16), total = 0, sources = 0;
-  check(count <= 4096 && count === u16(end+8) && pos + u32(end+12) === end);
+  if (count > 4096) throw new ImportError('zipLimit', filename, '4096');
+  check(count === u16(end+8) && pos + u32(end+12) === end);
   const items = [], seen = new Set();
   const entriesByPath = new Map();
   const loaded = new Set();
   const rsQueue = [];
   const decoder = new TextDecoder('utf-8', { fatal: true });
   async function inflateEntry(entry) {
-    check((sources += entry.length) <= MiB && items.length < 256);
+    if ((sources += entry.length) > MiB) throw new ImportError('zipLimit', entry.path, '1 MiB');
+    if (items.length >= 256) throw new ImportError('zipLimit', entry.path, '256');
     let bytes = b.subarray(entry.start, entry.start + entry.size);
     if (entry.method === 8) {
       bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), entry.length, signal);
@@ -100,14 +109,16 @@ export async function unzip(file, signal) {
     const path = name(pos+46, u16(pos+28)), offset = u32(pos+42);
     check(path.length <= 513);
     const key = path.replace(/\/$/, '').normalize().toLowerCase();
-    check(safePath(key) && !seen.has(key) && (u16(pos+40) & 0xf000) !== 0xa000);
+    check(safePath(key) && (u16(pos+40) & 0xf000) !== 0xa000);
+    if (seen.has(key)) throw new ImportError('duplicatePath', path);
     seen.add(key);
     check(u32(offset) === 0x04034b50 && u16(offset+8) === method && !(u16(offset+6)&1)
       && name(offset+30, u16(offset+26)) === path);
     const start = offset + 30 + u16(offset+26) + u16(offset+28);
     check(start + size <= u32(end+16) && (method === 0 || method === 8));
     pos += 46 + u16(pos+28) + u16(pos+30) + u16(pos+32);
-    check(pos <= end && (total += length) <= 32 * MiB);
+    check(pos <= end);
+    if ((total += length) > 32 * MiB) throw new ImportError('zipLimit', path, '32 MiB');
     if (path.endsWith('/')) continue;
     const entry = { path, method, crc, size, length, start };
     if (/\.(rt|rs|antt)$|(^|\/)BUILD\.bazel$/.test(path)) {

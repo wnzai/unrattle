@@ -2100,3 +2100,20 @@ fn cfg_test_raw_ident_doc_checked_and_keyword_pkg_compile_clippy_clean_with_sugg
         "{bad_stdout}"
     );
 }
+
+#[test]
+fn invalid_source_utf8_reports_the_first_bad_line_and_recovery() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("bad.rt");
+    let mut bytes = b"// valid\r\n".repeat(67);
+    bytes.extend_from_slice(b"// \xff\n// \xff");
+    fs::write(&input, bytes).unwrap();
+    let result = migrate(&input, &scratch.0.join("output"), None);
+    assert!(!result.status.success());
+    let diagnostics = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostics.contains("bad.rt:68"), "{diagnostics}");
+    assert!(
+        diagnostics.contains("Re-save the file as UTF-8"),
+        "{diagnostics}"
+    );
+}

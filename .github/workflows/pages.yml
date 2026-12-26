@@ -68,6 +68,16 @@ jobs:
           done
           python3 scripts/sw-cache.py _site/playground
           touch _site/.nojekyll
+      - name: Publish public repository metadata for automatic checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp site/playground/repository.json _site/playground/
+          if stars=$(gh api repos/wnzai/unrattle --jq .stargazers_count) &&
+             tag=$(gh api repos/wnzai/unrattle/releases/latest --jq .tag_name); then
+            jq -n --argjson stars "$stars" --arg tag "$tag" \
+              '{stargazers_count: $stars, tag_name: $tag}' > _site/playground/repository.json
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -11,6 +11,7 @@ pub enum Mode {
 }
 
 pub struct Finding {
+    pub(crate) output_line: Option<usize>,
     pub line: usize,
     pub col: Option<usize>,
     pub snippet: Option<String>,
@@ -20,21 +21,6 @@ pub struct Finding {
 }
 
 impl Finding {
-    pub(crate) fn simple(
-        line: usize,
-        disposition: Disposition,
-        message: impl Into<String>,
-    ) -> Self {
-        Self {
-            line,
-            col: None,
-            snippet: None,
-            disposition,
-            message: message.into(),
-            suggestion: None,
-        }
-    }
-
     pub(crate) fn at_line(
         source: Option<&str>,
         lines: Option<&LineIndex>,
@@ -53,6 +39,7 @@ impl Finding {
             .zip(lines)
             .and_then(|(s, idx)| idx.snippet_at(s, line));
         Self {
+            output_line: None,
             line,
             col: resolved_col,
             snippet,
@@ -192,6 +179,8 @@ pub(crate) enum ModuleRef {
 pub struct Conversion {
     pub(crate) traits: TraitUses,
     pub rust: String,
+    /// One-based output lines indexed by zero-based source line. Empty for identity.
+    pub(crate) output_lines: Vec<usize>,
     pub main: bool,
     pub findings: Vec<Finding>,
     /// Out-of-line `mod name;` declarations: line and module path below this file.
@@ -368,6 +357,7 @@ fn finding(
 ) -> Finding {
     let (line, col) = lines.line_col_at(source, offset);
     Finding {
+        output_line: None,
         line,
         col: Some(col),
         snippet: lines.snippet_at(source, line),
@@ -393,11 +383,50 @@ fn mask_lazy(masked: &mut Option<Vec<u8>>, source: &str, range: Range<usize>) {
     }
 }
 
-fn edit(source: &str, changes: &mut [(Range<usize>, String)]) -> String {
+fn edit(
+    source: &str,
+    changes: &mut [(Range<usize>, String)],
+    output_lines: &mut Vec<usize>,
+) -> String {
     if changes.is_empty() {
         return source.to_owned();
     }
     changes.sort_by_key(|(range, _)| range.start);
+    // Anchor each line at its first token. Insertions at that position precede
+    // the token, while a multiline replacement maps its covered lines to its start.
+    if changes.iter().any(|(range, replacement)| {
+        replacement.contains('\n') || source[range.clone()].contains('\n')
+    }) {
+        let index = LineIndex::new(source);
+        let mut mapped = Vec::with_capacity(index.starts.len());
+        let mut offset = 0;
+        let mut shift = 0;
+        let mut edits = changes.iter().peekable();
+        for (line, text) in source.split('\n').enumerate() {
+            let anchor = offset + text.len() - text.trim_start().len();
+            while let Some((range, replacement)) = edits.peek() {
+                if range.end > anchor {
+                    break;
+                }
+                shift += replacement.matches('\n').count() as isize
+                    - source[range.clone()].matches('\n').count() as isize;
+                edits.next();
+            }
+            let original = edits
+                .peek()
+                .filter(|(range, _)| range.start < anchor)
+                .map_or(line + 1, |(range, _)| index.line_at(range.start));
+            mapped.push(original.saturating_add_signed(shift));
+            offset += text.len() + 1;
+        }
+        if output_lines.is_empty() {
+            *output_lines = mapped;
+        } else {
+            for line in output_lines {
+                *line = mapped[*line - 1];
+            }
+        }
+    }
     let extra: isize = changes
         .iter()
         .map(|(r, s)| s.len() as isize - (r.end - r.start) as isize)
@@ -1042,13 +1071,15 @@ pub(crate) fn convert_with_dialect(
         return Conversion {
             traits,
             rust: String::new(),
+            output_lines: Vec::new(),
             main,
             findings,
             modules,
             module_refs,
         };
     }
-    let rust = edit(source, &mut changes);
+    let mut output_lines = Vec::new();
+    let rust = edit(source, &mut changes, &mut output_lines);
     // When only trivia-equivalent edits occurred (no edits, or only replacing
     // `#![dialect(Rust)]` with a block comment), `rust` has the exact same token
     // stream as `parse_input`, which already passed `syn::parse_file` above.
@@ -1065,6 +1096,7 @@ pub(crate) fn convert_with_dialect(
     Conversion {
         traits,
         rust,
+        output_lines,
         main,
         findings,
         modules,
@@ -1310,17 +1342,19 @@ fn collect_modules(
 /// so `rustc` (E0754) can load them without manual edits.
 pub(crate) fn insert_mod_path_attrs(
     rust: &str,
-    targets: &[(Vec<String>, String)],
+    targets: &[(Vec<String>, String, usize)],
+    output_lines: &mut Vec<usize>,
+    findings: &mut [Finding],
 ) -> Result<String, String> {
     let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
-    let mut changes: Vec<(Range<usize>, String)> = Vec::new();
+    let mut insertions = Vec::new();
 
     fn visit_items(
         rust: &str,
         items: &[syn::Item],
         inline: &mut Vec<String>,
-        targets: &[(Vec<String>, String)],
-        changes: &mut Vec<(Range<usize>, String)>,
+        targets: &[(Vec<String>, String, usize)],
+        insertions: &mut Vec<(usize, usize, String)>,
     ) {
         for item in items {
             let syn::Item::Mod(module) = item else {
@@ -1329,7 +1363,9 @@ pub(crate) fn insert_mod_path_attrs(
             inline.push(module.ident.to_string());
             match &module.content {
                 None => {
-                    if let Some((_, rel_path)) = targets.iter().find(|(p, _)| p == inline) {
+                    if let Some((_, rel_path, finding)) =
+                        targets.iter().find(|(p, _, _)| p == inline)
+                    {
                         let insert_at = module
                             .attrs
                             .first()
@@ -1357,19 +1393,29 @@ pub(crate) fn insert_mod_path_attrs(
                                 "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */ #[path = \"{escaped}\"] "
                             )
                         };
-                        changes.push((insert_at..insert_at, replacement));
+                        insertions.push((insert_at, *finding, replacement));
                     }
                 }
                 Some((_, nested)) => {
-                    visit_items(rust, nested, inline, targets, changes);
+                    visit_items(rust, nested, inline, targets, insertions);
                 }
             }
             inline.pop();
         }
     }
 
-    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut changes);
-    let updated = edit(rust, &mut changes);
+    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut insertions);
+    insertions.sort_by_key(|(offset, _, _)| *offset);
+    let index = LineIndex::new(rust);
+    let mut added = 0;
+    let mut changes = Vec::with_capacity(insertions.len());
+    for (offset, finding, replacement) in insertions {
+        // The path diagnostic points to the new comment, before the declaration.
+        findings[finding].output_line = Some(index.line_at(offset) + added);
+        added += replacement.matches('\n').count();
+        changes.push((offset..offset, replacement));
+    }
+    let updated = edit(rust, &mut changes, output_lines);
     syn::parse_file(&updated).map_err(|e| e.to_string())?;
     Ok(updated)
 }

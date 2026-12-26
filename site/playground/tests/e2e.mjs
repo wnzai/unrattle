@@ -39,6 +39,49 @@ async function shot(name, scheme, width, full = false) {
   fs.writeFileSync(path.join(shots, name), Buffer.from(r.result.data, 'base64'));
 }
 
+async function checkContrast(selectors, label) {
+  for (const scheme of ['light', 'dark']) {
+    await send('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-color-scheme', value: scheme },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ] });
+    const results = await js(`(async () => {
+      await Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})));
+      const parse = (s) => {
+        const m = s.match(/rgba?\\(([^)]+)\\)/);
+        if (!m) return [0, 0, 0, 0];
+        const p = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
+        return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+      };
+      const blend = (fg, bg) => [0, 1, 2].map((i) => Math.round(fg[i] * fg[3] + bg[i] * (1 - fg[3]))).concat(1);
+      const effBg = (el) => {
+        const stack = [];
+        for (let cur = el; cur; cur = cur.parentElement) {
+          const c = parse(getComputedStyle(cur).backgroundColor);
+          if (c[3] > 0) stack.push(c);
+        }
+        let bg = [255, 255, 255, 1];
+        for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
+        return bg;
+      };
+      const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const ratio = (el) => {
+        const bg = effBg(el);
+        const fg = parse(getComputedStyle(el).color);
+        for (let cur = el; cur; cur = cur.parentElement) fg[3] *= Number(getComputedStyle(cur).opacity);
+        const l1 = lum(blend(fg, bg)), l2 = lum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+      return ${JSON.stringify(selectors)}.map(selector => {
+        const elements = [...document.querySelectorAll(selector)];
+        return [selector, elements.length && Math.min(...elements.map(ratio))];
+      });
+    })()`);
+    check(results.every(([, ratio]) => ratio >= 4.5), label + ' contrast in ' + scheme + ' (>= 4.5:1) ' + JSON.stringify(results));
+  }
+  await send('Emulation.setEmulatedMedia', { features: [] });
+}
+
 async function attachCspGuard(targetBrowser) {
   // Listen for every securitypolicyviolation across navigations without relaxing `style-src 'self'`.
   // Keep this check free of Playwright page.screenshot(): WebKit screenshots inject `<style>body {}</style>`
@@ -71,6 +114,7 @@ try {
   ({ ws, send, js, until } = browser);
   const { requests, errors } = browser;
   const cspViolations = await attachCspGuard(browser);
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.confirm = () => true;' });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
   const releaseApi = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
@@ -98,6 +142,7 @@ try {
   await send('Page.navigate', { url });
   await until(`navigator.serviceWorker.controller && document.getElementById('status')?.classList.contains('ok')`, 'zh conversion');
   await until(`JSON.parse(localStorage.getItem('unrattle-update-prefs') || '{}').lastChecked > 0`, 'initial rate-limited update check');
+  check(!requests.includes(releaseApi), 'automatic checks use same-origin metadata');
   check(await js("performance.getEntriesByType('navigation')[0].type") === 'navigate', 'first service worker install keeps the original page');
   await send('Fetch.disable');
   check(await js(`navigator.language`) === 'zh-CN' && await js(`document.documentElement.lang`) === 'zh-CN', 'Chinese UI for a zh-CN browser');
@@ -164,53 +209,7 @@ try {
   check(await js(`[...document.querySelectorAll('#gutter .bad')].map(e => e.textContent).join()`) === '3,5', 'gutter marks lines 3 and 5');
   check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
   check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2') && document.getElementById('readiness-fill').style.width === '0%'`), 'blocked contract shows 0% ready, progress bar, and 2 blockers in readiness strip');
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  check(await js(`(() => {
-    const parse = (s) => {
-      const m = s.match(/rgba?\\(([^)]+)\\)/);
-      if (!m) return [0, 0, 0, 0];
-      const p = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
-      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
-    };
-    const blend = (fg, bg) => [0, 1, 2].map((i) => Math.round(fg[i] * fg[3] + bg[i] * (1 - fg[3]))).concat(1);
-    const effBg = (el) => {
-      const stack = [];
-      for (let cur = el; cur; cur = cur.parentElement) {
-        const c = parse(getComputedStyle(cur).backgroundColor);
-        if (c[3] > 0) stack.push(c);
-      }
-      let bg = [255, 255, 255, 1];
-      for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
-      return bg;
-    };
-    const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const ratio = (el) => { const bg = effBg(el); const fg = parse(getComputedStyle(el).color); const f = fg[3] < 1 ? blend(fg, bg) : fg; const l1 = lum(f); const l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
-    return ratio(document.getElementById('readiness-pct')) >= 4.5 && ratio(document.getElementById('readiness-blockers')) >= 4.5;
-  })()`), 'readiness blocker pills meet WCAG AA >= 4.5:1 contrast in light theme');
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-  check(await js(`(() => {
-    const parse = (s) => {
-      const m = s.match(/rgba?\\(([^)]+)\\)/);
-      if (!m) return [0, 0, 0, 0];
-      const p = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
-      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
-    };
-    const blend = (fg, bg) => [0, 1, 2].map((i) => Math.round(fg[i] * fg[3] + bg[i] * (1 - fg[3]))).concat(1);
-    const effBg = (el) => {
-      const stack = [];
-      for (let cur = el; cur; cur = cur.parentElement) {
-        const c = parse(getComputedStyle(cur).backgroundColor);
-        if (c[3] > 0) stack.push(c);
-      }
-      let bg = [11, 11, 14, 1];
-      for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
-      return bg;
-    };
-    const lum = ([r, g, b]) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const ratio = (el) => { const bg = effBg(el); const fg = parse(getComputedStyle(el).color); const f = fg[3] < 1 ? blend(fg, bg) : fg; const l1 = lum(f); const l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
-    return ratio(document.getElementById('readiness-pct')) >= 4.5 && ratio(document.getElementById('readiness-blockers')) >= 4.5;
-  })()`), 'readiness blocker pills meet WCAG AA >= 4.5:1 contrast in dark theme');
-  await send('Emulation.setEmulatedMedia', { features: [] });
+  await checkContrast(['#readiness-pct', '#readiness-blockers'], 'readiness blocker pills');
   await js(`document.querySelectorAll('#problems li')[1].click()`);
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
   check(await js(`document.getElementById('problems').querySelector('li.selected')?.dataset.line === '5' && document.querySelector('#problems li.selected .entry-snippet')?.textContent.includes('ensures')`), 'clicking blocker highlights line 5 with snippet preview');
@@ -538,6 +537,15 @@ try {
         await shot(`${page}-${lang}-${width}-${scheme}.png`, scheme, width, true);
       }
     };
+    if (lang === 'en') {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await js("document.querySelector('[data-scene=\"0\"]').click()");
+      await until("document.querySelector('.locked .row.shed') && document.querySelector('.liberated .row.fresh.on')", 'home stage complete');
+      await checkContrast([
+        '.locked .row.shed i', '.locked .row.shed s', '.liberated .row.fresh.on i',
+        '.scenes button[aria-pressed=false] span',
+      ], 'home stage');
+    }
     await capture('home');
     await js("document.querySelector('.primary').click()");
     await until(`document.querySelector('#status.ok') && document.documentElement.lang === '${lang}'`, lang + ' playground');
@@ -882,6 +890,80 @@ try {
   await js("document.querySelector('#problems li').click()");
   await until("document.getElementById('tab-report').getAttribute('aria-pressed') === 'true' && document.getElementById('out').textContent.includes('conventional main/lib entry')", 'clicking non-file problem opens MIGRATION.md');
 
+  // Exercise the picker and the mobile source/Rust panes with real conversions.
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+  const pick = expression => js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(${expression});
+    const picker = document.getElementById('single');
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event('change'));
+  })()`);
+  await js("document.querySelector('input[value=checked]').click()");
+  await pick(`new File([zip([
+    ['src/main.rt', '#![dialect(Rust)]\\nmod 数学;\\nfn main() -> u8 { 0 }\\n'],
+    ['src/数学.rt', 'pub fn x() {}\\n'],
+  ])], 'paths.zip')`);
+  await until("document.querySelector('#status.ok') && document.querySelector('#file').value === 'src/main.rt'", 'path insertion project');
+  await js("document.querySelector('#readiness-reviews').click(); document.querySelector('#problems li[data-line=\"3\"]').click()");
+  const highlighted = (src, out) => `document.querySelector('#problems li.selected')?.dataset.line === '${src}' &&
+    document.querySelector('#highlight .jump-target')?.dataset.line === '${src}' &&
+    document.querySelector('#gutter .jump-target')?.dataset.line === '${src}' &&
+    document.querySelector('#generated').value === 'main.rs' &&
+    document.querySelector('#out .out-jump-target')?.dataset.line === '${out}' &&
+    document.querySelector('#out .out-jump-target').textContent.includes('ExitCode') &&
+    document.querySelector('#out-gutter .jump-target')?.dataset.line === '${out}'`;
+  await until("document.querySelector('main').dataset.view === 'source' && document.querySelector('#highlight .jump-target')?.dataset.line === '3'", 'mobile diagnostic opens source');
+  await js("document.querySelector('#tab-rust').click()");
+  await until(highlighted(3, 5), 'mobile Rust pane restores mapped output and gutter highlights');
+  await js(`(() => {
+    const input = document.querySelector('#input');
+    input.value = '// edited\\n' + input.value;
+    input.dispatchEvent(new Event('input'));
+  })()`);
+  await until(highlighted(4, 6), 'editing before the diagnostic remaps source and output highlights');
+  await js("document.querySelector('#tab-rust').click()");
+  check(await js(highlighted(4, 6)), 'repainting Rust retains both highlights');
+
+  await pick(`new File(['#![dialect(Rust)]\\nfn main() { /* 中文😀xxxxx */ unsafe { std::ptr::read(&5); } /* ' +
+    'x'.repeat(1015) + ' */ }\\n'], 'long' + 'z'.repeat(160) + '.rt')`);
+  await until("document.querySelector('#problems li[data-line=\"2\"]')", 'long Unicode diagnostic');
+  check(await js(`(() => {
+    const panel = document.querySelector('#problems');
+    return panel.clientWidth > 0 && panel.scrollWidth === panel.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+  })()`), 'long diagnostic wraps at 320px');
+  await js("document.querySelector('#problems li[data-line=\"2\"]').click()");
+  await until("document.querySelector('#input').selectionStart === 46 && document.querySelector('#input').value.slice(46, 52) === 'unsafe'", 'Unicode scalar column maps to UTF-16 offset 46');
+
+  const same = suffix => pick(`new File(['#![dialect(Rust)]\\nfn main() {}\\n// ${suffix}\\n'], 'same.rt')`);
+  await same('original');
+  await until("document.querySelector('#input').value.includes('// original')", 'first same.rt import');
+  await js(`(() => {
+    const input = document.querySelector('#input');
+    input.value += '// unsaved\\n';
+    input.dispatchEvent(new Event('input'));
+    window.confirm = message => { window.promptText = message; return false; };
+  })()`);
+  await same('replacement');
+  await until("window.promptText?.includes('same.rt') && document.querySelector('#cancel').hidden", 'same-name import asks before replacing');
+  const kept = "document.querySelector('#input').value.includes('// unsaved') && !document.querySelector('#input').value.includes('// replacement')";
+  check(await js(kept), 'cancelling a replacement keeps unsaved edits');
+  for (const [file, message] of [
+    ["new File(['\\n'.repeat(67), new Uint8Array([255])], 'bad.rt')", 'bad.rt:68 has invalid UTF-8. Re-save'],
+    ["new File([zip([['src/main.rt', 'a'], ['src/main.rt', 'b']])], 'dup.zip')", 'src/main.rt occurs more than once. Remove or rename'],
+    ["new File([new Uint8Array(16779383)], 'huge.zip')", 'huge.zip exceeds the ZIP limit (16 MiB). Remove files or split'],
+  ]) {
+    await pick(file);
+    await until(`document.querySelector('#status.bad')?.textContent.includes(${JSON.stringify(message)})`, message);
+    check(await js(kept), 'failed import preserves the current editor');
+  }
+  await send('Page.reload');
+  await until("!document.querySelector('#draft-banner')?.hidden && " + kept, 'draft restored after cancelled and failed imports');
+  await same('replacement');
+  await until("document.querySelector('#input').value.includes('// replacement')", 'confirmed replacement succeeds');
+  check(errors.length === 0, 'no page or console errors after import and jump checks');
+
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
   const restrictedCases = [
     {
@@ -934,7 +1016,7 @@ try {
   }
 
   check(cspViolations.length === 0, `no Content-Security-Policy violations (${cspViolations.join('; ')})`);
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== 'https://api.github.com/repos/wnzai/unrattle' && r !== releaseApi);
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== releaseApi);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
   console.log(`# ${passed} checks passed`);

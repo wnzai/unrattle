@@ -30,7 +30,17 @@ for (const mutate of [
   await assert.rejects(read(b));
 }
 await assert.rejects(read(valid.slice(0,-1)));
-await assert.rejects(read(new Uint8Array(16 * MiB + 1)));
+await assert.rejects(read(new Uint8Array(16779383)), { key: 'zipLimit', args: ['sample.zip', '16 MiB'] });
+await assert.rejects(read(zip([['src/main.rt', 'a'], ['src/main.rt', 'b']])), {
+  key: 'duplicatePath', args: ['src/main.rt'],
+});
+await assert.rejects(read(zip([['src/main.rt', 'x'.repeat(MiB + 1)]])), {
+  key: 'zipLimit', args: ['src/main.rt', '1 MiB'],
+});
+for (const bytes of [[255, 10, 255], [0xe2, 0x82], [0xc3, 10]]) {
+  const bad = new File(['// 中文😀\r\n'.repeat(67), '// ', new Uint8Array(bytes)], 'bad.rt');
+  await assert.rejects(local([['bad.rt', bad]]), { key: 'invalidUtf8', args: ['bad.rt:68'] });
+}
 await assert.rejects(bounded(new Blob(['xx']).stream(), 1));
 await assert.rejects(github('https://github.com.example/a/b'));
 const seenUrls = [];

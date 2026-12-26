@@ -1,5 +1,5 @@
 export const sample = 'https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
-import { MiB as limit, relevant, safePath, bounded, unzip, discoverPathTargets } from './archive.js';
+import { MiB as limit, relevant, safePath, bounded, unzip, discoverPathTargets, ImportError } from './archive.js';
 export { safePath };
 
 function buildBazelHasRattleRule(text) {
@@ -229,8 +229,30 @@ export async function github(value, signal, progress = () => {}) {
   return local(items, signal);
 }
 
+function decodeSource(bytes, path) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // A streaming decoder accepts an incomplete final character. Find the
+    // first prefix with a definite error, including truncated EOF sequences.
+    let low = 0, high = bytes.length;
+    while (low + 1 < high) {
+      const mid = Math.floor((low + high) / 2);
+      try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, mid), { stream: true });
+        low = mid;
+      } catch {
+        high = mid;
+      }
+    }
+    let line = 1;
+    for (let i = 0; i < low; i++) if (bytes[i] === 10) line++;
+    throw new ImportError('invalidUtf8', path + ':' + line);
+  }
+}
+
 export async function local(items, signal) {
-  if (items.length === 1 && /\.zip$/i.test(items[0][0])) items = await unzip(items[0][1], signal);
+  if (items.length === 1 && /\.zip$/i.test(items[0][0])) items = await unzip(items[0][1], signal, items[0][0]);
   if (items.length > 4096) throw Error('Too many files');
   const seen = new Set();
   const directory = items.length > 1 || items[0]?.[0].includes('/');
@@ -245,7 +267,7 @@ export async function local(items, signal) {
     total += byteSize;
     if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
     const rawBytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+    const text = decodeSource(rawBytes, path);
     if (path === 'BUILD.bazel') build = text;
     else {
       files[path] = text;
@@ -257,7 +279,8 @@ export async function local(items, signal) {
   for (const [full, file] of items) {
     if (signal?.aborted) throw signal.reason;
     const key = full.normalize().toLowerCase();
-    if (!safePath(full) || seen.has(key)) throw Error('Unsafe or duplicate path');
+    if (!safePath(full)) throw Error('Unsafe path');
+    if (seen.has(key)) throw new ImportError('duplicatePath', full);
     seen.add(key);
     const path = full.slice(prefix.length);
     if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;

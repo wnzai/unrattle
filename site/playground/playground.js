@@ -2,6 +2,7 @@
 // the same Rust code as the CLI, compiled to WebAssembly (pkg/). No request
 // leaves this origin except an explicit GitHub import. Local files stay here.
 import { github, local, dropped, safePath, sample } from './import.js';
+import { ImportError } from './archive.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
@@ -270,6 +271,8 @@ function render(text, badLines, changedLines = new Set()) {
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
+  const selected = state.selectedProblem;
+  if (selected?.file === state.current) markJump('highlight', 'gutter', selected.line);
 }
 
 // ---------- conversion ----------
@@ -321,6 +324,36 @@ function computeReadiness(result) {
 
 function problemKey(e) {
   return `${e.file}:${e.line ?? 0}:${e.col ?? 0}:${e.label}:${e.message}`;
+}
+
+function restoreProblem() {
+  const previous = state.selectedProblem;
+  if (!previous) return;
+  const candidates = state.result.entries.filter(e => e.file === previous.file && e.label === previous.label);
+  const matches = candidates.filter(e => e.message === previous.message);
+  state.selectedProblem = matches.find(e => e.line === previous.line && e.col === previous.col)
+    ?? (matches.length === 1 ? matches[0] : null)
+    ?? candidates.find(e => e.line === previous.line && e.col === previous.col && e.snippet === previous.snippet)
+    ?? null;
+}
+
+function markJump(code, gutter, line, scroll = false) {
+  for (const id of [code, gutter]) {
+    $(id).querySelectorAll('.jump-target, .out-jump-target').forEach(el =>
+      el.classList.remove('jump-target', 'jump-pulse', 'out-jump-target'));
+  }
+  if (!Number.isInteger(line) || line < 1) return;
+  const target = $(code).querySelector(`[data-line="${line}"]`);
+  if (!target) return;
+  target.classList.add(code === 'out' ? 'out-jump-target' : 'jump-target');
+  $(gutter).querySelector(`[data-line="${line}"]`)?.classList.add('jump-target');
+  if (scroll) target.scrollIntoView({ block: 'center' });
+}
+
+function outputTarget() {
+  const r = state.result;
+  if (!state.selectedProblem || !r?.write || state.mode === 'audit') return null;
+  return r.output_targets?.[r.entries.indexOf(state.selectedProblem)] ?? null;
 }
 
 function renderProblemsAndReadiness() {
@@ -388,6 +421,7 @@ function renderProblemsAndReadiness() {
     strip.hidden = false;
   }
 
+  const indices = new Map(r.entries.map((e, i) => [e, i]));
   const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)) || ((a.col ?? 0) - (b.col ?? 0)));
   problemSuggestions = new Map();
   let prevFile = null;
@@ -396,7 +430,7 @@ function renderProblemsAndReadiness() {
     prevFile = e.file;
     const isReview = e.label !== 'rejected';
     const key = problemKey(e);
-    const isSelected = state.selectedProblem === key;
+    const isSelected = state.selectedProblem === e;
     const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : '', isSelected ? 'selected' : ''].filter(Boolean).join(' ');
     const badge = isReview
       ? `<span class="entry-tag">${escape(e.label === 'lowered' ? t().tagLowered : t().tagRetained)}</span>`
@@ -413,7 +447,7 @@ function renderProblemsAndReadiness() {
     }
     const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
     const safeLine = Number.isInteger(e.line) ? e.line : 1;
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
   }).join('');
 }
 
@@ -514,6 +548,7 @@ function convert(cachedResult = null) {
   if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
+  restoreProblem();
   renderProblemsAndReadiness();
   const menu = $('generated');
   const selected = menu.value;
@@ -555,7 +590,7 @@ function generatedRust() {
   ];
   return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${p} =====\n` : '') + rust).join('\n');
 }
-function showOutput() {
+function showOutput(scroll = false) {
   const r = state.result;
   if (!r || state.tab === 'source') return;
   const totalOut = r.files.length + (r.extra_files?.length ?? 0);
@@ -598,6 +633,8 @@ function showOutput() {
         outGutter.hidden = true;
       }
     }
+    const target = outputTarget();
+    if (target && target[0] === $('generated').value) markJump('out', 'out-gutter', target[1], scroll);
   } else {
     $('out').innerHTML = escape(text);
     if (outGutter) {
@@ -793,6 +830,12 @@ function enableImports() {
         $('progress').value = value;
       });
       if (id !== request) return;
+      const replacing = state.example === null && (tabDraftDirty || state.name === data.name
+        || Object.keys(data.files).some(path => Object.hasOwn(state.files, path)));
+      if (replacing && !confirm(format(t().replaceImport, [state.current]))) {
+        convert();
+        return;
+      }
       cancelPendingConvert();
       clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
@@ -803,10 +846,16 @@ function enableImports() {
       $('generated').value = '';
       $('tab-rust').click();
       convert(state.crateResults?.[0] ?? null);
+      if (exampleDrafts.size) {
+        tabDraftDirty = true;
+        saveTabDraft();
+      }
     } catch (cause) {
       if (id !== request) return;
       $('status').className = 'status bad';
-      $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
+      $('status').textContent = cause instanceof ImportError
+        ? format(t()[cause.key], cause.args)
+        : t()[error] + (cause.message ? ' · ' + cause.message : '');
     } finally {
       if (id === request) {
         controller = null;
@@ -831,7 +880,7 @@ function enableImports() {
     $('imports').classList.remove('over');
     open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
-  $('generated').onchange = showOutput;
+  $('generated').onchange = () => showOutput();
   $('example').addEventListener('input', () => cancelActiveImport());
 }
 
@@ -1121,7 +1170,7 @@ async function main() {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;
     document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    showOutput();
+    showOutput(true);
   }));
   matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
     if (!event.matches && state.tab === 'source') $('tab-rust').click();
@@ -1139,88 +1188,49 @@ async function main() {
     }
     const lineEnd = text.indexOf('\n', idx);
     const end = lineEnd === -1 ? text.length : lineEnd;
-    return Math.min(end, idx + targetCol - 1);
+    // Rust counts Unicode scalar values, textarea offsets count UTF-16 units.
+    let col = 1;
+    while (idx < end && col < targetCol) {
+      idx += text.codePointAt(idx) > 0xffff ? 2 : 1;
+      col++;
+    }
+    return idx;
   }
   function focusSourceLine(lineNum, colNum) {
     const safeLine = Number.parseInt(lineNum, 10) || 1;
-    document.querySelectorAll('#highlight .ln.jump-target, #gutter .g-ln.jump-target').forEach((el) => {
-      el.classList.remove('jump-target', 'jump-pulse');
-    });
-    const lineEl = document.querySelector(`#highlight .ln[data-line="${safeLine}"]`);
-    const gutterEl = document.querySelector(`#gutter .g-ln[data-line="${safeLine}"]`);
-    if (lineEl) {
-      lineEl.classList.add('jump-target', 'jump-pulse');
-      lineEl.scrollIntoView({ block: 'center' });
-    }
-    if (gutterEl) gutterEl.classList.add('jump-target');
+    markJump('highlight', 'gutter', safeLine, true);
+    $('highlight').querySelector('.jump-target')?.classList.add('jump-pulse');
     const input = $('input');
     if (input) {
       const pos = lineColToOffset(input.value, safeLine, colNum);
       try { input.setSelectionRange(pos, pos); } catch {}
     }
   }
-  function matchingOutputTarget(sourceFile) {
-    const r = state.result;
-    if (!r || !r.write || state.mode === 'audit' || !sourceFile) return null;
-    if (sourceFile === 'BUILD.bazel') return { tab: 'manifest', path: null };
-    const normalized = sourceFile.replace(/\.rt$/, '.rs');
-    const stripped = normalized.startsWith('src/') ? normalized.slice(4) : normalized;
-    for (const [p] of r.files) {
-      if (p === stripped || p === normalized) return { tab: 'rust', path: p };
-    }
-    if (!state.directory && r.files.length === 1) {
-      return { tab: 'rust', path: r.files[0][0] };
-    }
-    const nestedMatch = `crates/${normalized}`;
-    for (const [p] of r.extra_files ?? []) {
-      if (p === nestedMatch || p === normalized) return { tab: 'rust', path: p };
-    }
-    return null;
-  }
-  function focusOutputLine(target, lineNum) {
+  function focusOutputLine() {
+    const target = outputTarget();
     if (!target) return;
-    if (target.tab === 'manifest') {
-      if (state.tab !== 'manifest' && !matchMedia('(max-width: 860px)').matches) $('tab-manifest').click();
-      return;
-    }
-    const menu = $('generated');
-    if (menu && target.path && [...menu.options].some((o) => o.value === target.path)) {
-      if (menu.value !== target.path) {
-        menu.value = target.path;
-        showOutput();
-      }
-    }
+    $('generated').value = target[0];
     if (state.tab !== 'rust' && !matchMedia('(max-width: 860px)').matches) {
       $('tab-rust').click();
+    } else {
+      showOutput(true);
     }
-    if (state.tab !== 'rust') return;
-    const safeLine = Math.max(1, Number.parseInt(lineNum, 10) || 1);
-    document.querySelectorAll('#out .out-ln.out-jump-target, #out-gutter .g-ln.jump-target').forEach((el) => {
-      el.classList.remove('out-jump-target', 'jump-target');
-    });
-    const outLine = document.querySelector(`#out .out-ln[data-line="${safeLine}"]`);
-    const outGutterLine = document.querySelector(`#out-gutter .g-ln[data-line="${safeLine}"]`);
-    if (outLine) {
-      outLine.classList.add('out-jump-target');
-      outLine.scrollIntoView({ block: 'center' });
-    }
-    if (outGutterLine) outGutterLine.classList.add('jump-target');
   }
   function activateProblem(item) {
     if (!item) return;
     const file = item.dataset.file;
     const lineNum = item.dataset.line;
     const colNum = item.dataset.col;
-    state.selectedProblem = item.dataset.key || null;
+    state.selectedProblem = state.result.entries[Number(item.dataset.index)];
     document.querySelectorAll('#problems li.selected').forEach((el) => {
       el.classList.remove('selected');
       el.removeAttribute('aria-current');
     });
     item.classList.add('selected');
     item.setAttribute('aria-current', 'true');
-    const outTarget = matchingOutputTarget(file);
     if (state.files[file] === undefined) {
-      if (outTarget) focusOutputLine(outTarget, lineNum);
+      if (file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
+      else if (outputTarget()) focusOutputLine();
       else $('tab-report').click();
       return;
     }
@@ -1234,7 +1244,7 @@ async function main() {
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
     requestAnimationFrame(() => {
       focusSourceLine(lineNum, colNum);
-      if (outTarget) focusOutputLine(outTarget, lineNum);
+      focusOutputLine();
     });
   }
   $('problems').addEventListener('click', async (e) => {

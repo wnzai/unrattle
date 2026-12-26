@@ -12,7 +12,52 @@ use std::path::{Component, Path, PathBuf};
 /// as UTF-8.
 pub struct SourceFile {
     pub path: PathBuf,
-    pub text: Result<String, String>,
+    pub text: Result<String, SourceError>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SourceError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl From<String> for SourceError {
+    fn from(message: String) -> Self {
+        Self { line: 1, message }
+    }
+}
+
+pub fn decode_source(bytes: Vec<u8>) -> Result<String, SourceError> {
+    String::from_utf8(bytes).map_err(|error| {
+        let valid = error.utf8_error().valid_up_to();
+        SourceError {
+            line: 1 + error.as_bytes()[..valid]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count(),
+            message: "invalid UTF-8".into(),
+        }
+    })
+}
+
+fn unreadable_source(error: &SourceError) -> Conversion {
+    Conversion {
+        traits: Default::default(),
+        rust: String::new(),
+        output_lines: Vec::new(),
+        main: false,
+        findings: vec![convert::Finding::at_line(
+            None,
+            None,
+            error.line,
+            None,
+            Disposition::Rejected,
+            format!("Cannot read source as UTF-8: {}.", error.message),
+            Some("Re-save the file as UTF-8 and retry.".into()),
+        )],
+        modules: Vec::new(),
+        module_refs: Vec::new(),
+    }
 }
 
 pub struct Input {
@@ -29,6 +74,8 @@ pub struct Input {
 /// A located report entry, for tools that highlight source lines.
 pub struct Entry {
     pub file: String,
+    /// Generated path (as shown in the output selector) and one-based line.
+    pub output: Option<(String, usize)>,
     pub line: Option<usize>,
     pub col: Option<usize>,
     pub snippet: Option<String>,
@@ -49,6 +96,7 @@ impl Entry {
     ) -> Self {
         Self {
             file: file.into(),
+            output: None,
             line,
             col,
             snippet,
@@ -758,8 +806,8 @@ pub fn migrate(input: Input, mode: Mode) -> Migration {
 fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let root = Path::new("");
     let kind_is_dir = input.directory;
-    let mut texts: BTreeMap<PathBuf, Result<String, String>> = BTreeMap::new();
-    let mut nested_bazels: BTreeMap<PathBuf, Result<String, String>> = BTreeMap::new();
+    let mut texts: BTreeMap<PathBuf, Result<String, SourceError>> = BTreeMap::new();
+    let mut nested_bazels: BTreeMap<PathBuf, Result<String, SourceError>> = BTreeMap::new();
     let mut files = Vec::new();
     for file in input.files {
         if kind_is_dir
@@ -847,7 +895,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let mut proof_files = 0;
     let mut saw_source = false;
     let mut pending: Vec<PendingFile> = Vec::new();
-    let mut extra_files: BTreeMap<PathBuf, (PathBuf, Result<String, String>)> = BTreeMap::new();
+    let mut extra_files: BTreeMap<PathBuf, (PathBuf, Result<String, SourceError>)> =
+        BTreeMap::new();
     let mut definitions = BTreeSet::new();
     let mut has_send_bound = false;
     let mut referenced_nested: BTreeSet<String> = BTreeSet::new();
@@ -873,7 +922,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         crate_root: bool,
         is_rt: bool,
         inherited_dialect: bool,
-        source: Result<String, String>,
+        source: Result<String, SourceError>,
     }
     let mut jobs: Vec<SourceJob> = Vec::new();
     for file in files {
@@ -960,18 +1009,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 mode,
                 job.inherited_dialect,
             ),
-            Err(error) => Conversion {
-                traits: Default::default(),
-                rust: String::new(),
-                main: false,
-                findings: vec![convert::Finding::simple(
-                    1,
-                    Disposition::Rejected,
-                    format!("Cannot read source as UTF-8: {error}."),
-                )],
-                modules: Vec::new(),
-                module_refs: Vec::new(),
-            },
+            Err(error) => unreadable_source(error),
         };
         let mut local_nested = Vec::new();
         if let Ok(source) = &job.source {
@@ -1134,18 +1172,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         Ok(source) => {
                             convert::convert_with_dialect(source, false, false, mode, false)
                         }
-                        Err(error) => Conversion {
-                            traits: Default::default(),
-                            rust: String::new(),
-                            main: false,
-                            findings: vec![convert::Finding::simple(
-                                1,
-                                Disposition::Rejected,
-                                format!("Cannot read source as UTF-8: {error}."),
-                            )],
-                            modules: Vec::new(),
-                            module_refs: Vec::new(),
-                        },
+                        Err(error) => unreadable_source(error),
                     };
                     if let Ok(source) = &source {
                         let mut lazy_idx: Option<convert::LineIndex> = None;
@@ -1415,7 +1442,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         let file_dir = relative.parent().unwrap_or(Path::new(""));
         let submod_dir = module_dir(&relative, crate_root, path_loaded.contains(&relative));
         let module_refs = std::mem::take(&mut converted.module_refs);
-        let mut non_ascii_mod_paths: Vec<(Vec<String>, String)> = Vec::new();
+        let mut non_ascii_mod_paths = Vec::new();
         for mref in module_refs {
             match mref {
                 ModuleRef::Standard {
@@ -1507,7 +1534,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 .map(slash)
                                 .filter(|s| !s.is_empty() && !s.chars().any(char::is_control));
                             if let Some(rel_path) = rel_str {
-                                non_ascii_mod_paths.push((display_path, rel_path.clone()));
+                                non_ascii_mod_paths.push((
+                                    display_path,
+                                    rel_path.clone(),
+                                    converted.findings.len(),
+                                ));
                                 push_finding(
                                     &mut converted.findings,
                                     line,
@@ -1727,7 +1758,12 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 .iter()
                 .any(|f| f.disposition == Disposition::Rejected)
         {
-            match convert::insert_mod_path_attrs(&converted.rust, &non_ascii_mod_paths) {
+            match convert::insert_mod_path_attrs(
+                &converted.rust,
+                &non_ascii_mod_paths,
+                &mut converted.output_lines,
+                &mut converted.findings,
+            ) {
                 Ok(updated) => converted.rust = updated,
                 Err(error) => {
                     push_finding(
@@ -1752,6 +1788,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             failed |= finding.disposition == Disposition::Rejected;
             let entry = Entry {
                 file: display_slash.clone(),
+                output: (!converted.rust.is_empty()).then(|| {
+                    let line = finding
+                        .output_line
+                        .or_else(|| converted.output_lines.get(finding.line - 1).copied())
+                        .unwrap_or(finding.line);
+                    (slash(&target), line)
+                }),
                 line: Some(finding.line),
                 col: finding.col,
                 snippet: finding.snippet,
@@ -1902,11 +1945,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let file = slash(&sub_root.join("BUILD.bazel"));
                     let entry = Entry::located(
                         file.clone(),
-                        Some(1),
+                        Some(err.line),
                         None,
                         None,
                         "rejected",
-                        format!("Cannot read nested BUILD.bazel as UTF-8: {err}."),
+                        format!("Cannot read nested BUILD.bazel as UTF-8: {}.", err.message),
                         Some(format!("Re-save `{file}` as valid UTF-8 and retry.")),
                     );
                     push_report_entry(&mut entries, &file, &entry);
@@ -1933,6 +1976,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
                 let prefixed = format!("{sub_prefix}/{}", entry.file);
                 entry.file = prefixed.clone();
+                if let Some((path, _)) = &mut entry.output {
+                    *path = format!("crates/{name}/src/{path}");
+                }
                 if entry.line.is_some() {
                     push_report_entry(&mut entries, &prefixed, &entry);
                 }

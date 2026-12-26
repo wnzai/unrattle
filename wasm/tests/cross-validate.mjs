@@ -172,6 +172,24 @@ try {
   let cargoRuns = 0;
   const failures = [];
 
+  // A path attribute inserts two lines at a line start, and none after
+  // another declaration. Each file has its own independent line mapping.
+  for (const [separator, expected] of [['\n', 8], [' ', 5]]) {
+    const result = JSON.parse(bindings.migrate([
+      'src/main.rt', '#![dialect(Rust)]\nmod 数学;' + separator + 'mod 工具;\nfn main() -> u8 { 0 }\n',
+      'src/数学.rt', 'pub fn x() {}\n',
+      'src/工具.rt', 'pub fn y() {}\n',
+    ], true, 'paths', undefined, 'checked'));
+    const targets = result.entries.map((entry, i) => [entry, result.output_targets[i]]);
+    const exit = targets.find(([entry]) => entry.message.includes('numeric main exit status'));
+    const paths = targets.filter(([entry]) => entry.message.startsWith('Added #[path'));
+    if (!result.write || exit[0].line !== (separator === ' ' ? 3 : 4)
+        || exit[1][0] !== 'main.rs' || exit[1][1] !== expected
+        || paths.length !== 2 || paths[0][1][1] !== 2 || paths[1][1][1] !== (separator === ' ' ? 4 : 5)) {
+      throw Error('Incorrect generated output targets for ' + JSON.stringify(targets));
+    }
+  }
+
   for (const tc of cases) {
     const directory = fs.statSync(tc.input).isDirectory();
     const rel = directory ? walk(tc.input) : [path.basename(tc.input)];

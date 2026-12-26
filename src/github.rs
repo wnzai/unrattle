@@ -487,12 +487,12 @@ fn github_raw_headers(token: Option<&str>) -> Vec<String> {
     headers
 }
 
-pub fn download_file(url: &str) -> Result<String, Failure> {
+pub fn download_file(url: &str) -> Result<Vec<u8>, Failure> {
     let token = env_github_token();
     fetch_file(url, "=https", token.as_deref())
 }
 
-fn fetch_file(url: &str, protocol: &str, token: Option<&str>) -> Result<String, Failure> {
+fn fetch_file(url: &str, protocol: &str, token: Option<&str>) -> Result<Vec<u8>, Failure> {
     let headers = github_raw_headers(token);
     let resp = http_get(url, protocol, &headers, FILE_LIMIT, 30)?;
     if let Some(err) = check_rate_limit(&resp, token.is_some()) {
@@ -504,7 +504,7 @@ fn fetch_file(url: &str, protocol: &str, token: Option<&str>) -> Result<String, 
             resp.status
         )));
     }
-    String::from_utf8(resp.body).map_err(|_| Failure("expected UTF-8 source".into()))
+    Ok(resp.body)
 }
 
 fn fetch_raw_bytes(

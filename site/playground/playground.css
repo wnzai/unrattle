@@ -82,7 +82,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 #download{font-weight:650;font-size:.86rem;min-height:40px;padding:.45rem 1rem}
 #download:not(:disabled){background:var(--fg);color:var(--bg);border-color:var(--fg)}#download:not(:disabled):hover{opacity:.86;border-color:var(--fg)}
 #tab-source{display:none}
-.status{margin:0 1.25rem;padding:.5rem 0;font-size:.84rem;color:var(--mut);min-height:2rem}
+.status{margin:0 1.25rem;padding:.5rem 0;font-size:.84rem;color:var(--mut);min-height:2rem;overflow-wrap:anywhere}
 .status.bad{color:var(--bad)}.status.ok{color:var(--ok)}
 #recovery:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:0 1.25rem}
 .panes{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:.5rem 1.25rem 1rem;min-height:0}
@@ -187,11 +187,11 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .problems li.review.selected{background:var(--acc-soft);box-shadow:inset 3px 0 var(--acc)}
 .problems .entry-main{min-width:0;flex:1}
 .problems .entry-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .35rem}
-.problems .entry-loc{font-weight:700;color:var(--bad);white-space:nowrap}
+.problems .entry-loc{font-weight:700;color:var(--bad);overflow-wrap:anywhere}
 .problems li.review .entry-loc{color:var(--acc)}
 .problems .entry-col{color:var(--mut);font-weight:500}
 .problems .entry-msg{color:var(--fg);overflow-wrap:anywhere}
-.problems .entry-snippet{display:block;margin-top:.22rem;padding:.16rem .45rem;border-radius:6px;background:var(--code);color:var(--fg);border:1px solid var(--line);font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.problems .entry-snippet{display:block;margin-top:.22rem;padding:.16rem .45rem;border-radius:6px;background:var(--code);color:var(--fg);border:1px solid var(--line);font-size:.72rem;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
 .problems .entry-fix{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .5rem;margin-top:.26rem;padding:.24rem .48rem;border-radius:7px;background:var(--panel);border:1px solid var(--line);font:.73rem/1.4 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg)}
 .problems .entry-fix-text{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
 .problems .entry-fix-label{font:700 .68rem/1 var(--mono);text-transform:uppercase;letter-spacing:.03em;color:var(--bad);margin-right:.35rem}

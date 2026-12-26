@@ -705,9 +705,7 @@ function showStars(count) {
     }
   } catch {}
   try {
-    const res = await fetch('https://api.github.com/repos/wnzai/unrattle', {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
+    const res = await fetch('./playground/repository.json');
     if (!res.ok) return;
     const data = await res.json();
     if (typeof data.stargazers_count === 'number') {
