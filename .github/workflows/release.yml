@@ -151,9 +151,9 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - Add `export PATH="$HOME/.local/bin:$PATH"` and shell-profile persistence guidance directly under the first-screen install command across all 8 READMEs and the website install section so fresh environments work out of the box.
-          - Align all 8 READMEs with `unrattle --help` and `src/github.rs`: `/tree/<ref>/<dir>` fetches only needed files via GitHub API + `raw.githubusercontent.com` (60/hr anonymous, `GITHUB_TOKEN` raises limit), while `codeload.github.com` ZIP (≤ 256 MiB) is used for repository root URLs.
-          - Refine CLI next-step prompts (`convert --run` no longer repeats `cd ... && cargo run` after `cargo run: OK`; `unrattle new <dir>` now suggests `unrattle convert <dir> --run`) and reword the Playground readiness badge across all 8 languages (`可转换` / `可轉換` / `convertible` / `konvertierbar` instead of `可直编` / `可直編`) so syntax conversion is never conflated with compilation or formal proofs.
+          - **Hot-path performance & streaming AST (#57):** single-pass `TokenKind` streaming scanner, item-by-item `syn::Item` parsing, zero-copy `convert_owned_with_dialect`, borrowed readiness JSON serialization, `O(N)` `#[path]` worklist, iterative 3-color cycle DFS, and LPT multi-file parallel scheduling (measured on macOS arm64: **-44.2%** peak RSS on `single_5k_lines`, **-16.1%** skewed multi-file latency, **5.7×–16.5×** faster on pathological inputs, **-4.5% to -5.6%** single-threaded WASM latency).
+          - **Stack safety (`DepthTracker`, limit 128) & diagnostic fixes (#57):** reject deeply nested delimiters, generics, and unary prefix chains with structured `file:line` diagnostics instead of WASM traps or CLI stack overflows; align CLI/WASM `usize` contract bounds to `u32::MAX`; preserve leading inner doc comments in `--checked` mode; isolate nested `async fn`/sync `fn`/`async` closures in `Send` scans; and fix post-shebang line offsets, multi-byte `dyn Trait` columns, raw C-strings, raw identifiers, and BOM stripping.
+          - **Documentation (#56):** calibrate documented package sizes across all 8 READMEs, `site/index.html`, and `site/home.js`.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
