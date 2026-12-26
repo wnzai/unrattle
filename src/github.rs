@@ -399,8 +399,7 @@ pub(crate) fn http_get_with_timeouts(
     let resp = parse_http_response(&raw)?;
     if resp.body.len() as u64 > max_body_bytes {
         return Err(Failure(format!(
-            "GitHub response exceeds {} byte limit",
-            max_body_bytes
+            "GitHub response exceeds {max_body_bytes} byte limit"
         )));
     }
     Ok(resp)

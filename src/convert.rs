@@ -188,7 +188,7 @@ fn tokens(source: &str) -> Vec<Token<'_>> {
     let mut offset = 0;
     if let Some(rest) = source.strip_prefix("#!") {
         let first = rustc_lexer::tokenize(rest).find(|token| !trivia(token.kind));
-        if !first.is_some_and(|token| token.kind == TokenKind::OpenBracket) {
+        if first.is_none_or(|token| token.kind != TokenKind::OpenBracket) {
             offset = source.find('\n').unwrap_or(source.len());
         }
     }
@@ -387,7 +387,7 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
     let mut offset = 0;
     if let Some(rest) = source.strip_prefix("#!") {
         let first = rustc_lexer::tokenize(rest).find(|token| !trivia(token.kind));
-        if !first.is_some_and(|token| token.kind == TokenKind::OpenBracket) {
+        if first.is_none_or(|token| token.kind != TokenKind::OpenBracket) {
             offset = source.find('\n').unwrap_or(source.len());
         }
     }
