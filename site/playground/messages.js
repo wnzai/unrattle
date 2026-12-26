@@ -74,6 +74,15 @@ export const TEXT = {
     "tagLowered": "lowered",
     "tagRetained": "retained",
     "collapseList": "Collapse diagnostics",
+    "fixLabel": "Fix",
+    "nextLabel": "Next",
+    "copyFix": "Copy fix",
+    "copiedFix": "Copied fix guidance.",
+    "filterAll": "All",
+    "filterBlocked": "Blocked",
+    "filterAttention": "Attention",
+    "filterClean": "Clean",
+    "noMatchingFiles": "No files match this filter.",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -167,6 +176,15 @@ export const TEXT = {
     "tagLowered": "已降级",
     "tagRetained": "已保留",
     "collapseList": "收起诊断列表",
+    "fixLabel": "修复建议",
+    "nextLabel": "验证建议",
+    "copyFix": "复制建议",
+    "copiedFix": "已复制修复建议。",
+    "filterAll": "全部",
+    "filterBlocked": "阻断",
+    "filterAttention": "待确认",
+    "filterClean": "通过",
+    "noMatchingFiles": "当前筛选下无文件。",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -260,6 +278,15 @@ export const TEXT = {
     "tagLowered": "已降級",
     "tagRetained": "已保留",
     "collapseList": "收合診斷清單",
+    "fixLabel": "修復建議",
+    "nextLabel": "驗證建議",
+    "copyFix": "複製建議",
+    "copiedFix": "已複製修復建議。",
+    "filterAll": "全部",
+    "filterBlocked": "阻斷",
+    "filterAttention": "待確認",
+    "filterClean": "通過",
+    "noMatchingFiles": "目前篩選下無檔案。",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -353,6 +380,15 @@ export const TEXT = {
     "tagLowered": "変換済",
     "tagRetained": "保持",
     "collapseList": "診断リストを折りたたむ",
+    "fixLabel": "修正案",
+    "nextLabel": "確認",
+    "copyFix": "修正案をコピー",
+    "copiedFix": "修正ガイドをコピーしました。",
+    "filterAll": "すべて",
+    "filterBlocked": "課題",
+    "filterAttention": "要確認",
+    "filterClean": "正常",
+    "noMatchingFiles": "一致するファイルがありません。",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -446,6 +482,15 @@ export const TEXT = {
     "tagLowered": "변환됨",
     "tagRetained": "유지됨",
     "collapseList": "진단 목록 접기",
+    "fixLabel": "해결 가이드",
+    "nextLabel": "확인",
+    "copyFix": "가이드 복사",
+    "copiedFix": "수정 가이드를 복사했습니다.",
+    "filterAll": "전체",
+    "filterBlocked": "차단",
+    "filterAttention": "확인",
+    "filterClean": "통과",
+    "noMatchingFiles": "일치하는 파일이 없습니다.",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -539,6 +584,15 @@ export const TEXT = {
     "tagLowered": "adaptado",
     "tagRetained": "conservado",
     "collapseList": "Contraer diagnósticos",
+    "fixLabel": "Solución",
+    "nextLabel": "Siguiente",
+    "copyFix": "Copiar guía",
+    "copiedFix": "Guía de corrección copiada.",
+    "filterAll": "Todos",
+    "filterBlocked": "Bloqueados",
+    "filterAttention": "Atención",
+    "filterClean": "Limpios",
+    "noMatchingFiles": "No hay archivos en este filtro.",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -632,6 +686,15 @@ export const TEXT = {
     "tagLowered": "umgeschrieben",
     "tagRetained": "beibehalten",
     "collapseList": "Diagnoseliste einklappen",
+    "fixLabel": "Fix",
+    "nextLabel": "Prüfen",
+    "copyFix": "Fix kopieren",
+    "copiedFix": "Fix-Hinweis kopiert.",
+    "filterAll": "Alle",
+    "filterBlocked": "Blockiert",
+    "filterAttention": "Prüfen",
+    "filterClean": "Bereit",
+    "noMatchingFiles": "Keine passenden Dateien.",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -725,6 +788,15 @@ export const TEXT = {
     "tagLowered": "converti",
     "tagRetained": "conservé",
     "collapseList": "Replier la liste",
+    "fixLabel": "Correctif",
+    "nextLabel": "Vérifier",
+    "copyFix": "Copier",
+    "copiedFix": "Correctif copié.",
+    "filterAll": "Tous",
+    "filterBlocked": "Bloqués",
+    "filterAttention": "À vérifier",
+    "filterClean": "Prêts",
+    "noMatchingFiles": "Aucun fichier pour ce filtre.",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };

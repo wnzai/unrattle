@@ -93,6 +93,15 @@
         <select id="file" aria-label="File"></select>
       </div>
     </div>
+    <div id="file-bar" class="file-bar" hidden>
+      <div class="file-filters" id="file-filters" role="group" aria-label="Filter files by status">
+        <button type="button" class="filter-chip" data-filter="all" aria-pressed="true"></button>
+        <button type="button" class="filter-chip bad" data-filter="blocked" aria-pressed="false"></button>
+        <button type="button" class="filter-chip info" data-filter="attention" aria-pressed="false"></button>
+        <button type="button" class="filter-chip ok" data-filter="clean" aria-pressed="false"></button>
+      </div>
+      <div class="file-list" id="file-list" role="list"></div>
+    </div>
     <div class="editor">
       <pre class="gutter" id="gutter" aria-hidden="true"></pre>
       <div class="code">

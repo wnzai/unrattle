@@ -111,7 +111,7 @@
 
     <rect x="338" y="0" width="170" height="36" rx="10" fill="#141419" stroke="#ffffff" stroke-opacity="0.1"/>
     <text x="352" y="16" class="mono" font-size="13" font-weight="700" fill="#f4f4f8">690 crates · 3.92s</text>
-    <text x="352" y="29" class="sans" font-size="10.5" fill="#8e8e9e">76,595 lines · 239KB WASM</text>
+    <text x="352" y="29" class="sans" font-size="10.5" fill="#8e8e9e">76,595 lines · 222KB WASM</text>
   </g>
 </g>
 

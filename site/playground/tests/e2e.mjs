@@ -137,11 +137,23 @@ try {
   await until(`window.__copiedMd.includes('# UnRattle Migration Readiness')`, 'copy readiness Markdown report');
   check(await js(`window.__copiedMd.includes('100%') && window.__copiedMd.includes('## Automated rewrites')`), 'copied Markdown readiness report has metrics and grouped rewrites');
 
-  // 2. Example switch, including a multi-file crate.
+  // 2. Example switch, including a multi-file crate + file status filter strip + linked output jump.
   await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
   await until(`document.getElementById('status').textContent.includes('4 source file(s) convertible')`, 'modules example');
   check(await js(`document.getElementById('file').options.length`) === 4, 'multi-file example lists 4 files');
   check((await js(`document.getElementById('out').textContent`)).includes('// ===== src/geometry/mod.rs ====='), 'shows every generated file');
+  check(await js(`!document.getElementById('file-bar').hidden && document.querySelectorAll('#file-list .file-chip').length === 4`), 'shows multi-file status bar with 4 file chips');
+  await js(`document.querySelector('#file-filters button[data-filter="clean"]').click()`);
+  check(await js(`document.querySelectorAll('#file-list .file-chip.status-clean').length === 1 && document.querySelector('#file-list .file-chip').dataset.file === 'src/geometry/shapes.rs'`), 'Clean filter narrows multi-file list to untouched .rs file');
+  await js(`document.querySelector('#file-list .file-chip').click()`);
+  check(await js(`document.getElementById('file').value === 'src/geometry/shapes.rs' && document.getElementById('input').value.includes('impl Area for Square')`), 'clicking file chip switches source editor and file select');
+  await js(`document.querySelector('#file-filters button[data-filter="all"]').click()`);
+  await js(`document.getElementById('readiness-reviews').click()`);
+  await until(`document.querySelector('#problems li[data-file="src/report.rt"]')`, 'modules review entry for src/report.rt');
+  await js(`document.querySelector('#problems li[data-file="src/report.rt"]').click()`);
+  await until(`document.getElementById('file').value === 'src/report.rt' && document.getElementById('generated').value === 'report.rs' && document.querySelector('#out .out-ln.out-jump-target')?.dataset.line === '1'`, 'clicking diagnostic syncs source and linked generated output file + line');
+  check(await js(`document.querySelector('#out-gutter .g-ln.jump-target')?.dataset.line === '1'`), 'linked output gutter highlights matching target line');
+  await js(`document.getElementById('readiness-collapse').click()`);
 
   // 3. Mode switch: contract example is rejected in strict, still rejected in checked (non-equality), reported in audit.
   await js(`(() => { const s = document.getElementById('example'); s.value = 'rejected/contract'; s.dispatchEvent(new Event('change')); })()`);
@@ -240,13 +252,25 @@ try {
   await until(`document.getElementById('status').classList.contains('ok')`, 'edited code converts');
   check(await js(`document.querySelectorAll('#highlight .ln.bad').length`) === 0, 'editing to valid code clears highlights');
 
-  // Attribute-injection guard: quotes and attribute bait in Rattle attributes must stay escaped inside data-key/HTML.
+  // Attribute-injection guard: quotes and attribute bait in Rattle attributes must stay escaped inside data-key/HTML,
+  // and one-click Copy fix copies the exact suggestion without triggering row navigation or XSS.
+  await js(`(() => {
+    window.__copiedFix = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => { window.__copiedFix = text; } },
+    });
+  })()`);
   await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\n#[total( hidden onclick="alert(1)" data-x=\\'1\\' )]\\nfn main() {}\\n'; a.dispatchEvent(new Event('input')); })()`);
   await until(`document.getElementById('status').classList.contains('bad') && document.querySelectorAll('#problems li').length >= 1`, 'attribute bait rejected');
   check(await js(`(() => {
     const li = document.querySelector('#problems li');
-    return !!li && !li.hidden && !li.hasAttribute('hidden') && !li.hasAttribute('onclick') && !li.hasAttribute('data-x') && li.dataset.key.includes('hidden');
-  })()`), 'attribute bait in diagnostics cannot inject hidden/onclick/data-x attributes onto li');
+    const fixBtn = li?.querySelector('.entry-fix-copy');
+    return !!li && !!fixBtn && !li.hidden && !li.hasAttribute('hidden') && !li.hasAttribute('onclick') && !li.hasAttribute('data-x') && li.dataset.key.includes('hidden');
+  })()`), 'attribute bait in diagnostics cannot inject hidden/onclick/data-x attributes onto li and renders Copy fix');
+  await js(`document.querySelector('#problems li .entry-fix-copy').click()`);
+  await until(`window.__copiedFix.includes('Remove') && window.__copiedFix.includes('#[total(')`, 'Copy fix copies exact remediation text');
+  check(await js(`!document.querySelector('#problems li.selected')`), 'clicking Copy fix does not trigger row jump/selection');
   await js(`document.querySelector('#problems li').click()`);
   await until(`document.querySelector('#problems li.selected')?.getAttribute('aria-current') === 'true'`, 'select attribute-bait diagnostic');
   await js(`document.getElementById('readiness-blockers').click(); document.getElementById('readiness-blockers').click();`);

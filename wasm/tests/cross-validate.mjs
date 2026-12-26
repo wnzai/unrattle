@@ -159,6 +159,14 @@ try {
     'sub_lib/BUILD.bazel': 'rattle_library(name = "sub_lib", deps = ["//library/std"])\n',
     'sub_lib/src/lib.rt': '#![dialect(Rust)]\npub fn v() -> u8 { 5 }\n',
   }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('match', {
+    'src/main.rt': '#![dialect(Rust)]\nmod r#match;\n#[cfg(test)]\nmod テスト;\n/// Doc comment on checked fn.\nfn seven(x: u8) -> u8\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{ x }\nfn main() { assert_eq!(seven(7) + r#match::val(), 10); }\n',
+    'src/match.rt': 'pub fn val() -> u8 { 3 }\n',
+    'src/テスト.rt': '#[test]\nfn ok() { assert_eq!(super::seven(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('missing_cfg_test', {
+    'src/main.rt': '#![dialect(Rust)]\n#[cfg(test)]\nmod missing_tests;\nfn main() {}\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;
@@ -212,6 +220,21 @@ try {
       if (reportRejected !== entryRejected) {
         problems.push(`rejected entries ${entryRejected} vs MIGRATION.md ${reportRejected}`);
       }
+      const jsonOut = path.join(tmp, `json-${runs}`);
+      const jsonArgs = ['convert', tc.input, '--out', jsonOut, '--json', ...(mode === 'strict' ? [] : [`--${mode}`])];
+      const jsonRun = spawnSync(cli, jsonArgs, { encoding: 'utf8' });
+      if ((jsonRun.status === 0) !== result.write) {
+        problems.push(`--json exit ${jsonRun.status} vs write ${result.write}`);
+      } else {
+        const cliJson = JSON.parse(jsonRun.stdout);
+        if (JSON.stringify(cliJson.entries) !== JSON.stringify(result.entries)) {
+          problems.push('--json entries differ from WASM');
+        }
+        if (JSON.stringify(cliJson.readiness) !== JSON.stringify(result.readiness)) {
+          problems.push('--json readiness differs from WASM');
+        }
+      }
+      fs.rmSync(jsonOut, { recursive: true, force: true });
 
       if (result.write && tc.cargoModes?.includes(mode)) {
         cargoRuns++;

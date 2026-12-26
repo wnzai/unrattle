@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, extension, push_json_quoted, slash};
+use unrattle::project::{
+    self, Input, SourceFile, extension, push_entries_json, push_json_quoted, push_readiness_json,
+    slash,
+};
 use zip_read::{Limits, ZipArchive};
 
 #[derive(Clone, Copy, Default)]
@@ -530,22 +533,9 @@ fn print_convert_json(
     }
     json.push_str(",\"summary\":");
     push_json_quoted(&mut json, &migration.summary);
-    let _ = write!(
-        json,
-        ",\"counts\":{:?},\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
-        migration.counts,
-        readiness.ready_to_compile,
-        readiness.convertible_files,
-        readiness.blocked_files,
-        readiness.total_source_files,
-        readiness.proof_files,
-        readiness.project_issues,
-        readiness.convertible_pct,
-        readiness.review_items,
-        readiness.blocker_items,
-    );
-    push_json_quoted(&mut json, &md);
-    json.push_str("},\"files\":[");
+    let _ = write!(json, ",\"counts\":{:?},\"readiness\":", migration.counts);
+    push_readiness_json(&mut json, readiness, &md);
+    json.push_str(",\"files\":[");
     for (idx, (p, _)) in migration.files.iter().enumerate() {
         if idx > 0 {
             json.push(',');
@@ -559,39 +549,9 @@ fn print_convert_json(
         }
         push_json_quoted(&mut json, &slash(p));
     }
-    json.push_str("],\"entries\":[");
-    for (idx, entry) in migration.entries.iter().enumerate() {
-        if idx > 0 {
-            json.push(',');
-        }
-        json.push_str("{\"file\":");
-        push_json_quoted(&mut json, &entry.file);
-        json.push_str(",\"line\":");
-        match entry.line {
-            Some(line) => {
-                let _ = write!(json, "{line}");
-            }
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"col\":");
-        match entry.col {
-            Some(col) => {
-                let _ = write!(json, "{col}");
-            }
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"snippet\":");
-        match &entry.snippet {
-            Some(snippet) => push_json_quoted(&mut json, snippet),
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"label\":");
-        push_json_quoted(&mut json, entry.label);
-        json.push_str(",\"message\":");
-        push_json_quoted(&mut json, &entry.message);
-        json.push('}');
-    }
-    json.push_str("]}");
+    json.push_str("],\"entries\":");
+    push_entries_json(&mut json, &migration.entries);
+    json.push('}');
     println!("{json}");
 }
 
