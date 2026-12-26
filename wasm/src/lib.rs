@@ -617,5 +617,55 @@ mod tests {
         )
         .unwrap();
         assert!(pipe_res.contains("\"write\":true"), "{pipe_res}");
+
+        let else_if_5k = format!(
+            "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+            " else if true {}".repeat(5000)
+        );
+        let else_if_res = migrate_json(
+            &["main.rt".into(), else_if_5k],
+            false,
+            "else_if_5k",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            else_if_res.contains("\"write\":false") && else_if_res.contains("stack-safety limit"),
+            "{else_if_res}"
+        );
+
+        for (label, src) in [
+            (
+                "match_range_or_150",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> u8 {{ match x {{ {} => 1, _ => 0 }} }}\n",
+                    (0..150)
+                        .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
+            (
+                "if_let_chain_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {{ if {} {{ v == 1 }} else {{ false }} }}\n",
+                    vec!["let Some(v) = x"; 140].join(" && ")
+                ),
+            ),
+            (
+                "qself_const_lt_130",
+                format!(
+                    "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn f() -> [bool; 130] {{ [{}] }}\n",
+                    (0..130)
+                        .map(|i| format!("<u32 as Val>::N < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        ] {
+            let res = migrate_json(&["main.rt".into(), src], false, label, None, "strict").unwrap();
+            assert!(res.contains("\"write\":true"), "{label}: {res}");
+        }
     }
 }

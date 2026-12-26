@@ -313,6 +313,8 @@ struct DepthScalars {
     in_closure_params: bool,
     closure_param_delim: usize,
     or_started_after_expr: bool,
+    dot_started_after_expr: bool,
+    prev_was_else: bool,
     skip_next_lt: bool,
     prev_kind: TokenKind,
     prev2_kind: TokenKind,
@@ -327,16 +329,33 @@ struct DepthScalars {
 }
 
 #[derive(Clone, Copy)]
+struct AngleEntry {
+    delim: usize,
+    saved_in_type_context: bool,
+    saved_in_as_type: bool,
+    saved_as_delim: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExprTailKind {
+    ClosureOrJump,
+    Range,
+    Assign,
+}
+
+#[derive(Clone, Copy)]
 struct DepthSnapshot {
     scalars: DepthScalars,
     angle_len: usize,
     expr_tail_len: usize,
+    else_if_len: usize,
 }
 
 struct DepthTracker {
     s: DepthScalars,
-    angle_stack: Vec<usize>,
-    expr_tail_stack: Vec<usize>,
+    angle_stack: Vec<AngleEntry>,
+    expr_tail_stack: Vec<(usize, ExprTailKind)>,
+    else_if_stack: Vec<usize>,
 }
 
 impl DepthTracker {
@@ -361,6 +380,8 @@ impl DepthTracker {
                 in_closure_params: false,
                 closure_param_delim: 0,
                 or_started_after_expr: false,
+                dot_started_after_expr: false,
+                prev_was_else: false,
                 skip_next_lt: false,
                 prev_kind: TokenKind::Unknown,
                 prev2_kind: TokenKind::Unknown,
@@ -375,6 +396,7 @@ impl DepthTracker {
             },
             angle_stack: Vec::new(),
             expr_tail_stack: Vec::new(),
+            else_if_stack: Vec::new(),
         }
     }
 
@@ -384,6 +406,7 @@ impl DepthTracker {
             scalars: self.s,
             angle_len: self.angle_stack.len(),
             expr_tail_len: self.expr_tail_stack.len(),
+            else_if_len: self.else_if_stack.len(),
         }
     }
 
@@ -392,6 +415,7 @@ impl DepthTracker {
         self.s = snap.scalars;
         self.angle_stack.truncate(snap.angle_len);
         self.expr_tail_stack.truncate(snap.expr_tail_len);
+        self.else_if_stack.truncate(snap.else_if_len);
     }
 
     #[inline]
@@ -420,9 +444,21 @@ impl DepthTracker {
             kind == TokenKind::Gt && s.prev_kind == TokenKind::Eq && s.prev_end == start;
 
         // Track recursive prefix/alternating syntax chains (`&mut`, `&'a`, `*const`,
-        // `*mut`, `return`, `break`, `||`, `|params|`, `!`, `-`).
+        // `*mut`, `return`, `break`, `||`, `|params|`, `!`, `-`, `else if`).
+        let is_else_ident = kind == TokenKind::Ident && &source[start..end] == "else";
+        if s.prev_kind == TokenKind::CloseBrace && !is_else_ident && kind != TokenKind::OpenBrace {
+            while self
+                .else_if_stack
+                .last()
+                .is_some_and(|&d| d >= s.delim_depth)
+            {
+                self.else_if_stack.pop();
+            }
+        }
+
         let mut next_expr_end = false;
         let mut next_prim_ident = false;
+        let mut next_was_else = false;
 
         match kind {
             TokenKind::And | TokenKind::Star | TokenKind::Not | TokenKind::Minus => {
@@ -436,6 +472,7 @@ impl DepthTracker {
             TokenKind::Ident => {
                 let text = &source[start..end];
                 next_prim_ident = is_primitive_type_ident(text);
+                next_was_else = text == "else";
                 let continues_prefix = matches!(
                     text,
                     "mut"
@@ -448,8 +485,12 @@ impl DepthTracker {
                         | "unsafe"
                         | "extern"
                 );
+                if text == "if" && s.prev_was_else {
+                    self.else_if_stack.push(s.delim_depth);
+                }
                 if matches!(text, "return" | "break") {
-                    self.expr_tail_stack.push(s.delim_depth);
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::ClosureOrJump));
                 } else if !s.in_closure_params && !continues_prefix {
                     s.prefix_chain = 0;
                 }
@@ -497,12 +538,14 @@ impl DepthTracker {
                     s.in_closure_params = false;
                     s.in_type_context = false;
                     s.in_as_type = false;
-                    self.expr_tail_stack.push(s.delim_depth);
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::ClosureOrJump));
                 } else if is_double_or {
                     // Boolean `||` when preceded by an expression; empty closure `||` otherwise.
                     s.in_closure_params = false;
                     if !s.or_started_after_expr {
-                        self.expr_tail_stack.push(s.delim_depth);
+                        self.expr_tail_stack
+                            .push((s.delim_depth, ExprTailKind::ClosureOrJump));
                     } else {
                         s.prefix_chain = 0;
                     }
@@ -513,6 +556,15 @@ impl DepthTracker {
                 } else if !s.in_closure_params {
                     s.or_started_after_expr = true;
                     s.prefix_chain = 0;
+                    // Single `|` after an expression/pattern (e.g. `0..=1 | 2..=3`) closes
+                    // any open range tail at the current delimiter depth.
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::Range)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
                 }
             }
             TokenKind::Gt if is_arrow_gt => {
@@ -573,7 +625,7 @@ impl DepthTracker {
                     while self
                         .angle_stack
                         .last()
-                        .is_some_and(|&d| d >= s.delim_depth - 1)
+                        .is_some_and(|e| e.delim >= s.delim_depth - 1)
                     {
                         self.angle_stack.pop();
                     }
@@ -581,22 +633,33 @@ impl DepthTracker {
                 while self
                     .expr_tail_stack
                     .last()
-                    .is_some_and(|&d| d >= s.delim_depth - 1)
+                    .is_some_and(|&(d, _)| d >= s.delim_depth - 1)
                 {
                     self.expr_tail_stack.pop();
                 }
             }
             TokenKind::CloseParen | TokenKind::CloseBracket => {
                 s.delim_depth = s.delim_depth.saturating_sub(1);
-                while self.angle_stack.last().is_some_and(|&d| d > s.delim_depth) {
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim > s.delim_depth)
+                {
                     self.angle_stack.pop();
                 }
                 while self
                     .expr_tail_stack
                     .last()
-                    .is_some_and(|&d| d > s.delim_depth)
+                    .is_some_and(|&(d, _)| d > s.delim_depth)
                 {
                     self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.else_if_stack.pop();
                 }
                 if s.in_as_type && s.delim_depth < s.as_delim {
                     s.in_as_type = false;
@@ -627,15 +690,26 @@ impl DepthTracker {
                 s.in_let_decl = false;
                 s.in_closure_params = false;
                 s.arrow_chain = 0;
-                while self.angle_stack.last().is_some_and(|&d| d > s.delim_depth) {
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim > s.delim_depth)
+                {
                     self.angle_stack.pop();
                 }
                 while self
                     .expr_tail_stack
                     .last()
-                    .is_some_and(|&d| d > s.delim_depth)
+                    .is_some_and(|&(d, _)| d > s.delim_depth)
                 {
                     self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.else_if_stack.pop();
                 }
             }
             TokenKind::Semi => {
@@ -648,19 +722,33 @@ impl DepthTracker {
                 s.in_fn_params = false;
                 s.in_closure_params = false;
                 s.arrow_chain = 0;
-                while self.angle_stack.last().is_some_and(|&d| d >= s.delim_depth) {
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim >= s.delim_depth)
+                {
                     self.angle_stack.pop();
                 }
                 while self
                     .expr_tail_stack
                     .last()
-                    .is_some_and(|&d| d >= s.delim_depth)
+                    .is_some_and(|&(d, _)| d >= s.delim_depth)
                 {
                     self.expr_tail_stack.pop();
                 }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.else_if_stack.pop();
+                }
             }
             TokenKind::Comma => {
-                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
                 if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
                     s.in_as_type = false;
                     s.in_type_context = false;
@@ -671,9 +759,16 @@ impl DepthTracker {
                 while self
                     .expr_tail_stack
                     .last()
-                    .is_some_and(|&d| d >= s.delim_depth)
+                    .is_some_and(|&(d, _)| d >= s.delim_depth)
                 {
                     self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.else_if_stack.pop();
                 }
             }
             TokenKind::Lt => {
@@ -700,14 +795,22 @@ impl DepthTracker {
                         let after_ident =
                             matches!(s.prev_kind, TokenKind::Ident | TokenKind::RawIdent)
                                 && !(s.in_as_type && s.prev_was_prim_ident);
-                        let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                        let in_open_angle = self
+                            .angle_stack
+                            .last()
+                            .is_some_and(|e| e.delim == s.delim_depth);
                         let is_qself_or_prefix_angle = !s.prev_was_expr_end;
                         if is_turbofish
                             || is_qself_or_prefix_angle
                             || ((s.in_type_context || in_open_angle) && after_ident)
                             || (s.in_type_context && s.prev_kind == TokenKind::Lt)
                         {
-                            self.angle_stack.push(s.delim_depth);
+                            self.angle_stack.push(AngleEntry {
+                                delim: s.delim_depth,
+                                saved_in_type_context: s.in_type_context,
+                                saved_in_as_type: s.in_as_type,
+                                saved_as_delim: s.as_delim,
+                            });
                             if is_qself_or_prefix_angle {
                                 s.in_type_context = true;
                             }
@@ -726,24 +829,41 @@ impl DepthTracker {
                     s.in_type_context = false;
                     s.in_as_type = false;
                     s.arrow_chain = 0;
-                    while self.angle_stack.last().is_some_and(|&d| d >= s.delim_depth) {
+                    while self
+                        .angle_stack
+                        .last()
+                        .is_some_and(|e| e.delim >= s.delim_depth)
+                    {
                         self.angle_stack.pop();
                     }
                     while self
                         .expr_tail_stack
                         .last()
-                        .is_some_and(|&d| d >= s.delim_depth)
+                        .is_some_and(|&(d, _)| d >= s.delim_depth)
                     {
                         self.expr_tail_stack.pop();
                     }
-                } else if self.angle_stack.last() == Some(&s.delim_depth) {
-                    self.angle_stack.pop();
+                } else if self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth)
+                    && let Some(entry) = self.angle_stack.pop()
+                {
+                    s.in_type_context = entry.saved_in_type_context;
+                    s.in_as_type = entry.saved_in_as_type;
+                    s.as_delim = entry.saved_as_delim;
                 }
             }
             TokenKind::Dot => {
-                // `..` / `..=` range expressions are right-recursive in `syn`.
+                // Only prefix `..` / `..=` range expressions (without an expression LHS)
+                // can chain right-recursively in `syn`; infix `0..=1` ranges are non-associative.
                 if s.prev_kind == TokenKind::Dot && s.prev_end == start {
-                    self.expr_tail_stack.push(s.delim_depth);
+                    if !s.dot_started_after_expr {
+                        self.expr_tail_stack
+                            .push((s.delim_depth, ExprTailKind::Range));
+                    }
+                } else {
+                    s.dot_started_after_expr = s.prev_was_expr_end;
                 }
             }
             TokenKind::Eq => {
@@ -759,14 +879,19 @@ impl DepthTracker {
                         && s.prev_end == start
                         && s.prev2_kind != TokenKind::Gt)
                     || (s.prev_kind == TokenKind::Dot && s.prev_end == start);
-                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
-                if !is_non_assign_eq && !in_open_angle && !s.in_type_alias {
-                    self.expr_tail_stack.push(s.delim_depth);
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                let is_let_binding_eq = s.in_let_decl && s.delim_depth == s.let_delim;
+                if !is_non_assign_eq && !in_open_angle && !s.in_type_alias && !is_let_binding_eq {
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::Assign));
                 }
                 if !s.in_type_alias && !in_open_angle {
                     s.in_type_context = false;
                     s.in_as_type = false;
-                    if s.in_let_decl && s.delim_depth == s.let_delim {
+                    if is_let_binding_eq {
                         s.in_let_decl = false;
                     }
                     s.arrow_chain = 0;
@@ -785,7 +910,10 @@ impl DepthTracker {
                 }
             }
             TokenKind::Plus | TokenKind::Slash | TokenKind::Percent | TokenKind::Caret => {
-                let in_open_angle = self.angle_stack.last() == Some(&s.delim_depth);
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
                 if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
                     s.in_as_type = false;
                     s.in_type_context = false;
@@ -799,7 +927,10 @@ impl DepthTracker {
                         || s.in_fn_params
                         || s.in_closure_params
                         || s.in_type_context
-                        || self.angle_stack.last() == Some(&s.delim_depth))
+                        || self
+                            .angle_stack
+                            .last()
+                            .is_some_and(|e| e.delim == s.delim_depth))
                 {
                     s.in_type_context = true;
                 }
@@ -847,6 +978,7 @@ impl DepthTracker {
         let total = s.delim_depth
             + self.angle_stack.len()
             + self.expr_tail_stack.len()
+            + self.else_if_stack.len()
             + s.prefix_chain
             + s.arrow_chain;
         if s.overflow.is_none() && total > MAX_SYNTAX_NESTING_DEPTH {
@@ -857,6 +989,7 @@ impl DepthTracker {
         s.prev_end = end;
         s.prev_was_expr_end = next_expr_end;
         s.prev_was_prim_ident = next_prim_ident;
+        s.prev_was_else = next_was_else;
     }
 }
 
@@ -4034,6 +4167,20 @@ mod tests {
                     "a += ".repeat(500)
                 ),
             ),
+            (
+                "else_if_5000",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+                    " else if true {}".repeat(5000)
+                ),
+            ),
+            (
+                "else_if_block_cond_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+                    " else if { true } {}".repeat(200)
+                ),
+            ),
         ] {
             let res = convert(&src, true, true, Mode::Strict);
             let rej = res
@@ -4093,6 +4240,47 @@ mod tests {
                 format!(
                     "#![dialect(Rust)]\nfn f(o: Option<u8>) {{ {} }}\n",
                     "if let Some(_) = o {} ".repeat(200)
+                ),
+            ),
+            (
+                "else_if_100_allowed",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} else {{}} }}\n",
+                    " else if true {}".repeat(100)
+                ),
+            ),
+            (
+                "seq_if_else_if_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ {} }}\n",
+                    "if true {} else if false {} else {} ".repeat(200)
+                ),
+            ),
+            (
+                "match_range_or_pat_150",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> u8 {{ match x {{ {} => 1, _ => 0 }} }}\n",
+                    (0..150)
+                        .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
+            (
+                "if_let_chain_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {{ if {} {{ v == 1 }} else {{ false }} }}\n",
+                    vec!["let Some(v) = x"; 140].join(" && ")
+                ),
+            ),
+            (
+                "qself_const_lt_130",
+                format!(
+                    "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn f() -> [bool; 130] {{ [{}] }}\n",
+                    (0..130)
+                        .map(|i| format!("<u32 as Val>::N < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             ),
         ] {

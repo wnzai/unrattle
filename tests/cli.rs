@@ -2504,4 +2504,57 @@ fn pr57_review_regressions_stack_flat_shebang_docs_async_and_pipe() {
     let pipe_out = tmp.0.join("out-pipe-2k");
     success(migrate(&pipe_file, &pipe_out, None));
     success(cargo(&pipe_out, "run", &["--quiet"]));
+
+    // 7. Round-2 DepthTracker edges: 5000-deep `else if` rejects cleanly, while <= 128 `else if`,
+    //    sequential `if`s, 150-range `match` or-patterns, 140-clause Rust 2024 `if let` chains,
+    //    and 130 `<u32 as Val>::N < i` comparisons convert and pass `cargo check` + `cargo run`.
+    let else_if_5k = tmp.0.join("else_if_5000.rt");
+    fs::write(
+        &else_if_5k,
+        format!(
+            "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+            " else if true {}".repeat(5000)
+        ),
+    )
+    .unwrap();
+    let else_if_out = tmp.0.join("out-else-if-5k");
+    let else_if_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            else_if_5k.to_str().unwrap(),
+            "--out",
+            else_if_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(else_if_res.status.code(), Some(1));
+    assert!(!else_if_out.exists());
+    let else_if_stdout = String::from_utf8_lossy(&else_if_res.stdout);
+    assert!(
+        else_if_stdout.contains("\"write\":false") && else_if_stdout.contains("stack-safety limit"),
+        "{else_if_stdout}"
+    );
+
+    let r2_flat_dir = tmp.0.join("r2_flat_edges");
+    fs::create_dir_all(r2_flat_dir.join("src")).unwrap();
+    let r2_flat_src = format!(
+        "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn range_or(x: u32) -> u8 {{\n    match x {{\n        {} => 1,\n        _ => 0,\n    }}\n}}\nfn let_chain(x: Option<u8>) -> bool {{\n    if {} {{ v == 1 }} else {{ false }}\n}}\nfn qself_arr() -> [bool; 130] {{\n    [{}]\n}}\nfn seq_ifs(n: u32) -> u32 {{\n    let mut out = n;\n    if out == 0 {{ out += 1; }}{} else {{}}\n    {}\n    out\n}}\nfn main() {{\n    assert_eq!(range_or(10), 1);\n    assert!(let_chain(Some(1)));\n    assert!(qself_arr()[2]);\n    assert_eq!(seq_ifs(1), 1);\n}}\n",
+        (0..150)
+            .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        vec!["let Some(v) = x"; 140].join(" && "),
+        (0..130)
+            .map(|i| format!("<u32 as Val>::N < {i}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        " else if out == 999 {}".repeat(100),
+        "if out == 999 {} ".repeat(150),
+    );
+    fs::write(r2_flat_dir.join("src/main.rt"), r2_flat_src).unwrap();
+    let r2_flat_out = tmp.0.join("out-r2-flat");
+    success(migrate(&r2_flat_dir, &r2_flat_out, None));
+    success(cargo(&r2_flat_out, "check", &["--all-targets"]));
+    success(cargo(&r2_flat_out, "run", &["--quiet"]));
 }

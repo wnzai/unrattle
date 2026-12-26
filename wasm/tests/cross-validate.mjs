@@ -237,6 +237,26 @@ try {
     `#![dialect(Rust)]\nfn main() { let always = 1u32; let x = ${'1 | '.repeat(2000)}always; assert_eq!(x, 1); }\n`,
     { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
   );
+  addFile(
+    'alt_chain_else_if_5000.rt',
+    `#![dialect(Rust)]\nfn main() { if true {}${' else if true {}'.repeat(5000)} }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'flat_match_range_or_150.rt',
+    `#![dialect(Rust)]\nfn f(x: u32) -> u8 {\n    match x {\n        ${Array.from({ length: 150 }, (_, i) => `${i * 2}..=${i * 2 + 1}`).join(' | ')} => 1,\n        _ => 0,\n    }\n}\nfn main() { assert_eq!(f(10), 1); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addFile(
+    'flat_if_let_chain_140.rt',
+    `#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {\n    if ${Array(140).fill('let Some(v) = x').join(' && ')} { v == 1 } else { false }\n}\nfn main() { assert!(f(Some(1))); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addFile(
+    'flat_qself_const_lt_130.rt',
+    `#![dialect(Rust)]\ntrait Val { const N: u32 = 1; }\nimpl Val for u32 {}\nfn f() -> [bool; 130] {\n    [${Array.from({ length: 130 }, (_, i) => `<u32 as Val>::N < ${i}`).join(', ')}]\n}\nfn main() { assert!(f()[2]); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
 
   let runs = 0;
   let cargoRuns = 0;
