@@ -167,6 +167,96 @@ try {
   addDir('missing_cfg_test', {
     'src/main.rt': '#![dialect(Rust)]\n#[cfg(test)]\nmod missing_tests;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addFile(
+    'deep_nesting_blocks.rt',
+    `#![dialect(Rust)]\nfn main() ${'{'.repeat(350)}1;${'}'.repeat(350)}\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'deep_nesting_generics.rt',
+    `#![dialect(Rust)]\ntype T = ${'Option<'.repeat(350)}u8${'>'.repeat(350)};\nfn main() {}\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'usize_over_u32_parity.rt',
+    '#![dialect(Rust)]\nfn big(n: usize) -> usize requires { n ≡ 5000000000 } { n }\nfn main() { let _ = big(0); }\n',
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addDir('checked_inner_doc_and_unicode', {
+    'src/main.rt': '#![dialect(Rust)]\nfn 核验(数量: u8) -> u8\n    requires { 数量 ≡ 7 }\n    ensures { result ≡ 7 }\n{\n    //! Inner doc comment.\n    数量\n}\nfn main() { assert_eq!(核验(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('nested_async_fn_send', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    async fn inner() { ready().await; }\n    x = Rc::new(2u8);\n    let _ = (x, inner);\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('diamond_path_dag', {
+    'src/main.rs': 'mod left;\nmod right;\nfn main() { assert_eq!(left::shared::V + right::shared::V, 2); }\n',
+    'src/left.rs': '#[path = "shared.rs"]\npub mod shared;\n',
+    'src/right.rs': '#[path = "shared.rs"]\npub mod shared;\n',
+    'src/shared.rs': 'pub const V: u8 = 1;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addFile(
+    'alt_chain_and_mut_500.rt',
+    `#![dialect(Rust)]\nfn f(mut x: i32) { let _ = ${'&mut '.repeat(500)}x; }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'alt_chain_fn_arrow_500.rt',
+    `#![dialect(Rust)]\ntype T = ${'fn() -> '.repeat(500)}();\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'alt_chain_closure_500.rt',
+    `#![dialect(Rust)]\nfn f() { let _ = ${'|| '.repeat(500)}1; }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'alt_chain_assign_500.rt',
+    `#![dialect(Rust)]\nfn f(mut a: i32) { ${'a = '.repeat(500)}1; }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'flat_rust_closures_shifts_cmp.rt',
+    `#![dialect(Rust)]\nstruct S { f: u32 }\nfn sink(_: &[bool]) {}\nfn main() {\n    let fs: [fn(i32) -> bool; 130] = [\n${'        |x: i32| x < 0,\n'.repeat(130)}    ];\n    assert!(fs[0](-1));\n    let x: u32 = 1;\n    let y = (x as u64)${' << 0'.repeat(70)};\n    assert_eq!(y, 1);\n    let s = S { f: ${Array(70).fill('(x << 0)').join(' + ')} };\n    assert_eq!(s.f, 70);\n    let z: i32 = 1;\n    sink(&[\n${Array.from({ length: 130 }, (_, i) => `        (z as u32) < ${i},`).join('\n')}\n    ]);\n}\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addDir('shebang_utf8_unicode_mod', {
+    'src/main.rt': '#!/usr/bin/env 编程工具\n#![dialect(Rust)]\n// padding\nmod 数学;\nfn main() { assert_eq!(数学::val(), 42); }\n',
+    'src/数学.rt': 'pub fn val() -> u32 { 42 }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('checked_inner_and_outer_docs', {
+    'src/main.rt': '#![dialect(Rust)]\nfn f(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    //! Inner doc\n    /// Outer line doc\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\nfn g(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    /*! Inner block doc */\n    /** Outer block doc */\n    const K: u8 = 0;\n    x + K\n}\nfn main() { assert_eq!(f(7) + g(7), 14); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('async_expr_closure_send', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('async_let_init_await_reject', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addFile(
+    'pipe_always_chain_2k.rt',
+    `#![dialect(Rust)]\nfn main() { let always = 1u32; let x = ${'1 | '.repeat(2000)}always; assert_eq!(x, 1); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addFile(
+    'alt_chain_else_if_5000.rt',
+    `#![dialect(Rust)]\nfn main() { if true {}${' else if true {}'.repeat(5000)} }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'flat_match_range_or_150.rt',
+    `#![dialect(Rust)]\nfn f(x: u32) -> u8 {\n    match x {\n        ${Array.from({ length: 150 }, (_, i) => `${i * 2}..=${i * 2 + 1}`).join(' | ')} => 1,\n        _ => 0,\n    }\n}\nfn main() { assert_eq!(f(10), 1); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addFile(
+    'flat_if_let_chain_140.rt',
+    `#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {\n    if ${Array(140).fill('let Some(v) = x').join(' && ')} { v == 1 } else { false }\n}\nfn main() { assert!(f(Some(1))); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
+  addFile(
+    'flat_qself_const_lt_130.rt',
+    `#![dialect(Rust)]\ntrait Val { const N: u32 = 1; }\nimpl Val for u32 {}\nfn f() -> [bool; 130] {\n    [${Array.from({ length: 130 }, (_, i) => `<u32 as Val>::N < ${i}`).join(', ')}]\n}\nfn main() { assert!(f()[2]); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
+  );
 
   let runs = 0;
   let cargoRuns = 0;

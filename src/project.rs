@@ -3,8 +3,9 @@
 //! all reading and writing, so the CLI and the WebAssembly build share this code.
 
 use crate::convert::{self, Conversion, DirStep, Disposition, Mode, ModuleRef};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 
 /// One input file, relative to the input directory (or the file name for a
@@ -44,6 +45,7 @@ fn unreadable_source(error: &SourceError) -> Conversion {
     Conversion {
         traits: Default::default(),
         rust: String::new(),
+        unchanged_source: false,
         output_lines: Vec::new(),
         main: false,
         findings: vec![convert::Finding::at_line(
@@ -245,25 +247,61 @@ pub fn push_entries_json(out: &mut String, entries: &[Entry]) {
     out.push(']');
 }
 
+/// Lightweight summary counts for CLI output without cloning per-entry strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadinessCounts {
+    pub ready_to_compile: bool,
+    pub convertible_files: usize,
+    pub blocked_files: usize,
+    pub total_source_files: usize,
+    pub proof_files: usize,
+    pub project_issues: usize,
+    pub convertible_pct: u8,
+    pub review_items: usize,
+    pub blocker_items: usize,
+}
+
 /// Serializes `Readiness` + pre-rendered Markdown as a JSON object directly into
 /// `out`, shared by CLI `--json` and the WebAssembly Playground.
 pub fn push_readiness_json(out: &mut String, readiness: &Readiness, markdown: &str) {
-    use std::fmt::Write;
+    let counts = ReadinessCounts {
+        ready_to_compile: readiness.ready_to_compile,
+        convertible_files: readiness.convertible_files,
+        blocked_files: readiness.blocked_files,
+        total_source_files: readiness.total_source_files,
+        proof_files: readiness.proof_files,
+        project_issues: readiness.project_issues,
+        convertible_pct: readiness.convertible_pct,
+        review_items: readiness.review_items,
+        blocker_items: readiness.blocker_items,
+    };
+    push_readiness_counts_json(out, counts, markdown);
+}
+
+fn push_readiness_counts_json(out: &mut String, r: ReadinessCounts, markdown: &str) {
     let _ = write!(
         out,
         "{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
-        readiness.ready_to_compile,
-        readiness.convertible_files,
-        readiness.blocked_files,
-        readiness.total_source_files,
-        readiness.proof_files,
-        readiness.project_issues,
-        readiness.convertible_pct,
-        readiness.review_items,
-        readiness.blocker_items,
+        r.ready_to_compile,
+        r.convertible_files,
+        r.blocked_files,
+        r.total_source_files,
+        r.proof_files,
+        r.project_issues,
+        r.convertible_pct,
+        r.review_items,
+        r.blocker_items,
     );
     push_json_quoted(out, markdown);
     out.push('}');
+}
+
+/// Serializes a `Migration`'s readiness JSON directly from borrowed `entries`,
+/// avoiding intermediate `ReadinessItem` string clones in CLI `--json` and WASM.
+pub fn push_migration_readiness_json(out: &mut String, migration: &Migration) {
+    let counts = migration.readiness_counts();
+    let md = migration.render_readiness_markdown_borrowed(counts);
+    push_readiness_counts_json(out, counts, &md);
 }
 
 fn push_report_entry(entries: &mut String, file: &str, entry: &Entry) {
@@ -296,9 +334,8 @@ fn push_report_entry(entries: &mut String, file: &str, entry: &Entry) {
 }
 
 impl Migration {
-    /// Computes readiness percentage, review item counts, and findings grouped
-    /// by `file:line` for CLI summaries, JSON output, and the Playground UI.
-    pub fn readiness(&self) -> Readiness {
+    /// Computes readiness counts without allocating per-file diagnostic maps.
+    pub fn readiness_counts(&self) -> ReadinessCounts {
         let [
             convertible_files,
             blocked_files,
@@ -318,15 +355,64 @@ impl Migration {
         } else {
             ((convertible_files * 100) / total_source_files) as u8
         };
-
-        let mut blockers_by_file: FileBlockers = BTreeMap::new();
-        let mut reviews_by_file: FileReviews = BTreeMap::new();
         let mut review_items = 0;
         let mut blocker_items = 0;
-
         for entry in &self.entries {
             if entry.label == "rejected" {
                 blocker_items += 1;
+            } else if matches!(entry.label, "lowered" | "retained") {
+                review_items += 1;
+            }
+        }
+        ReadinessCounts {
+            ready_to_compile,
+            convertible_files,
+            blocked_files,
+            total_source_files,
+            proof_files,
+            project_issues,
+            convertible_pct,
+            review_items,
+            blocker_items,
+        }
+    }
+
+    fn render_readiness_markdown_borrowed(&self, r: ReadinessCounts) -> String {
+        let mut blockers_by_file: BTreeMap<&str, Vec<MdItem<'_>>> = BTreeMap::new();
+        let mut reviews_by_file: BTreeMap<&str, Vec<MdItem<'_>>> = BTreeMap::new();
+        for entry in &self.entries {
+            let item = MdItem {
+                line: entry.line,
+                col: entry.col,
+                snippet: entry.snippet.as_deref(),
+                label: entry.label,
+                message: entry.message.as_str(),
+                suggestion: entry.suggestion.as_deref(),
+            };
+            if entry.label == "rejected" {
+                blockers_by_file
+                    .entry(entry.file.as_str())
+                    .or_default()
+                    .push(item);
+            } else if matches!(entry.label, "lowered" | "retained") {
+                reviews_by_file
+                    .entry(entry.file.as_str())
+                    .or_default()
+                    .push(item);
+            }
+        }
+        format_readiness_markdown(r, &blockers_by_file, &reviews_by_file)
+    }
+
+    /// Computes readiness percentage, review item counts, and findings grouped
+    /// by `file:line` for CLI summaries, JSON output, and the Playground UI.
+    pub fn readiness(&self) -> Readiness {
+        let counts = self.readiness_counts();
+        let mut blockers_by_file: FileBlockers = BTreeMap::new();
+        let mut reviews_by_file: FileReviews = BTreeMap::new();
+
+        for entry in &self.entries {
+            if entry.label == "rejected" {
                 blockers_by_file
                     .entry(entry.file.clone())
                     .or_default()
@@ -339,7 +425,6 @@ impl Migration {
                         suggestion: entry.suggestion.clone(),
                     });
             } else if matches!(entry.label, "lowered" | "retained") {
-                review_items += 1;
                 reviews_by_file
                     .entry(entry.file.clone())
                     .or_default()
@@ -355,15 +440,15 @@ impl Migration {
         }
 
         Readiness {
-            ready_to_compile,
-            convertible_files,
-            blocked_files,
-            total_source_files,
-            proof_files,
-            project_issues,
-            convertible_pct,
-            review_items,
-            blocker_items,
+            ready_to_compile: counts.ready_to_compile,
+            convertible_files: counts.convertible_files,
+            blocked_files: counts.blocked_files,
+            total_source_files: counts.total_source_files,
+            proof_files: counts.proof_files,
+            project_issues: counts.project_issues,
+            convertible_pct: counts.convertible_pct,
+            review_items: counts.review_items,
+            blocker_items: counts.blocker_items,
             blockers_by_file,
             reviews_by_file,
         }
@@ -372,82 +457,139 @@ impl Migration {
     /// Renders a structured Markdown readiness report from an already-computed
     /// `Readiness`, avoiding redundant grouping work in CLI/WASM serializers.
     pub fn readiness_markdown_from(r: &Readiness) -> String {
-        use std::fmt::Write;
-        let status = if r.ready_to_compile {
-            "Ready to compile"
-        } else {
-            "Blocked — manual migration required"
+        let counts = ReadinessCounts {
+            ready_to_compile: r.ready_to_compile,
+            convertible_files: r.convertible_files,
+            blocked_files: r.blocked_files,
+            total_source_files: r.total_source_files,
+            proof_files: r.proof_files,
+            project_issues: r.project_issues,
+            convertible_pct: r.convertible_pct,
+            review_items: r.review_items,
+            blocker_items: r.blocker_items,
         };
-        let mut md = String::with_capacity(256 + (r.blocker_items + r.review_items) * 96);
-        md.push_str("# UnRattle Migration Readiness\n\n");
-        let _ = writeln!(md, "- **Status:** {status}");
-        let _ = writeln!(
-            md,
-            "- **Directly convertible:** {}/{} source file(s) ({}%)",
-            r.convertible_files, r.total_source_files, r.convertible_pct
-        );
-        let _ = writeln!(
-            md,
-            "- **Items to confirm (lowered/retained):** {}",
-            r.review_items
-        );
-        let _ = writeln!(md, "- **Blockers:** {}", r.blocker_items);
-        if r.proof_files > 0 {
-            let _ = writeln!(md, "- **AnTT proof files:** {}", r.proof_files);
+        fn to_md(map: &FileBlockers) -> BTreeMap<&str, Vec<MdItem<'_>>> {
+            map.iter()
+                .map(|(file, items)| {
+                    (
+                        file.as_str(),
+                        items
+                            .iter()
+                            .map(|item| MdItem {
+                                line: item.line,
+                                col: item.col,
+                                snippet: item.snippet.as_deref(),
+                                label: item.label,
+                                message: item.message.as_str(),
+                                suggestion: item.suggestion.as_deref(),
+                            })
+                            .collect(),
+                    )
+                })
+                .collect()
         }
-        if r.project_issues > 0 {
-            let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
-        }
-
-        let format_loc = |file: &str, item: &ReadinessItem| match (item.line, item.col) {
-            (Some(n), Some(c)) => format!("{file}:{n}:{c}"),
-            (Some(n), None) => format!("{file}:{n}"),
-            (None, _) => file.to_owned(),
-        };
-
-        if !r.blockers_by_file.is_empty() {
-            md.push_str("\n## Blockers (grouped by file:line)\n");
-            for (file, items) in &r.blockers_by_file {
-                let _ = writeln!(md, "\n### `{file}`");
-                for item in items {
-                    let loc = format_loc(file, item);
-                    let _ = writeln!(md, "- `{loc}` — {}", item.message);
-                    if let Some(snippet) = &item.snippet {
-                        let _ = writeln!(md, "  - Code: `{snippet}`");
-                    }
-                    if let Some(fix) = &item.suggestion {
-                        let _ = writeln!(md, "  - Fix: {fix}");
-                    }
-                }
-            }
-        }
-
-        if !r.reviews_by_file.is_empty() {
-            md.push_str("\n## Automated rewrites & review items\n");
-            for (file, items) in &r.reviews_by_file {
-                let _ = writeln!(md, "\n### `{file}`");
-                for item in items {
-                    let loc = format_loc(file, item);
-                    let _ = writeln!(md, "- `{loc}` (`{}`) — {}", item.label, item.message);
-                    if let Some(snippet) = &item.snippet {
-                        let _ = writeln!(md, "  - Code: `{snippet}`");
-                    }
-                    if let Some(fix) = &item.suggestion {
-                        let _ = writeln!(md, "  - Next: {fix}");
-                    }
-                }
-            }
-        }
-
-        md.push_str("\n> Generated Rust carries none of Rattle's formal proofs. Verify with `cargo check` and `cargo test`.\n");
-        md
+        format_readiness_markdown(
+            counts,
+            &to_md(&r.blockers_by_file),
+            &to_md(&r.reviews_by_file),
+        )
     }
 
     /// Renders a structured Markdown readiness report with blockers and review
     /// items grouped by `file:line`, suitable for PR descriptions or issues.
     pub fn readiness_markdown(&self) -> String {
-        Self::readiness_markdown_from(&self.readiness())
+        self.render_readiness_markdown_borrowed(self.readiness_counts())
     }
+}
+
+struct MdItem<'a> {
+    line: Option<usize>,
+    col: Option<usize>,
+    snippet: Option<&'a str>,
+    label: &'static str,
+    message: &'a str,
+    suggestion: Option<&'a str>,
+}
+
+fn format_readiness_markdown(
+    r: ReadinessCounts,
+    blockers_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
+    reviews_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
+) -> String {
+    let status = if r.ready_to_compile {
+        "Ready to compile"
+    } else {
+        "Blocked — manual migration required"
+    };
+    let mut md = String::with_capacity(256 + (r.blocker_items + r.review_items) * 96);
+    md.push_str("# UnRattle Migration Readiness\n\n");
+    let _ = writeln!(md, "- **Status:** {status}");
+    let _ = writeln!(
+        md,
+        "- **Directly convertible:** {}/{} source file(s) ({}%)",
+        r.convertible_files, r.total_source_files, r.convertible_pct
+    );
+    let _ = writeln!(
+        md,
+        "- **Items to confirm (lowered/retained):** {}",
+        r.review_items
+    );
+    let _ = writeln!(md, "- **Blockers:** {}", r.blocker_items);
+    if r.proof_files > 0 {
+        let _ = writeln!(md, "- **AnTT proof files:** {}", r.proof_files);
+    }
+    if r.project_issues > 0 {
+        let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
+    }
+
+    let write_loc = |md: &mut String, file: &str, line: Option<usize>, col: Option<usize>| {
+        md.push_str(file);
+        if let Some(n) = line {
+            let _ = write!(md, ":{n}");
+            if let Some(c) = col {
+                let _ = write!(md, ":{c}");
+            }
+        }
+    };
+
+    if !blockers_by_file.is_empty() {
+        md.push_str("\n## Blockers (grouped by file:line)\n");
+        for (file, items) in blockers_by_file {
+            let _ = writeln!(md, "\n### `{file}`");
+            for item in items {
+                md.push_str("- `");
+                write_loc(&mut md, file, item.line, item.col);
+                let _ = writeln!(md, "` — {}", item.message);
+                if let Some(snippet) = item.snippet {
+                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                }
+                if let Some(fix) = item.suggestion {
+                    let _ = writeln!(md, "  - Fix: {fix}");
+                }
+            }
+        }
+    }
+
+    if !reviews_by_file.is_empty() {
+        md.push_str("\n## Automated rewrites & review items\n");
+        for (file, items) in reviews_by_file {
+            let _ = writeln!(md, "\n### `{file}`");
+            for item in items {
+                md.push_str("- `");
+                write_loc(&mut md, file, item.line, item.col);
+                let _ = writeln!(md, "` (`{}`) — {}", item.label, item.message);
+                if let Some(snippet) = item.snippet {
+                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                }
+                if let Some(fix) = item.suggestion {
+                    let _ = writeln!(md, "  - Next: {fix}");
+                }
+            }
+        }
+    }
+
+    md.push_str("\n> Generated Rust carries none of Rattle's formal proofs. Verify with `cargo check` and `cargo test`.\n");
+    md
 }
 
 pub fn extension(path: &Path) -> Option<&str> {
@@ -561,16 +703,16 @@ pub fn package_name(name: Option<&str>) -> String {
     }
 }
 
-fn has_root(sources: &BTreeMap<PathBuf, usize>, dir: &Path) -> bool {
+fn has_root<V>(sources: &BTreeMap<PathBuf, V>, dir: &Path) -> bool {
     ["main.rt", "main.rs", "lib.rt", "lib.rs"]
         .iter()
         .any(|name| sources.contains_key(&dir.join(name)))
 }
 
-fn source_layout<'a>(
+fn source_layout<'a, V>(
     input: &'a Path,
     nested_src: &'a Path,
-    sources: &BTreeMap<PathBuf, usize>,
+    sources: &BTreeMap<PathBuf, V>,
     files: &[PathBuf],
 ) -> (&'a Path, Option<PathBuf>) {
     if has_root(sources, nested_src) {
@@ -729,21 +871,62 @@ fn resolve_dir_steps(
 /// directory) referenced by `#[path = "..."]` or `#[cfg_attr(..., path = "...")]`
 /// in `.rs` sources, so the CLI can load local module files like `parts/table.in`.
 pub fn extra_path_targets(files: &[(PathBuf, String)]) -> Vec<PathBuf> {
+    let entries: Vec<(&Path, &str)> = files
+        .iter()
+        .map(|(p, t)| (p.as_path(), t.as_str()))
+        .collect();
+    extra_path_targets_slice(&entries, 0, false)
+}
+
+/// Zero-copy discovery variant for `SourceFile` slices where all `.rs` files in
+/// the tree have already been collected, scanning only files at `start_idx..`
+/// and skipping files whose `#[path]` attributes only point to `.rs` files.
+pub fn extra_path_targets_from_sources(files: &[SourceFile], start_idx: usize) -> Vec<PathBuf> {
+    let entries: Vec<(&Path, &str)> = files
+        .iter()
+        .map(|f| (f.path.as_path(), f.text.as_deref().unwrap_or("")))
+        .collect();
+    extra_path_targets_slice(&entries, start_idx, true)
+}
+
+fn extra_path_targets_slice(
+    files: &[(&Path, &str)],
+    start_idx: usize,
+    rs_already_loaded: bool,
+) -> Vec<PathBuf> {
+    let has_candidates = files.iter().skip(start_idx).any(|(path, text)| {
+        !matches!(extension(path), Some("rt" | "antt"))
+            && if rs_already_loaded {
+                convert::has_non_rs_path_attr(text)
+            } else {
+                text.contains('#') && text.contains("path") && text.contains('"')
+            }
+    });
+    if !has_candidates {
+        return Vec::new();
+    }
     let root = Path::new("");
     let nested_src = PathBuf::from("src");
-    let paths: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).collect();
-    let all: BTreeMap<PathBuf, usize> = paths.iter().map(|p| (p.clone(), 0)).collect();
+    let paths: Vec<PathBuf> = files.iter().map(|(p, _)| (*p).to_path_buf()).collect();
+    let all: BTreeMap<PathBuf, ()> = paths.iter().map(|p| (p.clone(), ())).collect();
     let (base, custom_root) = source_layout(root, &nested_src, &all, &paths);
-    let existing: BTreeSet<PathBuf> = paths.iter().cloned().collect();
     let mut discovered = BTreeSet::new();
-    for (path, text) in files {
-        if extension(path) == Some("rt") || extension(path) == Some("antt") {
+    for (path, text) in files.iter().skip(start_idx) {
+        if matches!(extension(path), Some("rt" | "antt")) {
+            continue;
+        }
+        let might_need_parse = if rs_already_loaded {
+            convert::has_non_rs_path_attr(text)
+        } else {
+            text.contains('#') && text.contains("path") && text.contains('"')
+        };
+        if !might_need_parse {
             continue;
         }
         let Ok(relative) = path.strip_prefix(base) else {
             continue;
         };
-        let custom = custom_root.as_ref() == Some(path);
+        let custom = custom_root.as_deref() == Some(*path);
         let crate_root =
             relative == Path::new("main.rs") || relative == Path::new("lib.rs") || custom;
         let file_dir = relative.parent().unwrap_or(Path::new(""));
@@ -761,7 +944,7 @@ pub fn extra_path_targets(files: &[(PathBuf, String)]) -> Vec<PathBuf> {
                             && let Ok(norm) = normalize_local_path(&dir, raw_path, false)
                         {
                             let full = base.join(norm);
-                            if !existing.contains(&full) {
+                            if !all.contains_key(&full) {
                                 discovered.insert(full);
                             }
                         }
@@ -773,7 +956,7 @@ pub fn extra_path_targets(files: &[(PathBuf, String)]) -> Vec<PathBuf> {
                             for (_, _, raw_path) in raw_paths {
                                 if let Ok(norm) = normalize_local_path(&dir, raw_path, false) {
                                     let full = base.join(norm);
-                                    if !existing.contains(&full) {
+                                    if !all.contains_key(&full) {
                                         discovered.insert(full);
                                     }
                                 }
@@ -808,7 +991,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let kind_is_dir = input.directory;
     let mut texts: BTreeMap<PathBuf, Result<String, SourceError>> = BTreeMap::new();
     let mut nested_bazels: BTreeMap<PathBuf, Result<String, SourceError>> = BTreeMap::new();
-    let mut files = Vec::new();
+    let mut files = Vec::with_capacity(input.files.len());
     for file in input.files {
         if kind_is_dir
             && file.path.file_name() == Some(OsStr::new("BUILD.bazel"))
@@ -821,13 +1004,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         files.push(file.path.clone());
         texts.insert(file.path, file.text);
     }
-    let all: BTreeMap<PathBuf, usize> = files.iter().map(|file| (file.clone(), 0)).collect();
     let nested_src = PathBuf::from("src");
     let (base, custom_root) = if kind_is_dir {
-        source_layout(root, &nested_src, &all, &files)
+        source_layout(root, &nested_src, &texts, &files)
     } else {
         (root, None)
     };
+    let has_conventional_root = kind_is_dir && has_root(&texts, base);
     files.sort();
 
     let mut destinations: BTreeMap<PathBuf, usize> = BTreeMap::new();
@@ -885,16 +1068,16 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
 
     let mut located = Vec::new();
-    let mut output = Vec::new();
+    let mut output = Vec::with_capacity(files.len());
     let mut project_extra_files = Vec::new();
     let mut project_issues = 0;
-    let mut entries = String::new();
+    let mut entries = String::with_capacity(files.len() * 64);
     let mut manifest = MANIFEST.replace("migrated-rattle", &package);
     let mut migrated = 0;
     let mut blocked = 0;
     let mut proof_files = 0;
     let mut saw_source = false;
-    let mut pending: Vec<PendingFile> = Vec::new();
+    let mut pending: Vec<PendingFile> = Vec::with_capacity(files.len());
     let mut extra_files: BTreeMap<PathBuf, (PathBuf, Result<String, SourceError>)> =
         BTreeMap::new();
     let mut definitions = BTreeSet::new();
@@ -935,7 +1118,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             proof_files += 1;
             let msg = "AnTT proof/specification file requires manual migration; keep it as a specification reference, run --audit to inspect all blockers, and migrate proof obligations manually.";
             let suggestion = "Keep this `.antt` file beside the crate as a specification reference and encode its properties as `#[test]` or Kani checks.";
-            let antt_src = texts.get(&file).and_then(|res| res.as_ref().ok());
+            let antt_src = texts
+                .get(&file)
+                .and_then(|res| res.as_ref().ok())
+                .map(|s| s.strip_prefix('\u{feff}').unwrap_or(s));
             let (col, snippet) = match antt_src {
                 Some(src) => {
                     let idx = convert::LineIndex::new(src);
@@ -962,10 +1148,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 .values()
                 .any(|sub_root| file.starts_with(sub_root))
             {
-                entries.push_str(&format!(
-                    "    {}: outside the selected source root. [excluded]\n",
+                let _ = writeln!(
+                    entries,
+                    "    {}: outside the selected source root. [excluded]",
                     slash(display)
-                ));
+                );
             }
             continue;
         };
@@ -1001,51 +1188,57 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
 
     let run_job = |job: SourceJob| -> (PendingFile, Vec<String>) {
-        let mut converted = match &job.source {
-            Ok(source) => convert::convert_with_dialect(
-                source,
-                job.is_rt,
-                job.entry,
-                mode,
-                job.inherited_dialect,
-            ),
-            Err(error) => unreadable_source(error),
-        };
         let mut local_nested = Vec::new();
-        if let Ok(source) = &job.source {
-            let mut lazy_idx: Option<convert::LineIndex> = None;
-            for (name, root) in &crates {
-                let local = converted.module_refs.iter().any(|mref| match mref {
-                    ModuleRef::Standard { display_path, .. }
-                    | ModuleRef::ExplicitPath { display_path, .. }
-                    | ModuleRef::ConditionalPaths { display_path, .. } => {
-                        display_path.first().map(String::as_str) == Some(name.as_str())
-                    }
-                    ModuleRef::InlinePathDir { .. } => false,
-                });
-                if !local && let Some(line) = convert::path_root_line(source, name) {
-                    if eligible_nested.contains_key(name) {
-                        local_nested.push(name.clone());
-                    } else {
-                        let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(source));
-                        let root_slash = slash(root);
-                        converted.findings.push(convert::Finding::at_line(
-                            Some(source.as_str()),
-                            Some(idx),
-                            line,
-                            None,
-                            Disposition::Rejected,
-                            format!(
-                                "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
-                            ),
-                            Some(format!(
-                                "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
-                            )),
-                        ));
+        let (converted, retained_source) = match job.source {
+            Ok(source) => {
+                let (mut conv, src_opt) = convert::convert_owned_with_dialect(
+                    source,
+                    job.is_rt,
+                    job.entry,
+                    mode,
+                    job.inherited_dialect,
+                );
+                if !crates.is_empty() {
+                    let src_for_idx = src_opt.as_deref().unwrap_or(conv.rust.as_str());
+                    let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
+                    let mut lazy_idx: Option<convert::LineIndex> = None;
+                    for (name, root) in &crates {
+                        let local = conv.module_refs.iter().any(|mref| match mref {
+                            ModuleRef::Standard { display_path, .. }
+                            | ModuleRef::ExplicitPath { display_path, .. }
+                            | ModuleRef::ConditionalPaths { display_path, .. } => {
+                                display_path.first().map(String::as_str) == Some(name.as_str())
+                            }
+                            ModuleRef::InlinePathDir { .. } => false,
+                        });
+                        if !local && let Some(line) = convert::path_root_line(src_for_idx, name) {
+                            if eligible_nested.contains_key(name) {
+                                local_nested.push(name.clone());
+                            } else {
+                                let idx = lazy_idx
+                                    .get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
+                                let root_slash = slash(root);
+                                conv.findings.push(convert::Finding::at_line(
+                                    Some(src_for_idx),
+                                    Some(idx),
+                                    line,
+                                    None,
+                                    Disposition::Rejected,
+                                    format!(
+                                        "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
+                                    ),
+                                    Some(format!(
+                                        "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
+                                    )),
+                                ));
+                            }
+                        }
                     }
                 }
+                (conv, src_opt)
             }
-        }
+            Err(error) => (unreadable_source(&error), None),
+        };
         let stem = job.relative.file_stem();
         let target = if !kind_is_dir {
             PathBuf::from(
@@ -1066,7 +1259,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 crate_root: job.crate_root,
                 custom: job.custom,
                 is_rt: job.is_rt,
-                source_text: job.source.ok(),
+                source_text: retained_source,
                 converted,
             },
             local_nested,
@@ -1075,36 +1268,50 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
 
     #[cfg(not(target_arch = "wasm32"))]
     let job_results: Vec<(PendingFile, Vec<String>)> = {
-        let workers = std::thread::available_parallelism()
+        let total_bytes: usize = jobs
+            .iter()
+            .map(|j| j.source.as_ref().map_or(0, String::len))
+            .sum();
+        let avail = std::thread::available_parallelism()
             .map(|n| n.get())
-            .unwrap_or(1)
-            .min(jobs.len() / 8)
-            .min(8);
-        if jobs.len() >= 16 && workers > 1 {
-            let chunk_size = jobs.len().div_ceil(workers);
-            let mut chunks: Vec<Vec<SourceJob>> = Vec::with_capacity(workers);
-            let mut iter = jobs.into_iter();
-            loop {
-                let batch: Vec<SourceJob> = iter.by_ref().take(chunk_size).collect();
-                if batch.is_empty() {
-                    break;
-                }
-                chunks.push(batch);
-            }
+            .unwrap_or(1);
+        let parallel = jobs.len() >= 4 && (jobs.len() >= 20 || total_bytes >= 64_000) && avail > 1;
+        if parallel {
+            let workers = (total_bytes / 32_768)
+                .clamp(2, avail.min(8))
+                .min(jobs.len());
+            // Longest-processing-time-first work queue for balanced multi-core scaling
+            // on skewed file sizes, re-ordered by original index for deterministic output.
+            let mut indexed: Vec<(usize, SourceJob)> = jobs.into_iter().enumerate().collect();
+            indexed.sort_by_key(|(_, j)| j.source.as_ref().map_or(0, String::len));
+            let queue = std::sync::Mutex::new(indexed);
+            let job_count = queue.lock().unwrap().len();
+            let mut ordered: Vec<(usize, (PendingFile, Vec<String>))> =
+                Vec::with_capacity(job_count);
             std::thread::scope(|scope| {
-                let handles: Vec<_> = chunks
-                    .into_iter()
-                    .map(|batch| {
+                let handles: Vec<_> = (0..workers)
+                    .map(|_| {
+                        let q = &queue;
                         let f = &run_job;
-                        scope.spawn(move || batch.into_iter().map(f).collect::<Vec<_>>())
+                        scope.spawn(move || {
+                            let mut local = Vec::new();
+                            loop {
+                                let next = q.lock().unwrap().pop();
+                                let Some((idx, job)) = next else {
+                                    break;
+                                };
+                                local.push((idx, f(job)));
+                            }
+                            local
+                        })
                     })
                     .collect();
-                let mut combined = Vec::new();
                 for handle in handles {
-                    combined.extend(handle.join().expect("converter worker thread panicked"));
+                    ordered.extend(handle.join().expect("converter worker thread panicked"));
                 }
-                combined
-            })
+            });
+            ordered.sort_by_key(|(idx, _)| *idx);
+            ordered.into_iter().map(|(_, res)| res).collect()
         } else {
             jobs.into_iter().map(run_job).collect()
         }
@@ -1120,17 +1327,30 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
 
     // Discover files loaded via `#[path = "..."]` / `#[cfg_attr(..., path = "...")]`
-    // (including non-.rs module files like `parts/table.in`) independent of file order.
+    // (including non-.rs module files like `parts/table.in`) using an O(N) worklist
+    // independent of file order.
     let mut path_loaded: BTreeSet<PathBuf> = BTreeSet::new();
     if kind_is_dir {
-        let mut changed = true;
-        while changed {
-            changed = false;
-            let mut newly_referenced = Vec::new();
-            for item in &pending {
-                if item.is_rt {
-                    continue;
+        let mut rel_to_idx: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        let mut worklist: VecDeque<usize> = VecDeque::new();
+        for (idx, item) in pending.iter().enumerate() {
+            if !item.is_rt {
+                rel_to_idx.insert(item.relative.clone(), idx);
+                if item.converted.module_refs.iter().any(|mref| {
+                    matches!(
+                        mref,
+                        ModuleRef::ExplicitPath { .. } | ModuleRef::ConditionalPaths { .. }
+                    )
+                }) {
+                    worklist.push_back(idx);
                 }
+            }
+        }
+        let mut added_extra = false;
+        while let Some(idx) = worklist.pop_front() {
+            let mut newly_referenced = Vec::new();
+            {
+                let item = &pending[idx];
                 let file_dir = item.relative.parent().unwrap_or(Path::new(""));
                 let submod_dir = module_dir(
                     &item.relative,
@@ -1168,72 +1388,92 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     rs_relatives.insert(norm.clone());
                     *destinations.entry(norm.clone()).or_insert(0) += 1;
                     path_loaded.insert(norm.clone());
-                    let mut converted = match &source {
+                    let (mut converted, source_text) = match source {
                         Ok(source) => {
-                            convert::convert_with_dialect(source, false, false, mode, false)
-                        }
-                        Err(error) => unreadable_source(error),
-                    };
-                    if let Ok(source) = &source {
-                        let mut lazy_idx: Option<convert::LineIndex> = None;
-                        for (name, root) in &crates {
-                            let local = converted.module_refs.iter().any(|mref| match mref {
-                                ModuleRef::Standard { display_path, .. }
-                                | ModuleRef::ExplicitPath { display_path, .. }
-                                | ModuleRef::ConditionalPaths { display_path, .. } => {
-                                    display_path.first().map(String::as_str) == Some(name.as_str())
-                                }
-                                ModuleRef::InlinePathDir { .. } => false,
-                            });
-                            if !local && let Some(line) = convert::path_root_line(source, name) {
-                                if eligible_nested.contains_key(name) {
-                                    referenced_nested.insert(name.clone());
-                                } else {
-                                    let idx = lazy_idx
-                                        .get_or_insert_with(|| convert::LineIndex::new(source));
-                                    let root_slash = slash(root);
-                                    converted.findings.push(convert::Finding::at_line(
-                                        Some(source.as_str()),
-                                        Some(idx),
-                                        line,
-                                        None,
-                                        Disposition::Rejected,
-                                        format!(
-                                            "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
-                                        ),
-                                        Some(format!(
-                                            "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
-                                        )),
-                                    ));
+                            let (mut conv, src_opt) = convert::convert_owned_with_dialect(
+                                source, false, false, mode, false,
+                            );
+                            if !crates.is_empty() {
+                                let src_for_idx = src_opt.as_deref().unwrap_or(conv.rust.as_str());
+                                let src_for_idx =
+                                    src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
+                                let mut lazy_idx: Option<convert::LineIndex> = None;
+                                for (name, root) in &crates {
+                                    let local = conv.module_refs.iter().any(|mref| match mref {
+                                        ModuleRef::Standard { display_path, .. }
+                                        | ModuleRef::ExplicitPath { display_path, .. }
+                                        | ModuleRef::ConditionalPaths { display_path, .. } => {
+                                            display_path.first().map(String::as_str)
+                                                == Some(name.as_str())
+                                        }
+                                        ModuleRef::InlinePathDir { .. } => false,
+                                    });
+                                    if !local
+                                        && let Some(line) =
+                                            convert::path_root_line(src_for_idx, name)
+                                    {
+                                        if eligible_nested.contains_key(name) {
+                                            referenced_nested.insert(name.clone());
+                                        } else {
+                                            let idx = lazy_idx.get_or_insert_with(|| {
+                                                convert::LineIndex::new(src_for_idx)
+                                            });
+                                            let root_slash = slash(root);
+                                            conv.findings.push(convert::Finding::at_line(
+                                                Some(src_for_idx),
+                                                Some(idx),
+                                                line,
+                                                None,
+                                                Disposition::Rejected,
+                                                format!(
+                                                    "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
+                                                ),
+                                                Some(format!(
+                                                    "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
+                                                )),
+                                            ));
+                                        }
+                                    }
                                 }
                             }
+                            (conv, src_opt)
                         }
-                    }
+                        Err(error) => (unreadable_source(&error), None),
+                    };
                     definitions.extend(converted.traits.definitions.drain(..));
                     has_send_bound |= converted.traits.send_bound;
+                    let new_idx = pending.len();
                     pending.push(PendingFile {
                         display,
                         relative: norm.clone(),
-                        target: norm,
+                        target: norm.clone(),
                         crate_root: false,
                         custom: false,
                         is_rt: false,
-                        source_text: source.ok(),
+                        source_text,
                         converted,
                     });
-                    changed = true;
-                } else if rs_relatives.contains(&norm) && path_loaded.insert(norm) {
-                    changed = true;
+                    rel_to_idx.insert(norm, new_idx);
+                    worklist.push_back(new_idx);
+                    added_extra = true;
+                } else if rs_relatives.contains(&norm)
+                    && path_loaded.insert(norm.clone())
+                    && let Some(&target_idx) = rel_to_idx.get(&norm)
+                {
+                    worklist.push_back(target_idx);
                 }
             }
         }
         for (_, (display, _)) in extra_files {
-            entries.push_str(&format!(
-                "    {}: not referenced as a Rust module. [excluded]\n",
+            let _ = writeln!(
+                entries,
+                "    {}: not referenced as a Rust module. [excluded]",
                 slash(&display)
-            ));
+            );
         }
-        pending.sort_by(|a, b| a.display.cmp(&b.display));
+        if added_extra {
+            pending.sort_by(|a, b| a.display.cmp(&b.display));
+        }
     }
 
     // Track which generated source targets themselves declare out-of-line modules,
@@ -1255,27 +1495,36 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         .collect();
 
     // Detect circular module dependencies across `mod` / `#[path]` / `#[cfg_attr(..., path = ...)]`
-    // edges using deterministic 3-color DFS (white=0, gray=1, black=2) so diamond DAGs stay allowed
-    // while true cycles (including self-loops) are rejected on the offending back-edge line.
+    // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over dense
+    // node indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
     let mut cycle_errors: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
     if kind_is_dir {
-        let mut adj: BTreeMap<PathBuf, Vec<(PathBuf, usize)>> = BTreeMap::new();
-        let mut target_display: BTreeMap<PathBuf, String> = BTreeMap::new();
-        let mut roots: Vec<PathBuf> = Vec::new();
+        let mut target_to_id: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        let mut id_to_target: Vec<PathBuf> = Vec::with_capacity(pending.len());
+        let mut id_to_display: Vec<String> = Vec::with_capacity(pending.len());
+        let mut roots: Vec<usize> = Vec::new();
         for item in &pending {
-            target_display
-                .entry(item.target.clone())
-                .or_insert_with(|| slash(&item.display));
+            let id = *target_to_id.entry(item.target.clone()).or_insert_with(|| {
+                let next_id = id_to_target.len();
+                id_to_target.push(item.target.clone());
+                id_to_display.push(slash(&item.display));
+                next_id
+            });
             if item.crate_root {
-                roots.push(item.target.clone());
+                roots.push(id);
             }
+        }
+        let mut adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); id_to_target.len()];
+        for item in &pending {
+            let Some(&node_id) = target_to_id.get(&item.target) else {
+                continue;
+            };
             let file_dir = item.relative.parent().unwrap_or(Path::new(""));
             let submod_dir = module_dir(
                 &item.relative,
                 item.crate_root,
                 path_loaded.contains(&item.relative),
             );
-            let edges = adj.entry(item.target.clone()).or_default();
             for mref in &item.converted.module_refs {
                 match mref {
                     ModuleRef::Standard {
@@ -1289,10 +1538,17 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         let dir_mod = module.join("mod.rs");
                         let has_file_mod = destinations.contains_key(&file_mod);
                         let has_dir_mod = destinations.contains_key(&dir_mod);
-                        if has_file_mod && !has_dir_mod {
-                            edges.push((file_mod, *line));
+                        let target_mod = if has_file_mod && !has_dir_mod {
+                            Some(file_mod)
                         } else if !has_file_mod && has_dir_mod {
-                            edges.push((dir_mod, *line));
+                            Some(dir_mod)
+                        } else {
+                            None
+                        };
+                        if let Some(t) = target_mod
+                            && let Some(&next_id) = target_to_id.get(&t)
+                        {
+                            adj[node_id].push((next_id, *line));
                         }
                     }
                     ModuleRef::ExplicitPath {
@@ -1304,8 +1560,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true)
                             && let Ok(norm) = normalize_local_path(&dir, raw_path, false)
                             && rs_relatives.contains(&norm)
+                            && let Some(&next_id) = target_to_id.get(&norm)
                         {
-                            edges.push((norm, *attr_line));
+                            adj[node_id].push((next_id, *attr_line));
                         }
                     }
                     ModuleRef::ConditionalPaths {
@@ -1315,8 +1572,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             for (attr_line, _, raw_path) in raw_paths {
                                 if let Ok(norm) = normalize_local_path(&dir, raw_path, false)
                                     && rs_relatives.contains(&norm)
+                                    && let Some(&next_id) = target_to_id.get(&norm)
                                 {
-                                    edges.push((norm, *attr_line));
+                                    adj[node_id].push((next_id, *attr_line));
                                 }
                             }
                         }
@@ -1325,69 +1583,58 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
             }
         }
-        let mut color: BTreeMap<PathBuf, u8> = BTreeMap::new();
-        let mut stack: Vec<PathBuf> = Vec::new();
-        #[allow(clippy::too_many_arguments)]
-        fn dfs_cycles(
-            node: &PathBuf,
-            adj: &BTreeMap<PathBuf, Vec<(PathBuf, usize)>>,
-            target_display: &BTreeMap<PathBuf, String>,
-            color: &mut BTreeMap<PathBuf, u8>,
-            stack: &mut Vec<PathBuf>,
-            cycle_errors: &mut BTreeMap<PathBuf, Vec<(usize, String)>>,
-        ) {
-            color.insert(node.clone(), 1);
-            stack.push(node.clone());
-            if let Some(neighbors) = adj.get(node) {
-                for (next, line) in neighbors {
-                    match color.get(next).copied().unwrap_or(0) {
-                        0 => dfs_cycles(next, adj, target_display, color, stack, cycle_errors),
+        let mut color: Vec<u8> = vec![0; id_to_target.len()];
+        let mut dfs_stack: Vec<(usize, usize)> = Vec::new();
+        let mut path_stack: Vec<usize> = Vec::new();
+        let mut run_dfs = |start: usize| {
+            if color[start] != 0 {
+                return;
+            }
+            color[start] = 1;
+            path_stack.push(start);
+            dfs_stack.push((start, 0));
+            while let Some((node, edge_idx)) = dfs_stack.last_mut() {
+                let node = *node;
+                if *edge_idx < adj[node].len() {
+                    let (next, line) = adj[node][*edge_idx];
+                    *edge_idx += 1;
+                    match color[next] {
+                        0 => {
+                            color[next] = 1;
+                            path_stack.push(next);
+                            dfs_stack.push((next, 0));
+                        }
                         1 => {
-                            let start = stack.iter().position(|p| p == next).unwrap_or(0);
-                            let cycle: String = stack[start..]
+                            let start_pos = path_stack.iter().position(|&p| p == next).unwrap_or(0);
+                            let cycle: String = path_stack[start_pos..]
                                 .iter()
-                                .chain(std::iter::once(next))
-                                .map(|p| target_display.get(p).cloned().unwrap_or_else(|| slash(p)))
+                                .chain(std::iter::once(&next))
+                                .map(|&id| id_to_display[id].as_str())
                                 .collect::<Vec<_>>()
                                 .join(" -> ");
                             let msg = format!(
                                 "circular module dependency detected ({cycle}); Rust forbids cyclic `mod` / `#[path]` graphs."
                             );
-                            let list = cycle_errors.entry(node.clone()).or_default();
-                            if !list.iter().any(|(l, m)| *l == *line && m == &msg) {
-                                list.push((*line, msg));
+                            let list = cycle_errors.entry(id_to_target[node].clone()).or_default();
+                            if !list.iter().any(|(l, m)| *l == line && m == &msg) {
+                                list.push((line, msg));
                             }
                         }
                         _ => {}
                     }
+                } else {
+                    dfs_stack.pop();
+                    path_stack.pop();
+                    color[node] = 2;
                 }
             }
-            stack.pop();
-            color.insert(node.clone(), 2);
+        };
+        for root_id in roots {
+            run_dfs(root_id);
         }
-        for root_node in roots {
-            if color.get(&root_node).copied().unwrap_or(0) == 0 {
-                dfs_cycles(
-                    &root_node,
-                    &adj,
-                    &target_display,
-                    &mut color,
-                    &mut stack,
-                    &mut cycle_errors,
-                );
-            }
-        }
-        for node in adj.keys() {
-            if color.get(node).copied().unwrap_or(0) == 0 {
-                dfs_cycles(
-                    node,
-                    &adj,
-                    &target_display,
-                    &mut color,
-                    &mut stack,
-                    &mut cycle_errors,
-                );
-            }
+        // Visit remaining nodes in deterministic target-path order (matching BTreeMap order).
+        for &node_id in target_to_id.values() {
+            run_dfs(node_id);
         }
     }
 
@@ -1404,9 +1651,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             mut converted,
             ..
         } = item;
-        let src_ref = source_text
-            .as_deref()
-            .map(|s| s.strip_prefix('\u{feff}').unwrap_or(s));
+        let src_ref = match source_text.as_deref() {
+            Some(s) => Some(s.strip_prefix('\u{feff}').unwrap_or(s)),
+            None if converted.unchanged_source => Some(converted.rust.as_str()),
+            None => None,
+        };
         let mut lazy_lines: Option<convert::LineIndex> = None;
         let mut push_finding = |findings: &mut Vec<convert::Finding>,
                                 line: usize,
@@ -1784,6 +2033,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             .sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
         let mut failed = false;
         let display_slash = slash(display);
+        let target_slash = slash(&target);
         for finding in converted.findings {
             failed |= finding.disposition == Disposition::Rejected;
             let entry = Entry {
@@ -1793,7 +2043,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         .output_line
                         .or_else(|| converted.output_lines.get(finding.line - 1).copied())
                         .unwrap_or(finding.line);
-                    (slash(&target), line)
+                    (target_slash.clone(), line)
                 }),
                 line: Some(finding.line),
                 col: finding.col,
@@ -1806,7 +2056,6 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             located.push(entry);
         }
         if destinations.get(&target).is_some_and(|count| *count > 1) {
-            let target_slash = slash(&target);
             let entry = Entry::located(
                 display_slash.clone(),
                 Some(1),
@@ -1848,7 +2097,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             blocked += 1;
         } else {
             migrated += 1;
-            entries.push_str(&format!("    {display_slash} -> src/{}\n", slash(&target)));
+            let _ = writeln!(entries, "    {display_slash} -> src/{target_slash}");
             output.push((target, converted.rust));
         }
     }
@@ -1865,7 +2114,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         );
         push_report_entry(&mut entries, ".", &entry);
         located.push(entry);
-    } else if kind_is_dir && custom_root.is_none() && !has_root(&all, base) {
+    } else if kind_is_dir && custom_root.is_none() && !has_conventional_root {
         project_issues += 1;
         let entry = Entry::located(
             ".",
@@ -1881,11 +2130,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
     if kind_is_dir {
         let local_crate_names: BTreeSet<String> = eligible_nested.keys().cloned().collect();
-        let build = analyze_build_bazel(
-            input.build_bazel.as_deref(),
-            has_rt_source,
-            &local_crate_names,
-        );
+        let build_bazel_src = input
+            .build_bazel
+            .as_deref()
+            .map(|s| s.strip_prefix('\u{feff}').unwrap_or(s));
+        let build = analyze_build_bazel(build_bazel_src, has_rt_source, &local_crate_names);
         for dep_name in build.local_deps {
             referenced_nested.insert(dep_name);
         }
@@ -1896,12 +2145,12 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 1,
             );
         }
-        let bazel_idx = input.build_bazel.as_deref().map(convert::LineIndex::new);
+        let bazel_idx = build_bazel_src.map(convert::LineIndex::new);
         for (line, disposition, message, suggestion) in build.findings {
             if disposition == Disposition::Rejected {
                 project_issues += 1;
             }
-            let (col, snippet) = match (input.build_bazel.as_deref(), bazel_idx.as_ref()) {
+            let (col, snippet) = match (build_bazel_src, bazel_idx.as_ref()) {
                 (Some(src), Some(idx)) => {
                     (idx.first_non_ws_col(src, line), idx.snippet_at(src, line))
                 }

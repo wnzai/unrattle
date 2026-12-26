@@ -2135,3 +2135,426 @@ fn invalid_source_utf8_reports_the_first_bad_line_and_recovery() {
         "{diagnostics}"
     );
 }
+
+#[test]
+fn adversarial_matrix_stack_safety_malformed_cycles_diamonds_and_clippy_clean() {
+    let tmp = Scratch::new();
+
+    // 1. Deep nesting (parens, blocks, generics, inline modules) rejects cleanly without stack overflow.
+    for (name, src) in [
+        (
+            "deep_parens.rt",
+            format!(
+                "#![dialect(Rust)]\nfn main() {{ let _ = {}1{}; }}\n",
+                "(".repeat(2500),
+                ")".repeat(2500)
+            ),
+        ),
+        (
+            "deep_blocks.rt",
+            format!(
+                "#![dialect(Rust)]\nfn main() {}1;{}\n",
+                "{".repeat(2500),
+                "}".repeat(2500)
+            ),
+        ),
+        (
+            "deep_generics.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}u8{};\nfn main() {{}}\n",
+                "Option<".repeat(400),
+                ">".repeat(400)
+            ),
+        ),
+        (
+            "deep_mods.rt",
+            format!(
+                "#![dialect(Rust)]\n{}pub const X: u8 = 1;{}\nfn main() {{}}\n",
+                (0..400).map(|i| format!("mod m{i} {{")).collect::<String>(),
+                "}".repeat(400)
+            ),
+        ),
+    ] {
+        let file = tmp.0.join(name);
+        fs::write(&file, src).unwrap();
+        let out = tmp.0.join(format!("out-{name}"));
+        let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                file.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(1), "{name}");
+        assert!(!out.exists(), "{name}");
+        let stdout = String::from_utf8_lossy(&res.stdout);
+        assert!(
+            stdout.contains("\"write\":false") && stdout.contains("stack-safety limit"),
+            "{name}: {stdout}"
+        );
+    }
+
+    // 2. Malformed unterminated block comment & raw string report exact line/col.
+    let unterm_comment = tmp.0.join("unterm_comment.rt");
+    fs::write(
+        &unterm_comment,
+        "#![dialect(Rust)]\n// line 2\n/* outer /* inner */\nfn main() {}\n",
+    )
+    .unwrap();
+    let uc_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            unterm_comment.to_str().unwrap(),
+            "--out",
+            tmp.0.join("out-uc").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(uc_res.status.code(), Some(1));
+    let uc_out = String::from_utf8_lossy(&uc_res.stdout);
+    assert!(
+        uc_out.contains("\"line\":3") && uc_out.contains("\"col\":1"),
+        "{uc_out}"
+    );
+
+    let unterm_raw = tmp.0.join("unterm_raw.rt");
+    fs::write(
+        &unterm_raw,
+        "#![dialect(Rust)]\nfn main() {\n    let _ = r##\"unclosed\"#;\n}\n",
+    )
+    .unwrap();
+    let ur_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            unterm_raw.to_str().unwrap(),
+            "--out",
+            tmp.0.join("out-ur").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ur_res.status.code(), Some(1));
+    let ur_out = String::from_utf8_lossy(&ur_res.stdout);
+    assert!(
+        ur_out.contains("\"line\":3") && ur_out.contains("\"col\":13"),
+        "{ur_out}"
+    );
+
+    // 3. Deep 250-module chain with a cycle back-edge at the end is rejected iteratively (stack-safe).
+    let deep_cycle = tmp.0.join("deep_cycle");
+    fs::create_dir_all(deep_cycle.join("src")).unwrap();
+    fs::write(
+        deep_cycle.join("src/main.rs"),
+        "#[path = \"m_0000.rs\"]\nmod m0;\nfn main() {}\n",
+    )
+    .unwrap();
+    for i in 0..250 {
+        let body = if i + 1 < 250 {
+            format!("#[path = \"m_{:04}.rs\"]\npub mod next;\n", i + 1)
+        } else {
+            "#[path = \"m_0000.rs\"]\npub mod loop_back;\n".to_owned()
+        };
+        fs::write(deep_cycle.join(format!("src/m_{i:04}.rs")), body).unwrap();
+    }
+    let dc_out = tmp.0.join("out-dc");
+    let dc_res = migrate(&deep_cycle, &dc_out, None);
+    assert_eq!(dc_res.status.code(), Some(1));
+    assert!(!dc_out.exists());
+    let dc_err = String::from_utf8_lossy(&dc_res.stderr);
+    assert!(
+        dc_err.contains("src/m_0249.rs:1:") && dc_err.contains("circular module dependency"),
+        "{dc_err}"
+    );
+
+    // 4. Diamond #[path] DAG is allowed and passes cargo check + cargo test.
+    let diamond = tmp.0.join("diamond_dag");
+    fs::create_dir_all(diamond.join("src")).unwrap();
+    fs::write(
+        diamond.join("src/main.rs"),
+        "mod left;\nmod right;\nfn main() { assert_eq!(left::shared::VAL + right::shared::VAL, 14); }\n",
+    )
+    .unwrap();
+    fs::write(
+        diamond.join("src/left.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(
+        diamond.join("src/right.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(diamond.join("src/shared.rs"), "pub const VAL: u8 = 7;\n").unwrap();
+    let dia_out = tmp.0.join("out-dia");
+    success(migrate(&diamond, &dia_out, None));
+    success(cargo(&dia_out, "check", &["--all-targets"]));
+    success(cargo(&dia_out, "run", &["--quiet"]));
+
+    // 5. Complex realistic Rattle edge-case crate (Unicode path + BOM + CRLF + nested comments +
+    //    raw strings + raw C strings + nested generics/closures + Unicode --checked with inner docs +
+    //    fn main() -> u8 + nested async fn) compiles with ZERO clippy warnings and passes cargo test!
+    let complex = tmp.0.join("边界 综合 测试");
+    fs::create_dir_all(complex.join("src")).unwrap();
+    fs::write(
+        complex.join("src/main.rt"),
+        "\u{feff}#![dialect(Rust)]\r\n/* outer /* nested */ comment */\r\nmod 数学;\r\nmod 异步;\r\n\r\nfn 核验(数量: u8) -> u8\r\n    ensures { result ≡ 7 }\r\n    requires { 数量 ≡ 7 }\r\n{\r\n    //! Inner doc comment inside checked fn.\r\n    数量\r\n}\r\n\r\nfn main() -> u8 {\r\n    let raw = r##\"unsafe requires { x } /* not comment */\"##;\r\n    let raw_c = cr#\"unsafe ghost /* not comment */\"#;\r\n    let sum = 数学::求和::<u32>(&[1, 2, 3], |x| x * 2);\r\n    let ok = sum == 12 && 核验(7) == 7 && raw.len() + raw_c.to_bytes().len() > 0;\r\n    异步::check_send();\r\n    u8::from(!ok)\r\n}\r\n",
+    )
+    .unwrap();
+    fs::write(
+        complex.join("src/数学.rt"),
+        "pub fn 求和<T>(items: &[T], f: impl Fn(T) -> T) -> T\nwhere\n    T: Copy + Default + std::ops::Add<Output = T>,\n{\n    items.iter().copied().fold(T::default(), |acc, x| acc + f(x))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums_doubled() {\n        assert_eq!(求和(&[2u32, 3u32], |x| x * 2), 10);\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        complex.join("src/异步.rt"),
+        "use std::future::Future;\nuse std::rc::Rc;\n\nasync fn ready() {}\n\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    async fn inner() {\n        ready().await;\n    }\n    x = Rc::new(2u8);\n    let _ = (x, inner);\n}\n\nfn require_send(_: impl Future<Output = ()> + Send) {}\n\npub fn check_send() {\n    require_send(outer());\n}\n",
+    )
+    .unwrap();
+
+    let complex_out = tmp.0.join("out-complex");
+    success(migrate(&complex, &complex_out, Some("--checked")));
+    cargo_clippy_or_check(&complex_out);
+    success(cargo(&complex_out, "test", &[]));
+    success(cargo(&complex_out, "run", &["--quiet"]));
+}
+
+#[test]
+fn pr57_review_regressions_stack_flat_shebang_docs_async_and_pipe() {
+    let tmp = Scratch::new();
+
+    // 1. Alternating/prefix/right-recursive chains reject cleanly without stack overflow.
+    for (name, src) in [
+        (
+            "and_mut_2500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                "&mut ".repeat(2500)
+            ),
+        ),
+        (
+            "and_lt_1000.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T<'a> = {}i32;\n",
+                "&'a ".repeat(1000)
+            ),
+        ),
+        (
+            "ptr_const_1000.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}i32;\n",
+                "*const ".repeat(1000)
+            ),
+        ),
+        (
+            "fn_arrow_500.rt",
+            format!(
+                "#![dialect(Rust)]\ntype T = {}();\n",
+                "fn() -> ".repeat(500)
+            ),
+        ),
+        (
+            "return_500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ {}(); }}\n",
+                "return ".repeat(500)
+            ),
+        ),
+        (
+            "closure_500.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                "|| ".repeat(500)
+            ),
+        ),
+        (
+            "range_1000.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                ".. ".repeat(1000)
+            ),
+        ),
+        (
+            "assign_1000.rt",
+            format!(
+                "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                "a = ".repeat(1000)
+            ),
+        ),
+    ] {
+        let file = tmp.0.join(name);
+        fs::write(&file, src).unwrap();
+        let out = tmp.0.join(format!("out-{name}"));
+        let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                file.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(1), "{name}");
+        assert!(!out.exists(), "{name}");
+        let stdout = String::from_utf8_lossy(&res.stdout);
+        assert!(
+            stdout.contains("\"write\":false") && stdout.contains("stack-safety limit"),
+            "{name}: {stdout}"
+        );
+    }
+
+    // 2. Valid flat Rust (130 closures, 70 shifts after `as`, struct literal shifts, 130 slice `<`).
+    let flat_dir = tmp.0.join("flat_rust");
+    fs::create_dir_all(flat_dir.join("src")).unwrap();
+    let flat_src = format!(
+        "#![dialect(Rust)]\nstruct S {{ f: u32 }}\nfn sink(_: &[bool]) {{}}\nfn main() {{\n    let fs: [fn(i32) -> bool; 130] = [\n{}    ];\n    assert!(fs[0](-1));\n    let x: u32 = 1;\n    let shift: u32 = 0;\n    let y = (x as u64){};\n    assert_eq!(y, 1);\n    let s = S {{ f: {} }};\n    assert_eq!(s.f, 70);\n    let z: i32 = 1;\n    sink(&[\n{}    ]);\n    for _ in 0..2 {{}}\n}}\n",
+        "        |v: i32| v < 0,\n".repeat(130),
+        " << shift".repeat(70),
+        vec!["(x << shift)"; 70].join(" + "),
+        (1..=130)
+            .map(|i| format!("        (z as u32) < {i},\n"))
+            .collect::<String>(),
+    );
+    fs::write(flat_dir.join("src/main.rt"), flat_src).unwrap();
+    let flat_out = tmp.0.join("out-flat");
+    success(migrate(&flat_dir, &flat_out, None));
+    cargo_clippy_or_check(&flat_out);
+    success(cargo(&flat_out, "run", &["--quiet"]));
+
+    // 3. ASCII and multi-byte UTF-8 shebang + non-ASCII `mod 数学;` compile cleanly.
+    for (dir_name, shebang) in [
+        ("shebang_ascii", "#!/usr/bin/env rattle"),
+        ("shebang_utf8", "#!/usr/bin/env 编程工具"),
+    ] {
+        let dir = tmp.0.join(dir_name);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("src/main.rt"),
+            format!("{shebang}\n#![dialect(Rust)]\n// padding\nmod 数学;\nfn main() {{ assert_eq!(数学::val(), 42); }}\n"),
+        )
+        .unwrap();
+        fs::write(dir.join("src/数学.rt"), "pub fn val() -> u32 { 42 }\n").unwrap();
+        let out = tmp.0.join(format!("out-{dir_name}"));
+        success(migrate(&dir, &out, None));
+        let main_rs = fs::read_to_string(out.join("src/main.rs")).unwrap();
+        assert!(
+            main_rs.contains("#[path = \"数学.rs\"]\nmod 数学;"),
+            "{main_rs}"
+        );
+        cargo_clippy_or_check(&out);
+        success(cargo(&out, "run", &["--quiet"]));
+    }
+
+    // 4. `--checked` with inner doc + outer `///` and `/** */` doc comments passes `clippy -D warnings`.
+    let doc_dir = tmp.0.join("checked_outer_docs");
+    fs::create_dir_all(doc_dir.join("src")).unwrap();
+    fs::write(
+        doc_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn f(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    //! Inner line doc\n    /// Outer line doc on helper\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\nfn g(x: u8) -> u8\n    requires { x ≡ 7 }\n{\n    /*! Inner block doc */\n    /** Outer block doc on const */\n    const K: u8 = 0;\n    x + K\n}\nfn main() { assert_eq!(f(7) + g(7), 14); }\n",
+    )
+    .unwrap();
+    let doc_out = tmp.0.join("out-checked-docs");
+    success(migrate(&doc_dir, &doc_out, Some("--checked")));
+    cargo_clippy_or_check(&doc_out);
+    success(cargo(&doc_out, "run", &["--quiet"]));
+
+    // 5. Expression-bodied `async || ready().await` is accepted and clippy-clean; `let _v = ready().await;` rejects.
+    let async_ok = tmp.0.join("async_expr_closure");
+    fs::create_dir_all(async_ok.join("src")).unwrap();
+    fs::write(
+        async_ok.join("src/main.rs"),
+        "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n",
+    )
+    .unwrap();
+    let async_ok_out = tmp.0.join("out-async-ok");
+    success(migrate(&async_ok, &async_ok_out, None));
+    cargo_clippy_or_check(&async_ok_out);
+
+    let async_bad = tmp.0.join("async_let_await");
+    fs::create_dir_all(async_bad.join("src")).unwrap();
+    fs::write(
+        async_bad.join("src/main.rs"),
+        "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n",
+    )
+    .unwrap();
+    let async_bad_out = tmp.0.join("out-async-bad");
+    let bad = migrate(&async_bad, &async_bad_out, None);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(!async_bad_out.exists());
+    let bad_err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        bad_err.contains("src/main.rs:7:") && bad_err.contains("mut x"),
+        "{bad_err}"
+    );
+
+    // 6. 2000-element bitwise `|` chain ending in `always` converts linearly and runs.
+    let pipe_file = tmp.0.join("pipe_always_2k.rt");
+    fs::write(
+        &pipe_file,
+        format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let x = {}always; assert_eq!(x, 1); }}\n",
+            "1 | ".repeat(2000)
+        ),
+    )
+    .unwrap();
+    let pipe_out = tmp.0.join("out-pipe-2k");
+    success(migrate(&pipe_file, &pipe_out, None));
+    success(cargo(&pipe_out, "run", &["--quiet"]));
+
+    // 7. Round-2 DepthTracker edges: 5000-deep `else if` rejects cleanly, while <= 128 `else if`,
+    //    sequential `if`s, 150-range `match` or-patterns, 140-clause Rust 2024 `if let` chains,
+    //    and 130 `<u32 as Val>::N < i` comparisons convert and pass `cargo check` + `cargo run`.
+    let else_if_5k = tmp.0.join("else_if_5000.rt");
+    fs::write(
+        &else_if_5k,
+        format!(
+            "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+            " else if true {}".repeat(5000)
+        ),
+    )
+    .unwrap();
+    let else_if_out = tmp.0.join("out-else-if-5k");
+    let else_if_res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            else_if_5k.to_str().unwrap(),
+            "--out",
+            else_if_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(else_if_res.status.code(), Some(1));
+    assert!(!else_if_out.exists());
+    let else_if_stdout = String::from_utf8_lossy(&else_if_res.stdout);
+    assert!(
+        else_if_stdout.contains("\"write\":false") && else_if_stdout.contains("stack-safety limit"),
+        "{else_if_stdout}"
+    );
+
+    let r2_flat_dir = tmp.0.join("r2_flat_edges");
+    fs::create_dir_all(r2_flat_dir.join("src")).unwrap();
+    let r2_flat_src = format!(
+        "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn range_or(x: u32) -> u8 {{\n    match x {{\n        {} => 1,\n        _ => 0,\n    }}\n}}\nfn let_chain(x: Option<u8>) -> bool {{\n    if {} {{ v == 1 }} else {{ false }}\n}}\nfn qself_arr() -> [bool; 130] {{\n    [{}]\n}}\nfn seq_ifs(n: u32) -> u32 {{\n    let mut out = n;\n    if out == 0 {{ out += 1; }}{} else {{}}\n    {}\n    out\n}}\nfn main() {{\n    assert_eq!(range_or(10), 1);\n    assert!(let_chain(Some(1)));\n    assert!(qself_arr()[2]);\n    assert_eq!(seq_ifs(1), 1);\n}}\n",
+        (0..150)
+            .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        vec!["let Some(v) = x"; 140].join(" && "),
+        (0..130)
+            .map(|i| format!("<u32 as Val>::N < {i}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        " else if out == 999 {}".repeat(100),
+        "if out == 999 {} ".repeat(150),
+    );
+    fs::write(r2_flat_dir.join("src/main.rt"), r2_flat_src).unwrap();
+    let r2_flat_out = tmp.0.join("out-r2-flat");
+    success(migrate(&r2_flat_dir, &r2_flat_out, None));
+    success(cargo(&r2_flat_out, "check", &["--all-targets"]));
+    success(cargo(&r2_flat_out, "run", &["--quiet"]));
+}

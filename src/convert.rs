@@ -86,48 +86,67 @@ pub(crate) struct AsyncSendIssue {
     pub non_send_type: &'static str,
 }
 
-struct Functions<'a>(Vec<&'a syn::ItemFn>, TraitUses);
+struct Functions<'a> {
+    fns: Vec<&'a syn::ItemFn>,
+    definitions: Vec<String>,
+    /// Byte offset of `dyn` token + trait name, converted via `LineIndex` so
+    /// multi-byte characters masked on the same line never skew columns.
+    object_offsets: Vec<(usize, String)>,
+    collect_fns: bool,
+    collect_traits: bool,
+    collect_objects: bool,
+}
+
 impl<'a> Visit<'a> for Functions<'a> {
     fn visit_item_fn(&mut self, function: &'a syn::ItemFn) {
-        self.0.push(function);
+        if self.collect_fns {
+            self.fns.push(function);
+        }
         visit::visit_item_fn(self, function);
     }
 
     fn visit_item_trait(&mut self, item: &'a syn::ItemTrait) {
-        if item.items.iter().any(|member| {
-            let syn::TraitItem::Fn(method) = member else {
-                return false;
-            };
-            if method.sig.asyncness.is_none() { return false; }
-            // A method excluded from the vtable cannot break dyn compatibility.
-            let self_sized = method.sig.generics.where_clause.iter()
-                .flat_map(|clause| &clause.predicates)
-                .any(|predicate| {
-                    let syn::WherePredicate::Type(ty) = predicate else {
-                        return false;
-                    };
-                    matches!(&ty.bounded_ty, syn::Type::Path(p) if p.path.is_ident("Self"))
-                        && ty.bounds.iter().any(|bound| {
-                            matches!(bound, syn::TypeParamBound::Trait(t) if t.path.is_ident("Sized"))
-                        })
-                });
-            !self_sized
-        }) {
-            self.1.definitions.push(item.ident.to_string());
+        if self.collect_traits
+            && item.items.iter().any(|member| {
+                let syn::TraitItem::Fn(method) = member else {
+                    return false;
+                };
+                if method.sig.asyncness.is_none() {
+                    return false;
+                }
+                // A method excluded from the vtable cannot break dyn compatibility.
+                let self_sized = method
+                    .sig
+                    .generics
+                    .where_clause
+                    .iter()
+                    .flat_map(|clause| &clause.predicates)
+                    .any(|predicate| {
+                        let syn::WherePredicate::Type(ty) = predicate else {
+                            return false;
+                        };
+                        matches!(&ty.bounded_ty, syn::Type::Path(p) if p.path.is_ident("Self"))
+                            && ty.bounds.iter().any(|bound| {
+                                matches!(bound, syn::TypeParamBound::Trait(t) if t.path.is_ident("Sized"))
+                            })
+                    });
+                !self_sized
+            })
+        {
+            self.definitions.push(item.ident.to_string());
         }
         visit::visit_item_trait(self, item);
     }
 
     fn visit_type_trait_object(&mut self, object: &'a syn::TypeTraitObject) {
-        if let Some(ref token) = object.dyn_token {
+        if self.collect_objects
+            && let Some(ref token) = object.dyn_token
+        {
+            let offset = token.span.byte_range().start;
             for bound in &object.bounds {
                 if let syn::TypeParamBound::Trait(t) = bound {
-                    let start = token.span.start();
-                    self.1.objects.push((
-                        start.line,
-                        start.column + 1,
-                        t.path.segments.last().unwrap().ident.to_string(),
-                    ));
+                    self.object_offsets
+                        .push((offset, t.path.segments.last().unwrap().ident.to_string()));
                 }
             }
         }
@@ -179,6 +198,8 @@ pub(crate) enum ModuleRef {
 pub struct Conversion {
     pub(crate) traits: TraitUses,
     pub rust: String,
+    /// True when `rust` is byte-identical to the BOM-stripped input source.
+    pub(crate) unchanged_source: bool,
     /// One-based output lines indexed by zero-based source line. Empty for identity.
     pub(crate) output_lines: Vec<usize>,
     pub main: bool,
@@ -188,9 +209,33 @@ pub struct Conversion {
     pub(crate) module_refs: Vec<ModuleRef>,
 }
 
-struct Token<'a> {
-    text: &'a str,
-    range: Range<usize>,
+/// Safe upper bound on syntax nesting depth (delimiters, nested generics, and
+/// consecutive unary prefix operators) before invoking recursive `syn` parsing.
+/// Matches `rustc`'s default recursion limit and prevents stack overflows on
+/// both native worker threads and 32-bit WebAssembly.
+const MAX_SYNTAX_NESTING_DEPTH: usize = 128;
+
+#[derive(Clone, Copy)]
+struct Token {
+    start: u32,
+    end: u32,
+}
+
+impl Token {
+    #[inline]
+    fn start(self) -> usize {
+        self.start as usize
+    }
+
+    #[inline]
+    fn end(self) -> usize {
+        self.end as usize
+    }
+
+    #[inline]
+    fn text(self, source: &str) -> &str {
+        &source[self.start as usize..self.end as usize]
+    }
 }
 
 struct Clause<'a> {
@@ -210,31 +255,873 @@ impl Clause<'_> {
     }
 }
 
-fn tokens(source: &str) -> Vec<Token<'_>> {
-    let mut offset = 0;
+/// Returns true only when `rest` begins with a raw C-string literal (`cr"..."`
+/// or `cr#+"..."#+`), avoiding mis-lexing tokens like `cr#ident` inside macros.
+#[inline]
+fn is_raw_c_str_start(rest: &str) -> bool {
+    let bytes = rest.as_bytes();
+    if bytes.len() < 3 || bytes[0] != b'c' || bytes[1] != b'r' {
+        return false;
+    }
+    let mut i = 2;
+    while i < bytes.len() && bytes[i] == b'#' {
+        i += 1;
+    }
+    bytes.get(i) == Some(&b'"')
+}
+
+#[inline]
+fn is_primitive_type_ident(ident: &str) -> bool {
+    matches!(
+        ident,
+        "u8" | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "f32"
+            | "f64"
+            | "bool"
+            | "char"
+            | "str"
+    )
+}
+
+#[derive(Clone, Copy)]
+struct DepthScalars {
+    delim_depth: usize,
+    prefix_chain: usize,
+    arrow_chain: usize,
+    arrow_base_depth: usize,
+    type_def_braces: u128,
+    pending_type_def: bool,
+    in_type_context: bool,
+    in_type_alias: bool,
+    in_as_type: bool,
+    as_delim: usize,
+    in_let_decl: bool,
+    let_delim: usize,
+    pending_fn_params: bool,
+    in_fn_params: bool,
+    fn_params_delim: usize,
+    in_closure_params: bool,
+    closure_param_delim: usize,
+    or_started_after_expr: bool,
+    dot_started_after_expr: bool,
+    prev_was_else: bool,
+    skip_next_lt: bool,
+    prev_kind: TokenKind,
+    prev2_kind: TokenKind,
+    prev_end: usize,
+    prev_was_expr_end: bool,
+    prev_was_prim_ident: bool,
+    overflow: Option<(usize, usize)>,
+    saw_async: bool,
+    saw_send_or_spawn: bool,
+    saw_trait: bool,
+    saw_dyn: bool,
+}
+
+#[derive(Clone, Copy)]
+struct AngleEntry {
+    delim: usize,
+    saved_in_type_context: bool,
+    saved_in_as_type: bool,
+    saved_as_delim: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExprTailKind {
+    ClosureOrJump,
+    Range,
+    Assign,
+}
+
+#[derive(Clone, Copy)]
+struct DepthSnapshot {
+    scalars: DepthScalars,
+    angle_len: usize,
+    expr_tail_len: usize,
+    else_if_len: usize,
+}
+
+struct DepthTracker {
+    s: DepthScalars,
+    angle_stack: Vec<AngleEntry>,
+    expr_tail_stack: Vec<(usize, ExprTailKind)>,
+    else_if_stack: Vec<usize>,
+}
+
+impl DepthTracker {
+    fn new() -> Self {
+        Self {
+            s: DepthScalars {
+                delim_depth: 0,
+                prefix_chain: 0,
+                arrow_chain: 0,
+                arrow_base_depth: 0,
+                type_def_braces: 0,
+                pending_type_def: false,
+                in_type_context: false,
+                in_type_alias: false,
+                in_as_type: false,
+                as_delim: 0,
+                in_let_decl: false,
+                let_delim: 0,
+                pending_fn_params: false,
+                in_fn_params: false,
+                fn_params_delim: 0,
+                in_closure_params: false,
+                closure_param_delim: 0,
+                or_started_after_expr: false,
+                dot_started_after_expr: false,
+                prev_was_else: false,
+                skip_next_lt: false,
+                prev_kind: TokenKind::Unknown,
+                prev2_kind: TokenKind::Unknown,
+                prev_end: 0,
+                prev_was_expr_end: false,
+                prev_was_prim_ident: false,
+                overflow: None,
+                saw_async: false,
+                saw_send_or_spawn: false,
+                saw_trait: false,
+                saw_dyn: false,
+            },
+            angle_stack: Vec::new(),
+            expr_tail_stack: Vec::new(),
+            else_if_stack: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn snapshot(&self) -> DepthSnapshot {
+        DepthSnapshot {
+            scalars: self.s,
+            angle_len: self.angle_stack.len(),
+            expr_tail_len: self.expr_tail_stack.len(),
+            else_if_len: self.else_if_stack.len(),
+        }
+    }
+
+    #[inline]
+    fn rollback(&mut self, snap: DepthSnapshot) {
+        self.s = snap.scalars;
+        self.angle_stack.truncate(snap.angle_len);
+        self.expr_tail_stack.truncate(snap.expr_tail_len);
+        self.else_if_stack.truncate(snap.else_if_len);
+    }
+
+    #[inline]
+    fn delim_depth(&self) -> usize {
+        self.s.delim_depth
+    }
+
+    #[inline]
+    fn overflow(&self) -> Option<(usize, usize)> {
+        self.s.overflow
+    }
+
+    #[inline]
+    fn in_type_def_brace(&self) -> bool {
+        self.s.delim_depth > 0
+            && self.s.delim_depth < 128
+            && ((self.s.type_def_braces >> self.s.delim_depth) & 1) != 0
+    }
+
+    fn observe(&mut self, source: &str, kind: TokenKind, start: usize, end: usize) {
+        let in_type_def_brace = self.in_type_def_brace();
+        let s = &mut self.s;
+        let is_arrow_gt =
+            kind == TokenKind::Gt && s.prev_kind == TokenKind::Minus && s.prev_end == start;
+        let is_fat_arrow =
+            kind == TokenKind::Gt && s.prev_kind == TokenKind::Eq && s.prev_end == start;
+
+        // Track recursive prefix/alternating syntax chains (`&mut`, `&'a`, `*const`,
+        // `*mut`, `return`, `break`, `||`, `|params|`, `!`, `-`, `else if`).
+        let is_else_ident = kind == TokenKind::Ident && &source[start..end] == "else";
+        if s.prev_kind == TokenKind::CloseBrace && !is_else_ident && kind != TokenKind::OpenBrace {
+            while self
+                .else_if_stack
+                .last()
+                .is_some_and(|&d| d >= s.delim_depth)
+            {
+                self.else_if_stack.pop();
+            }
+        }
+
+        let mut next_expr_end = false;
+        let mut next_prim_ident = false;
+        let mut next_was_else = false;
+
+        match kind {
+            TokenKind::And | TokenKind::Star | TokenKind::Not | TokenKind::Minus => {
+                if !s.in_closure_params {
+                    s.prefix_chain += 1;
+                }
+            }
+            TokenKind::Lifetime { .. } => {
+                // Lifetimes like `&'a` or `break 'a` continue an active prefix chain.
+            }
+            TokenKind::Ident => {
+                let text = &source[start..end];
+                next_prim_ident = is_primitive_type_ident(text);
+                next_was_else = text == "else";
+                let continues_prefix = matches!(
+                    text,
+                    "mut"
+                        | "const"
+                        | "raw"
+                        | "ref"
+                        | "move"
+                        | "static"
+                        | "async"
+                        | "unsafe"
+                        | "extern"
+                );
+                if text == "if" && s.prev_was_else {
+                    self.else_if_stack.push(s.delim_depth);
+                }
+                if matches!(text, "return" | "break") {
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::ClosureOrJump));
+                } else if !s.in_closure_params && !continues_prefix {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = !matches!(
+                    text,
+                    "move"
+                        | "async"
+                        | "static"
+                        | "return"
+                        | "break"
+                        | "else"
+                        | "in"
+                        | "match"
+                        | "if"
+                        | "while"
+                        | "for"
+                        | "let"
+                        | "ref"
+                        | "mut"
+                        | "const"
+                        | "unsafe"
+                        | "pub"
+                        | "as"
+                        | "where"
+                        | "type"
+                        | "struct"
+                        | "enum"
+                        | "union"
+                        | "trait"
+                        | "impl"
+                        | "fn"
+                        | "dyn"
+                );
+            }
+            TokenKind::RawIdent | TokenKind::Literal { .. } => {
+                if !s.in_closure_params {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = true;
+            }
+            TokenKind::Or => {
+                let is_double_or = s.prev_kind == TokenKind::Or && s.prev_end == start;
+                if s.in_closure_params && s.delim_depth == s.closure_param_delim {
+                    // Closing `|` of `|params|` (or second `|` of empty `||` closure).
+                    s.in_closure_params = false;
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::ClosureOrJump));
+                } else if is_double_or {
+                    // Boolean `||` when preceded by an expression; empty closure `||` otherwise.
+                    s.in_closure_params = false;
+                    if !s.or_started_after_expr {
+                        self.expr_tail_stack
+                            .push((s.delim_depth, ExprTailKind::ClosureOrJump));
+                    } else {
+                        s.prefix_chain = 0;
+                    }
+                } else if !s.in_closure_params && !s.prev_was_expr_end {
+                    s.in_closure_params = true;
+                    s.closure_param_delim = s.delim_depth;
+                    s.or_started_after_expr = false;
+                } else if !s.in_closure_params {
+                    s.or_started_after_expr = true;
+                    s.prefix_chain = 0;
+                    // Single `|` after an expression/pattern (e.g. `0..=1 | 2..=3`) closes
+                    // any open range tail at the current delimiter depth.
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::Range)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
+                }
+            }
+            TokenKind::Gt if is_arrow_gt => {
+                // `->` is a return arrow, not a unary minus prefix.
+                if !s.in_closure_params {
+                    s.prefix_chain = s.prefix_chain.saturating_sub(1);
+                }
+            }
+            _ => {
+                if !s.in_closure_params {
+                    s.prefix_chain = 0;
+                }
+                next_expr_end = matches!(
+                    kind,
+                    TokenKind::CloseParen
+                        | TokenKind::CloseBracket
+                        | TokenKind::CloseBrace
+                        | TokenKind::Question
+                );
+            }
+        }
+
+        // Track delimiters, generic angle-brackets, and chained `->` return types.
+        match kind {
+            TokenKind::OpenParen => {
+                s.delim_depth += 1;
+                if s.pending_fn_params {
+                    s.pending_fn_params = false;
+                    s.in_fn_params = true;
+                    s.fn_params_delim = s.delim_depth;
+                }
+            }
+            TokenKind::OpenBracket => {
+                s.delim_depth += 1;
+            }
+            TokenKind::OpenBrace => {
+                let keep_outer_angles = matches!(
+                    s.prev_kind,
+                    TokenKind::Lt | TokenKind::Comma | TokenKind::Eq
+                );
+                s.delim_depth += 1;
+                if s.delim_depth < 128 {
+                    if s.pending_type_def {
+                        s.type_def_braces |= 1u128 << s.delim_depth;
+                    } else {
+                        s.type_def_braces &= !(1u128 << s.delim_depth);
+                    }
+                }
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                if !keep_outer_angles {
+                    while self
+                        .angle_stack
+                        .last()
+                        .is_some_and(|e| e.delim >= s.delim_depth - 1)
+                    {
+                        self.angle_stack.pop();
+                    }
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&(d, _)| d >= s.delim_depth - 1)
+                {
+                    self.expr_tail_stack.pop();
+                }
+            }
+            TokenKind::CloseParen | TokenKind::CloseBracket => {
+                s.delim_depth = s.delim_depth.saturating_sub(1);
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim > s.delim_depth)
+                {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&(d, _)| d > s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.else_if_stack.pop();
+                }
+                if s.in_as_type && s.delim_depth < s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+                if s.in_fn_params && s.delim_depth < s.fn_params_delim {
+                    s.in_fn_params = false;
+                    s.in_type_context = false;
+                }
+                if s.in_closure_params && s.delim_depth < s.closure_param_delim {
+                    s.in_closure_params = false;
+                    s.in_type_context = false;
+                }
+                if s.arrow_chain > 0 && s.delim_depth < s.arrow_base_depth {
+                    s.arrow_chain = 0;
+                }
+            }
+            TokenKind::CloseBrace => {
+                if s.delim_depth < 128 {
+                    s.type_def_braces &= !(1u128 << s.delim_depth);
+                }
+                s.delim_depth = s.delim_depth.saturating_sub(1);
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim > s.delim_depth)
+                {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&(d, _)| d > s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d > s.delim_depth)
+                {
+                    self.else_if_stack.pop();
+                }
+            }
+            TokenKind::Semi => {
+                s.pending_type_def = false;
+                s.pending_fn_params = false;
+                s.in_type_context = false;
+                s.in_type_alias = false;
+                s.in_as_type = false;
+                s.in_let_decl = false;
+                s.in_fn_params = false;
+                s.in_closure_params = false;
+                s.arrow_chain = 0;
+                while self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim >= s.delim_depth)
+                {
+                    self.angle_stack.pop();
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&(d, _)| d >= s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.else_if_stack.pop();
+                }
+            }
+            TokenKind::Comma => {
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+                if s.arrow_chain > 0 && s.delim_depth <= s.arrow_base_depth && !in_open_angle {
+                    s.arrow_chain = 0;
+                }
+                while self
+                    .expr_tail_stack
+                    .last()
+                    .is_some_and(|&(d, _)| d >= s.delim_depth)
+                {
+                    self.expr_tail_stack.pop();
+                }
+                while self
+                    .else_if_stack
+                    .last()
+                    .is_some_and(|&d| d >= s.delim_depth)
+                {
+                    self.else_if_stack.pop();
+                }
+            }
+            TokenKind::Lt => {
+                if s.skip_next_lt {
+                    s.skip_next_lt = false;
+                } else {
+                    let next_byte = source.as_bytes().get(end).copied();
+                    if next_byte == Some(b'=') {
+                        // `<=` comparison operator.
+                        if s.in_as_type && s.delim_depth <= s.as_delim {
+                            s.in_as_type = false;
+                            s.in_type_context = false;
+                        }
+                    } else if next_byte == Some(b'<') && s.prev_was_expr_end {
+                        // `<<` left-shift operator after an expression.
+                        s.skip_next_lt = true;
+                        if s.in_as_type && s.delim_depth <= s.as_delim {
+                            s.in_as_type = false;
+                            s.in_type_context = false;
+                        }
+                    } else {
+                        let is_turbofish =
+                            s.prev_kind == TokenKind::Colon && s.prev2_kind == TokenKind::Colon;
+                        let after_ident =
+                            matches!(s.prev_kind, TokenKind::Ident | TokenKind::RawIdent)
+                                && !(s.in_as_type && s.prev_was_prim_ident);
+                        let in_open_angle = self
+                            .angle_stack
+                            .last()
+                            .is_some_and(|e| e.delim == s.delim_depth);
+                        let is_qself_or_prefix_angle = !s.prev_was_expr_end;
+                        if is_turbofish
+                            || is_qself_or_prefix_angle
+                            || ((s.in_type_context || in_open_angle) && after_ident)
+                            || (s.in_type_context && s.prev_kind == TokenKind::Lt)
+                        {
+                            self.angle_stack.push(AngleEntry {
+                                delim: s.delim_depth,
+                                saved_in_type_context: s.in_type_context,
+                                saved_in_as_type: s.in_as_type,
+                                saved_as_delim: s.as_delim,
+                            });
+                            if is_qself_or_prefix_angle {
+                                s.in_type_context = true;
+                            }
+                        }
+                    }
+                }
+            }
+            TokenKind::Gt => {
+                if is_arrow_gt {
+                    if s.arrow_chain == 0 {
+                        s.arrow_base_depth = s.delim_depth;
+                    }
+                    s.arrow_chain += 1;
+                    s.in_type_context = true;
+                } else if is_fat_arrow {
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    s.arrow_chain = 0;
+                    while self
+                        .angle_stack
+                        .last()
+                        .is_some_and(|e| e.delim >= s.delim_depth)
+                    {
+                        self.angle_stack.pop();
+                    }
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, _)| d >= s.delim_depth)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
+                } else if self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth)
+                    && let Some(entry) = self.angle_stack.pop()
+                {
+                    s.in_type_context = entry.saved_in_type_context;
+                    s.in_as_type = entry.saved_in_as_type;
+                    s.as_delim = entry.saved_as_delim;
+                }
+            }
+            TokenKind::Dot => {
+                // Only prefix `..` / `..=` range expressions (without an expression LHS)
+                // can chain right-recursively in `syn`; infix `0..=1` ranges are non-associative.
+                if s.prev_kind == TokenKind::Dot && s.prev_end == start {
+                    if !s.dot_started_after_expr {
+                        self.expr_tail_stack
+                            .push((s.delim_depth, ExprTailKind::Range));
+                    }
+                } else {
+                    s.dot_started_after_expr = s.prev_was_expr_end;
+                }
+            }
+            TokenKind::Eq => {
+                let next_byte = source.as_bytes().get(end).copied();
+                let is_non_assign_eq = next_byte == Some(b'=')
+                    || next_byte == Some(b'>')
+                    || (s.prev_kind == TokenKind::Eq && s.prev_end == start)
+                    || (s.prev_kind == TokenKind::Not && s.prev_end == start)
+                    || (s.prev_kind == TokenKind::Lt
+                        && s.prev_end == start
+                        && s.prev2_kind != TokenKind::Lt)
+                    || (s.prev_kind == TokenKind::Gt
+                        && s.prev_end == start
+                        && s.prev2_kind != TokenKind::Gt)
+                    || (s.prev_kind == TokenKind::Dot && s.prev_end == start);
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                let is_let_binding_eq = s.in_let_decl && s.delim_depth == s.let_delim;
+                if !is_non_assign_eq && !in_open_angle && !s.in_type_alias && !is_let_binding_eq {
+                    self.expr_tail_stack
+                        .push((s.delim_depth, ExprTailKind::Assign));
+                }
+                if !s.in_type_alias && !in_open_angle {
+                    s.in_type_context = false;
+                    s.in_as_type = false;
+                    if is_let_binding_eq {
+                        s.in_let_decl = false;
+                    }
+                    s.arrow_chain = 0;
+                }
+            }
+            TokenKind::And if s.prev_kind == TokenKind::And && s.prev_end == start => {
+                if s.in_as_type && s.delim_depth <= s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Or if s.prev_kind == TokenKind::Or && s.prev_end == start => {
+                if s.in_as_type && s.delim_depth <= s.as_delim {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Plus | TokenKind::Slash | TokenKind::Percent | TokenKind::Caret => {
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Colon => {
+                let is_double_colon = s.prev_kind == TokenKind::Colon && s.prev_end == start;
+                if !is_double_colon
+                    && (in_type_def_brace
+                        || s.in_let_decl
+                        || s.in_fn_params
+                        || s.in_closure_params
+                        || s.in_type_context
+                        || self
+                            .angle_stack
+                            .last()
+                            .is_some_and(|e| e.delim == s.delim_depth))
+                {
+                    s.in_type_context = true;
+                }
+            }
+            TokenKind::Ident => match &source[start..end] {
+                "type" => {
+                    s.in_type_alias = true;
+                    s.in_type_context = true;
+                }
+                "struct" | "enum" | "union" => {
+                    s.pending_type_def = true;
+                    s.in_type_context = true;
+                }
+                "let" | "const" | "static" => {
+                    s.in_let_decl = true;
+                    s.let_delim = s.delim_depth;
+                }
+                "fn" => {
+                    s.pending_fn_params = true;
+                    s.in_type_context = true;
+                }
+                "as" => {
+                    s.in_as_type = true;
+                    s.as_delim = s.delim_depth;
+                    s.in_type_context = true;
+                }
+                "impl" | "where" => {
+                    s.in_type_context = true;
+                }
+                "trait" => {
+                    s.saw_trait = true;
+                    s.in_type_context = true;
+                }
+                "dyn" => {
+                    s.saw_dyn = true;
+                    s.in_type_context = true;
+                }
+                "async" => s.saw_async = true,
+                "Send" | "spawn" => s.saw_send_or_spawn = true,
+                _ => {}
+            },
+            _ => {}
+        }
+
+        let total = s.delim_depth
+            + self.angle_stack.len()
+            + self.expr_tail_stack.len()
+            + self.else_if_stack.len()
+            + s.prefix_chain
+            + s.arrow_chain;
+        if s.overflow.is_none() && total > MAX_SYNTAX_NESTING_DEPTH {
+            s.overflow = Some((start, total));
+        }
+        s.prev2_kind = s.prev_kind;
+        s.prev_kind = kind;
+        s.prev_end = end;
+        s.prev_was_expr_end = next_expr_end;
+        s.prev_was_prim_ident = next_prim_ident;
+        s.prev_was_else = next_was_else;
+    }
+}
+
+#[inline]
+fn skip_shebang(source: &str) -> usize {
     if let Some(rest) = source.strip_prefix("#!") {
         let first = rustc_lexer::tokenize(rest).find(|token| !trivia(token.kind));
         if first.is_none_or(|token| token.kind != TokenKind::OpenBracket) {
-            offset = source.find('\n').unwrap_or(source.len());
+            return source.find('\n').unwrap_or(source.len());
         }
     }
-    let mut tokens = Vec::with_capacity((source.len() / 4).max(16));
-    while offset < source.len() {
-        let rest = &source[offset..];
-        // rustc_lexer 0.1 predates raw C strings. Their interior uses the
-        // same delimiter rules as Rust raw strings.
-        let c_prefix = usize::from(rest.starts_with("cr\"") || rest.starts_with("cr#"));
-        let token = rustc_lexer::first_token(&rest[c_prefix..]);
-        let range = offset..offset + token.len + c_prefix;
-        offset = range.end;
-        if !trivia(token.kind) {
-            tokens.push(Token {
-                text: &source[range.clone()],
-                range,
-            });
+    0
+}
+
+/// Masks a leading shebang line with ASCII spaces (preserving 1:1 UTF-8 byte
+/// offsets) so `syn::parse_file` spans align identically with `source`.
+fn mask_shebang(source: &str) -> Option<String> {
+    let shebang_end = skip_shebang(source);
+    if shebang_end == 0 {
+        return None;
+    }
+    let mut masked = None;
+    mask_lazy(&mut masked, source, 0..shebang_end);
+    masked.map(|b| String::from_utf8(b).expect("mask preserves UTF-8"))
+}
+
+#[inline]
+fn next_non_trivia(source: &str, offset: &mut usize) -> Option<(TokenKind, usize, usize)> {
+    while *offset < source.len() {
+        let rest = &source[*offset..];
+        let c_prefix = usize::from(is_raw_c_str_start(rest));
+        let tok = rustc_lexer::first_token(&rest[c_prefix..]);
+        let start = *offset;
+        let end = start + tok.len + c_prefix;
+        *offset = end;
+        if !trivia(tok.kind) {
+            return Some((tok.kind, start, end));
         }
+    }
+    None
+}
+
+fn collect_tokens(source: &str) -> Vec<Token> {
+    let mut offset = skip_shebang(source);
+    let mut tokens = Vec::with_capacity((source.len() / 5).max(16));
+    while let Some((_, start, end)) = next_non_trivia(source, &mut offset) {
+        tokens.push(Token {
+            start: start as u32,
+            end: end as u32,
+        });
     }
     tokens
+}
+
+fn exceeds_nesting_limit(source: &str) -> bool {
+    let mut offset = skip_shebang(source);
+    let mut depth = DepthTracker::new();
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        depth.observe(source, kind, start, end);
+        if depth.overflow().is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Fast lexical check for whether a `.rs` file contains a `#[path = "..."]` or
+/// `#[cfg_attr(..., path = "...")]` pointing to a non-`.rs` path (e.g. a local
+/// `.in` file or inline-module directory). Avoids redundant `syn::parse_file`
+/// calls in the CLI when all `.rs` files in a directory are already loaded.
+pub(crate) fn has_non_rs_path_attr(source: &str) -> bool {
+    if !source.contains('#') || !source.contains("path") || !source.contains('"') {
+        return false;
+    }
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut offset = skip_shebang(source);
+    let mut attr_depth = 0usize;
+    let mut saw_path = false;
+    let mut saw_eq = false;
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        if attr_depth == 0 {
+            if kind == TokenKind::Pound {
+                let mut peek = offset;
+                if let Some((k1, _, _)) = next_non_trivia(source, &mut peek) {
+                    let is_bracket = k1 == TokenKind::OpenBracket
+                        || (k1 == TokenKind::Not
+                            && next_non_trivia(source, &mut peek)
+                                .is_some_and(|(k2, _, _)| k2 == TokenKind::OpenBracket));
+                    if is_bracket {
+                        offset = peek;
+                        attr_depth = 1;
+                        saw_path = false;
+                        saw_eq = false;
+                    }
+                }
+            }
+            continue;
+        }
+        match kind {
+            TokenKind::OpenBracket => attr_depth += 1,
+            TokenKind::CloseBracket => {
+                attr_depth -= 1;
+                saw_path = false;
+                saw_eq = false;
+            }
+            TokenKind::Ident if &source[start..end] == "path" => {
+                saw_path = true;
+                saw_eq = false;
+            }
+            TokenKind::Eq if saw_path => {
+                saw_eq = true;
+            }
+            TokenKind::Literal { .. } if saw_eq => {
+                let lit = &source[start..end];
+                // Strip raw-string hashes and quotes to inspect the suffix.
+                let inner = lit
+                    .trim_start_matches(['r', '#'])
+                    .trim_end_matches('#')
+                    .trim_matches('"');
+                if !inner.ends_with(".rs") {
+                    return true;
+                }
+                saw_path = false;
+                saw_eq = false;
+            }
+            _ => {
+                saw_path = false;
+                saw_eq = false;
+            }
+        }
+    }
+    false
 }
 
 fn trivia(kind: TokenKind) -> bool {
@@ -244,35 +1131,139 @@ fn trivia(kind: TokenKind) -> bool {
     )
 }
 
-fn follows_contract_signature(source: &str, preceding: &[Token<'_>], end: usize) -> bool {
-    preceding
-        .iter()
-        .rev()
-        .take_while(|token| token.text != ";")
-        .any(|token| {
-            let prefix = &source[token.range.start..end];
-            match token.text {
-                "fn" => syn::parse_str::<syn::Signature>(prefix).is_ok(),
-                "|" => syn::parse_str::<syn::ExprClosure>(&format!("{prefix} {{}}"))
-                    .is_ok_and(|closure| matches!(closure.output, syn::ReturnType::Type(..))),
-                _ => false,
-            }
-        })
-}
-
-fn find_close(tokens: &[Token<'_>], start: usize, open: &str, close: &str) -> Option<usize> {
-    let mut depth = 0;
-    for (i, token) in tokens.iter().enumerate().skip(start) {
-        if token.text == open {
-            depth += 1;
-        } else if token.text == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i);
-            }
+fn follows_contract_signature_candidates(
+    source: &str,
+    candidates: &[(usize, bool, usize)],
+    last_arrow_at_depth: Option<usize>,
+    cur_depth: usize,
+    end: usize,
+) -> bool {
+    let mut closures_checked = 0usize;
+    for &(depth, is_fn, start) in candidates.iter().rev() {
+        if depth != cur_depth {
+            continue;
+        }
+        if is_fn {
+            let prefix = &source[start..end];
+            return syn::parse_str::<syn::Signature>(prefix).is_ok();
+        }
+        // Only closures with an explicit `-> RetType` before `end` can take a contract clause.
+        let Some(arrow_pos) = last_arrow_at_depth else {
+            continue;
+        };
+        if start >= arrow_pos {
+            continue;
+        }
+        closures_checked += 1;
+        if closures_checked > 2 {
+            break;
+        }
+        let prefix = &source[start..end];
+        if syn::parse_str::<syn::ExprClosure>(&format!("{prefix} {{}}"))
+            .is_ok_and(|closure| matches!(closure.output, syn::ReturnType::Type(..)))
+        {
+            return true;
         }
     }
-    None
+    false
+}
+
+/// Delimiter matcher with zero-allocation fast path on normal code and an
+/// automatic O(N) bracket table fallback to eliminate O(N^2) scans on
+/// adversarial unclosed delimiters.
+struct DelimMatcher {
+    steps: usize,
+    close_map: Option<Vec<u32>>,
+}
+
+impl DelimMatcher {
+    fn new() -> Self {
+        Self {
+            steps: 0,
+            close_map: None,
+        }
+    }
+
+    fn build_map(source: &str, tokens: &[Token]) -> Vec<u32> {
+        let mut map = vec![u32::MAX; tokens.len()];
+        let mut parens = Vec::new();
+        let mut brackets = Vec::new();
+        let mut braces = Vec::new();
+        for (i, tok) in tokens.iter().enumerate() {
+            match tok.text(source) {
+                "(" => parens.push(i),
+                ")" => {
+                    if let Some(open) = parens.pop() {
+                        map[open] = i as u32;
+                    }
+                }
+                "[" => brackets.push(i),
+                "]" => {
+                    if let Some(open) = brackets.pop() {
+                        map[open] = i as u32;
+                    }
+                }
+                "{" => braces.push(i),
+                "}" => {
+                    if let Some(open) = braces.pop() {
+                        map[open] = i as u32;
+                    }
+                }
+                _ => {}
+            }
+        }
+        map
+    }
+
+    fn find_close(
+        &mut self,
+        source: &str,
+        tokens: &[Token],
+        start: usize,
+        open: &str,
+        close: &str,
+    ) -> Option<usize> {
+        if let Some(map) = &self.close_map {
+            let target = *map.get(start)?;
+            return (target != u32::MAX).then_some(target as usize);
+        }
+        let budget = tokens.len().saturating_mul(2).max(512);
+        let mut depth = 0usize;
+        for (i, token) in tokens.iter().enumerate().skip(start) {
+            self.steps += 1;
+            let text = token.text(source);
+            if text == open {
+                depth += 1;
+            } else if text == close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            if self.steps > budget {
+                let map = Self::build_map(source, tokens);
+                let target = map[start];
+                self.close_map = Some(map);
+                return (target != u32::MAX).then_some(target as usize);
+            }
+        }
+        None
+    }
+}
+
+struct LazyLines {
+    inner: Option<LineIndex>,
+}
+
+impl LazyLines {
+    fn new() -> Self {
+        Self { inner: None }
+    }
+
+    #[inline]
+    fn get(&mut self, source: &str) -> &LineIndex {
+        self.inner.get_or_insert_with(|| LineIndex::new(source))
+    }
 }
 
 /// Precomputed byte offsets of each line start, enabling O(log L) line/column
@@ -306,7 +1297,11 @@ impl LineIndex {
         } else {
             ""
         };
-        let col = prefix.chars().count() + 1;
+        let col = if prefix.is_ascii() {
+            prefix.len() + 1
+        } else {
+            prefix.chars().count() + 1
+        };
         (line, col)
     }
 
@@ -319,7 +1314,11 @@ impl LineIndex {
             .unwrap_or(source.len())
             .min(source.len());
         let raw = source.get(start..end)?.trim_end_matches(['\r', '\n']);
-        let lead = raw.chars().take_while(|c| c.is_whitespace()).count();
+        let lead = if raw.is_ascii() {
+            raw.bytes().take_while(|&b| b.is_ascii_whitespace()).count()
+        } else {
+            raw.chars().take_while(|c| c.is_whitespace()).count()
+        };
         Some(lead + 1)
     }
 
@@ -337,6 +1336,9 @@ impl LineIndex {
             return None;
         }
         const MAX_CHARS: usize = 120;
+        if trimmed.len() <= MAX_CHARS {
+            return Some(trimmed.to_owned());
+        }
         let mut chars = trimmed.chars();
         let taken: String = chars.by_ref().take(MAX_CHARS).collect();
         if chars.next().is_some() {
@@ -475,7 +1477,7 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
     let next_tok = |off: &mut usize| -> Option<&str> {
         while *off < source.len() {
             let rest = &source[*off..];
-            let c_prefix = usize::from(rest.starts_with("cr\"") || rest.starts_with("cr#"));
+            let c_prefix = usize::from(is_raw_c_str_start(rest));
             let tok = rustc_lexer::first_token(&rest[c_prefix..]);
             let end = *off + tok.len + c_prefix;
             let text = &source[*off..end];
@@ -494,290 +1496,470 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
             break;
         }
         let mut depth = 1usize;
-        let mut names = Vec::new();
+        let mut count = 0usize;
+        let mut matched = true;
+        const EXPECTED: [&str; 4] = ["dialect", "(", "Rust", ")"];
         while let Some(tok) = next_tok(&mut offset) {
             match tok {
                 "[" => {
                     depth += 1;
-                    names.push(tok);
+                    matched = false;
                 }
                 "]" => {
                     depth -= 1;
                     if depth == 0 {
                         break;
                     }
-                    names.push(tok);
+                    matched = false;
                 }
-                _ => names.push(tok),
+                _ => {
+                    if matched && count < EXPECTED.len() && EXPECTED[count] == tok {
+                        count += 1;
+                    } else {
+                        matched = false;
+                    }
+                }
             }
         }
         if depth != 0 {
             break;
         }
-        if names == ["dialect", "(", "Rust", ")"] {
+        if matched && count == EXPECTED.len() {
             return true;
         }
     }
     false
 }
 
-pub(crate) fn convert_with_dialect(
+struct CoreAnalysis {
+    traits: TraitUses,
+    changes: Vec<(Range<usize>, String)>,
+    has_structural_edits: bool,
+    main: bool,
+    findings: Vec<Finding>,
+    modules: Vec<(usize, Vec<String>)>,
+    module_refs: Vec<ModuleRef>,
+}
+
+#[inline(never)]
+fn analyze_source(
     source: &str,
     is_rt: bool,
     entry: bool,
     mode: Mode,
     inherited_dialect: bool,
-) -> Conversion {
-    // Match the BOM handling in syn without invalidating its byte ranges.
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let lines = LineIndex::new(source);
-    let tokens = tokens(source);
-    let token_at = |i: usize| tokens.get(i).map(|t| t.text);
+) -> CoreAnalysis {
+    let mut lines = LazyLines::new();
     let mut findings = Vec::new();
+    if source.len() > u32::MAX as usize {
+        findings.push(finding(
+            source,
+            lines.get(source),
+            0,
+            Rejected,
+            "Source file exceeds maximum supported byte size (4 GiB).",
+            Some("Split the file into smaller Rust modules before converting.".into()),
+        ));
+        return CoreAnalysis {
+            traits: TraitUses::default(),
+            changes: Vec::new(),
+            has_structural_edits: false,
+            main: false,
+            findings,
+            modules: Vec::new(),
+            module_refs: Vec::new(),
+        };
+    }
+
+    let mut depth = DepthTracker::new();
     let mut clauses = Vec::new();
     let mut changes = Vec::new();
     let mut path_attrs: Vec<(usize, String)> = Vec::new();
     let mut pin_ref_lines = std::collections::BTreeSet::new();
     let mut masked: Option<Vec<u8>> = None;
+    let mut attr_buf: Vec<Token> = Vec::new();
+    let mut sig_candidates: Vec<(usize, bool, usize)> = Vec::new();
+    let mut arrow_at_depth: Vec<(usize, usize)> = Vec::new();
     let mut leading = true;
     let mut dialect = false;
-    let mut saw_async = false;
-    let mut saw_send_or_spawn = false;
     let mut has_structural_edits = false;
-    let mut i = 0;
-    while i < tokens.len() {
-        let token = &tokens[i];
-        let inner = token_at(i + 1) == Some("!");
-        let bracket = i + if inner { 2 } else { 1 };
-        if token.text == "#"
-            && token_at(bracket) == Some("[")
-            && let Some(end) = find_close(&tokens, bracket, "[", "]")
-        {
-            let names: Vec<_> = tokens[bracket + 1..end].iter().map(|t| t.text).collect();
-            let start = token.range.start;
-            let range = start..tokens[end].range.end;
-            let attribute = &source[range.clone()];
-            if names.first() == Some(&"dialect") {
-                if is_rt && inner && leading && !dialect && names == ["dialect", "(", "Rust", ")"] {
-                    dialect = true;
-                    mask_lazy(&mut masked, source, range.clone());
-                    changes.push((
-                        range,
-                        "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */"
-                            .into(),
-                    ));
-                    findings.push(finding(
-                        source,
-                        &lines,
-                        start,
-                        Lowered,
-                        "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
-                        Some("Run `cargo check --offline && cargo test --offline` to verify edition 2024 compilation.".into()),
-                    ));
+    let mut unclosed_bracket = false;
+    let mut unclosed_brace = false;
+    let mut prev_tok_end = 0usize;
+    let mut offset = skip_shebang(source);
+
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        if kind == TokenKind::Pound && !unclosed_bracket {
+            let saved_offset = offset;
+            let mut probe = offset;
+            let snap = depth.snapshot();
+            depth.observe(source, kind, start, end);
+            if let Some((k1, s1, e1)) = next_non_trivia(source, &mut probe) {
+                let (inner, open_tok) = if k1 == TokenKind::Not {
+                    depth.observe(source, k1, s1, e1);
+                    (true, next_non_trivia(source, &mut probe))
                 } else {
-                    findings.push(finding(
-                        source,
-                        &lines,
-                        start,
-                        Rejected,
-                        format!(
-                            "Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."
-                        ),
-                        Some("Move `#![dialect(Rust)]` to line 1 of the `.rt` file before any items or outer attributes.".into()),
-                    ));
+                    (false, Some((k1, s1, e1)))
+                };
+                if let Some((TokenKind::OpenBracket, os, oe)) = open_tok {
+                    depth.observe(source, TokenKind::OpenBracket, os, oe);
+                    attr_buf.clear();
+                    let mut bdepth = 1usize;
+                    let mut close_end = None;
+                    while let Some((ak, as_, ae)) = next_non_trivia(source, &mut probe) {
+                        depth.observe(source, ak, as_, ae);
+                        if depth.overflow().is_some() {
+                            break;
+                        }
+                        match ak {
+                            TokenKind::OpenBracket => {
+                                bdepth += 1;
+                                attr_buf.push(Token {
+                                    start: as_ as u32,
+                                    end: ae as u32,
+                                });
+                            }
+                            TokenKind::CloseBracket => {
+                                bdepth -= 1;
+                                if bdepth == 0 {
+                                    close_end = Some(ae);
+                                    break;
+                                }
+                                attr_buf.push(Token {
+                                    start: as_ as u32,
+                                    end: ae as u32,
+                                });
+                            }
+                            _ => attr_buf.push(Token {
+                                start: as_ as u32,
+                                end: ae as u32,
+                            }),
+                        }
+                    }
+                    if depth.overflow().is_some() {
+                        break;
+                    }
+                    if let Some(attr_end) = close_end {
+                        offset = probe;
+                        prev_tok_end = attr_end;
+                        let first_name = attr_buf.first().map(|t| t.text(source));
+                        let range = start..attr_end;
+                        let attribute = &source[range.clone()];
+                        if first_name == Some("dialect") {
+                            let is_dialect_rust = attr_buf.len() == 4
+                                && attr_buf[0].text(source) == "dialect"
+                                && attr_buf[1].text(source) == "("
+                                && attr_buf[2].text(source) == "Rust"
+                                && attr_buf[3].text(source) == ")";
+                            if is_rt && inner && leading && !dialect && is_dialect_rust {
+                                dialect = true;
+                                mask_lazy(&mut masked, source, range.clone());
+                                changes.push((
+                                    range,
+                                    "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */"
+                                        .into(),
+                                ));
+                                findings.push(finding(
+                                    source,
+                                    lines.get(source),
+                                    start,
+                                    Lowered,
+                                    "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
+                                    Some("Run `cargo check --offline && cargo test --offline` to verify edition 2024 compilation.".into()),
+                                ));
+                            } else {
+                                findings.push(finding(
+                                    source,
+                                    lines.get(source),
+                                    start,
+                                    Rejected,
+                                    format!(
+                                        "Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."
+                                    ),
+                                    Some("Move `#![dialect(Rust)]` to line 1 of the `.rt` file before any items or outer attributes.".into()),
+                                ));
+                            }
+                        } else if first_name.is_some_and(|name| {
+                            RATTLE_ATTRIBUTES.contains(&name) || (is_rt && name == "derive_where")
+                        }) {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                format!(
+                                    "Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."
+                                ),
+                                Some(format!(
+                                    "Remove `{attribute}` and cover its guarantees with `#[test]` unit/property tests or an external verifier (e.g. Kani)."
+                                )),
+                            ));
+                        } else if matches!(first_name, Some("derive" | "derive_where"))
+                            && attr_buf.iter().any(|t| t.text(source) == "Drop")
+                        {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                format!(
+                                    "Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."
+                                ),
+                                Some("Remove `Drop` from the derive list and write `impl Drop for TypeName { fn drop(&mut self) { ... } }` if cleanup is needed.".into()),
+                            ));
+                        } else if is_rt && first_name == Some("cfg_attr") {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                format!(
+                                    "Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."
+                                ),
+                                Some(format!(
+                                    "Expand `{attribute}` manually or move platform-conditional attributes into a `.rs` module after auditing for Rattle attributes."
+                                )),
+                            ));
+                        } else if attr_buf.iter().any(|t| t.text(source) == "unsafe") {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                format!(
+                                    "Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."
+                                ),
+                                Some(format!(
+                                    "Audit the FFI/linker invariants of `{attribute}` and document a `// SAFETY:` justification above it."
+                                )),
+                            ));
+                        } else if first_name == Some("path") {
+                            if is_rt || inner {
+                                findings.push(finding(
+                                    source,
+                                    lines.get(source),
+                                    start,
+                                    Rejected,
+                                    format!(
+                                        "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
+                                    ),
+                                    Some("Use an outer `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
+                                ));
+                            } else {
+                                path_attrs.push((start, attribute.to_owned()));
+                            }
+                        } else {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Retained,
+                                format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                                Some(format!(
+                                    "Verify `rustc` accepts `{attribute}` on your target platform with `cargo check --all-targets --offline`."
+                                )),
+                            ));
+                        }
+                        // An outer attribute belongs to an item and cannot precede a crate inner attribute.
+                        leading &= inner;
+                        continue;
+                    }
+                    unclosed_bracket = true;
                 }
-            } else if names.first().is_some_and(|name| {
-                RATTLE_ATTRIBUTES.contains(name) || (is_rt && *name == "derive_where")
-            }) {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Rejected,
-                    format!(
-                        "Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."
-                    ),
-                    Some(format!(
-                        "Remove `{attribute}` and cover its guarantees with `#[test]` unit/property tests or an external verifier (e.g. Kani)."
-                    )),
-                ));
-            } else if matches!(names.first(), Some(&("derive" | "derive_where")))
-                && names.contains(&"Drop")
-            {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Rejected,
-                    format!(
-                        "Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."
-                    ),
-                    Some("Remove `Drop` from the derive list and write `impl Drop for TypeName { fn drop(&mut self) { ... } }` if cleanup is needed.".into()),
-                ));
-            } else if is_rt && names.first() == Some(&"cfg_attr") {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Rejected,
-                    format!(
-                        "Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."
-                    ),
-                    Some(format!(
-                        "Expand `{attribute}` manually or move platform-conditional attributes into a `.rs` module after auditing for Rattle attributes."
-                    )),
-                ));
-            } else if names.contains(&"unsafe") {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Rejected,
-                    format!(
-                        "Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."
-                    ),
-                    Some(format!(
-                        "Audit the FFI/linker invariants of `{attribute}` and document a `// SAFETY:` justification above it."
-                    )),
-                ));
-            } else if names.first() == Some(&"path") {
-                if is_rt || inner {
-                    findings.push(finding(
-                        source,
-                        &lines,
-                        start,
-                        Rejected,
-                        format!(
-                            "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
-                        ),
-                        Some("Use an outer `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
-                    ));
-                } else {
-                    path_attrs.push((start, attribute.to_owned()));
-                }
-            } else {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Retained,
-                    format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
-                    Some(format!(
-                        "Verify `rustc` accepts `{attribute}` on your target platform with `cargo check --all-targets --offline`."
-                    )),
-                ));
             }
-            // An outer attribute belongs to an item and cannot precede a crate inner attribute.
-            leading &= inner;
-            i = end + 1;
-            continue;
+            depth.rollback(snap);
+            offset = saved_offset;
         }
+
         leading = false;
-        match token.text {
-            "async" => saw_async = true,
-            "Send" | "spawn" => saw_send_or_spawn = true,
-            kind if is_rt
-                && (matches!(kind, "requires" | "ensures")
-                    || (matches!(
-                        kind,
-                        "total_if" | "panics_only_if" | "canceled" | "always" | "spec"
-                    ) && (clauses.last().is_some_and(|clause: &Clause<'_>| {
-                        tokens[..i]
-                            .last()
-                            .is_some_and(|previous| previous.range.end == clause.range.end)
-                    }) || follows_contract_signature(
-                        source,
-                        &tokens[..i],
-                        token.range.start,
-                    )))) =>
-            {
-                let mut brace = i + 1;
-                if token_at(brace) == Some("*") {
-                    brace += 1;
-                }
-                if token_at(brace).is_some_and(|text| {
-                    text.chars()
-                        .next()
-                        .is_some_and(|first| first.is_alphabetic() || first == '_')
-                }) {
-                    brace += 1;
-                }
-                if token_at(brace) == Some("{")
-                    && let Some(end) = find_close(&tokens, brace, "{", "}")
+        let cur_delim_depth = depth.delim_depth();
+        let prev_was_expr_end = depth.s.prev_was_expr_end;
+        let is_return_arrow = kind == TokenKind::Gt
+            && depth.s.prev_kind == TokenKind::Minus
+            && depth.s.prev_end == start;
+        depth.observe(source, kind, start, end);
+        if depth.overflow().is_some() {
+            break;
+        }
+
+        match kind {
+            TokenKind::Semi if is_rt => {
+                sig_candidates.clear();
+                arrow_at_depth.clear();
+            }
+            TokenKind::CloseBrace if is_rt => {
+                let d = depth.delim_depth();
+                sig_candidates.retain(|&(cand_d, _, _)| cand_d <= d);
+                arrow_at_depth.retain(|&(arr_d, _)| arr_d <= d);
+            }
+            TokenKind::Gt if is_rt && is_return_arrow => {
+                if let Some(slot) = arrow_at_depth
+                    .iter_mut()
+                    .find(|(arr_d, _)| *arr_d == cur_delim_depth)
                 {
-                    let proposition = &source[tokens[brace].range.end..tokens[end].range.start];
-                    let qualifier = source[token.range.end..tokens[brace].range.start].trim();
-                    let range = token.range.start..tokens[end].range.end;
-                    mask_lazy(&mut masked, source, range.clone());
-                    clauses.push(Clause {
-                        kind,
-                        qualifier,
-                        proposition,
-                        range,
-                    });
-                    i = end + 1;
-                    continue;
+                    slot.1 = start;
+                } else {
+                    arrow_at_depth.push((cur_delim_depth, start));
                 }
-                findings.push(finding(
-                    source,
-                    &lines,
-                    token.range.start,
-                    Rejected,
-                    format!("{kind}: expected a supported braced contract clause."),
-                    Some(format!(
-                        "Rewrite `{kind}` as a runtime `assert!(...)` inside the function body or cover it with `#[test]`."
+            }
+            TokenKind::Or if is_rt && !prev_was_expr_end => {
+                sig_candidates.push((cur_delim_depth, false, start));
+            }
+            TokenKind::And => {
+                let mut peek = offset;
+                if let Some((TokenKind::Ident, s1, e1)) = next_non_trivia(source, &mut peek)
+                    && &source[s1..e1] == "pin"
+                    && let Some((TokenKind::Ident, s2, e2)) = next_non_trivia(source, &mut peek)
+                    && matches!(&source[s2..e2], "mut" | "const")
+                {
+                    let idx = lines.get(source);
+                    pin_ref_lines.insert(idx.line_at(start));
+                    findings.push(finding(
+                        source,
+                        idx,
+                        start,
+                        Rejected,
+                        "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
+                        Some("Replace `&pin mut Self` with `self: std::pin::Pin<&mut Self>` (or `Pin<&T>` for `&pin const`) and pin call sites with `std::pin::pin!`.".into()),
+                    ));
+                }
+            }
+            TokenKind::Ident => {
+                let text = &source[start..end];
+                match text {
+                    "fn" if is_rt => {
+                        sig_candidates.push((cur_delim_depth, true, start));
+                    }
+                    kind_name
+                        if is_rt
+                            && (matches!(kind_name, "requires" | "ensures")
+                                || (matches!(
+                                    kind_name,
+                                    "total_if" | "panics_only_if" | "canceled" | "always" | "spec"
+                                ) && (clauses.last().is_some_and(|clause: &Clause<'_>| {
+                                    prev_tok_end == clause.range.end
+                                }) || follows_contract_signature_candidates(
+                                    source,
+                                    &sig_candidates,
+                                    arrow_at_depth
+                                        .iter()
+                                        .find(|(d, _)| *d == cur_delim_depth)
+                                        .map(|(_, pos)| *pos),
+                                    cur_delim_depth,
+                                    start,
+                                )))) =>
+                    {
+                        let saved_offset = offset;
+                        let mut probe = offset;
+                        let snap = depth.snapshot();
+                        let mut next_tok = next_non_trivia(source, &mut probe);
+                        if let Some((TokenKind::Star, s1, e1)) = next_tok {
+                            depth.observe(source, TokenKind::Star, s1, e1);
+                            next_tok = next_non_trivia(source, &mut probe);
+                        }
+                        if let Some((TokenKind::Ident, s1, e1)) = next_tok {
+                            depth.observe(source, TokenKind::Ident, s1, e1);
+                            next_tok = next_non_trivia(source, &mut probe);
+                        }
+                        if !unclosed_brace
+                            && let Some((TokenKind::OpenBrace, brace_s, brace_e)) = next_tok
+                        {
+                            depth.observe(source, TokenKind::OpenBrace, brace_s, brace_e);
+                            let mut bdepth = 1usize;
+                            let mut close_span = None;
+                            while let Some((ck, cs, ce)) = next_non_trivia(source, &mut probe) {
+                                depth.observe(source, ck, cs, ce);
+                                if depth.overflow().is_some() {
+                                    break;
+                                }
+                                match ck {
+                                    TokenKind::OpenBrace => bdepth += 1,
+                                    TokenKind::CloseBrace => {
+                                        bdepth -= 1;
+                                        if bdepth == 0 {
+                                            close_span = Some((cs, ce));
+                                            break;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if depth.overflow().is_some() {
+                                break;
+                            }
+                            if let Some((close_s, close_e)) = close_span {
+                                offset = probe;
+                                prev_tok_end = close_e;
+                                let proposition = &source[brace_e..close_s];
+                                let qualifier = source[end..brace_s].trim();
+                                let range = start..close_e;
+                                mask_lazy(&mut masked, source, range.clone());
+                                clauses.push(Clause {
+                                    kind: kind_name,
+                                    qualifier,
+                                    proposition,
+                                    range,
+                                });
+                                continue;
+                            }
+                            unclosed_brace = true;
+                        }
+                        depth.rollback(snap);
+                        offset = saved_offset;
+                        findings.push(finding(
+                            source,
+                            lines.get(source),
+                            start,
+                            Rejected,
+                            format!("{kind_name}: expected a supported braced contract clause."),
+                            Some(format!(
+                                "Rewrite `{kind_name}` as a runtime `assert!(...)` inside the function body or cover it with `#[test]`."
+                            )),
+                        ));
+                    }
+                    "ghost" if is_rt => findings.push(finding(
+                        source,
+                        lines.get(source),
+                        start,
+                        Rejected,
+                        "Unsupported ghost/proof-only syntax.",
+                        Some("Remove `ghost` proof-only code and express its invariants in `#[cfg(test)]` tests.".into()),
                     )),
-                ));
-            }
-            "ghost" if is_rt => findings.push(finding(
-                source,
-                &lines,
-                token.range.start,
-                Rejected,
-                "Unsupported ghost/proof-only syntax.",
-                Some("Remove `ghost` proof-only code and express its invariants in `#[cfg(test)]` tests.".into()),
-            )),
-            "&" if token_at(i + 1) == Some("pin")
-                && matches!(token_at(i + 2), Some("mut" | "const")) =>
-            {
-                pin_ref_lines.insert(lines.line_at(token.range.start));
-                findings.push(finding(
-                    source,
-                    &lines,
-                    token.range.start,
-                    Rejected,
-                    "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
-                    Some("Replace `&pin mut Self` with `self: std::pin::Pin<&mut Self>` (or `Pin<&T>` for `&pin const`) and pin call sites with `std::pin::pin!`.".into()),
-                ));
-            }
-            "unsafe" => findings.push(finding(
-                source,
-                &lines,
-                token.range.start,
-                Rejected,
-                "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
-                Some("Isolate `unsafe` in a small helper with a `// SAFETY:` invariant comment and verify with `cargo test` / Miri.".into()),
-            )),
-            "include" | "include_str" | "include_bytes" | "env" | "option_env"
-                if token_at(i + 1) == Some("!") =>
-            {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    token.range.start,
-                    Rejected,
-                    "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
-                    Some("Emit `println!(\"cargo:rustc-env=KEY=VAL\");` in `build.rs` or read `std::env::var(\"KEY\")`, and copy included assets into the crate.".into()),
-                ));
+                    "unsafe" => findings.push(finding(
+                        source,
+                        lines.get(source),
+                        start,
+                        Rejected,
+                        "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
+                        Some("Isolate `unsafe` in a small helper with a `// SAFETY:` invariant comment and verify with `cargo test` / Miri.".into()),
+                    )),
+                    "include" | "include_str" | "include_bytes" | "env" | "option_env" => {
+                        let mut peek = offset;
+                        if next_non_trivia(source, &mut peek)
+                            .is_some_and(|(k, _, _)| k == TokenKind::Not)
+                        {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
+                                Some("Emit `println!(\"cargo:rustc-env=KEY=VAL\");` in `build.rs` or read `std::env::var(\"KEY\")`, and copy included assets into the crate.".into()),
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }
-        i += 1;
+        prev_tok_end = end;
     }
+
     if is_rt && !dialect && !inherited_dialect {
         findings.push(finding(
             source,
-            &lines,
+            lines.get(source),
             0,
             Rejected,
             "Each .rt file needs an explicit #![dialect(Rust)] in this converter.",
@@ -785,225 +1967,304 @@ pub(crate) fn convert_with_dialect(
         ));
     }
 
-    let masked_owned = masked.map(|bytes| String::from_utf8(bytes).expect("mask preserves UTF-8"));
-    let parse_input = masked_owned.as_deref().unwrap_or(source);
-    let parsed = syn::parse_file(parse_input);
+    if let Some((overflow_offset, overflow_depth)) = depth.overflow() {
+        findings.push(finding(
+            source,
+            lines.get(source),
+            overflow_offset,
+            Rejected,
+            format!(
+                "Syntax nesting depth ({overflow_depth}) exceeds the converter's stack-safety limit ({MAX_SYNTAX_NESTING_DEPTH}); flatten deeply nested blocks, parentheses, or generic types."
+            ),
+            Some("Extract deeply nested expressions, types, or modules into helper functions or type aliases so nesting stays within 128 levels.".into()),
+        ));
+        findings.sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
+        return CoreAnalysis {
+            traits: TraitUses::default(),
+            changes: Vec::new(),
+            has_structural_edits: false,
+            main: false,
+            findings,
+            modules: Vec::new(),
+            module_refs: Vec::new(),
+        };
+    }
+
+    let saw_async = depth.s.saw_async;
+    let saw_send_or_spawn = depth.s.saw_send_or_spawn;
+    let saw_trait = depth.s.saw_trait;
+    let saw_dyn = depth.s.saw_dyn;
+
     let mut main = false;
     let mut modules = Vec::new();
     let mut module_refs = Vec::new();
     let mut traits = TraitUses::default();
-    if let Ok(file) = &parsed {
-        let mut valid_path_offsets = std::collections::BTreeSet::new();
-        collect_modules(
-            source,
-            &lines,
-            is_rt,
-            false,
-            &file.items,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut modules,
-            &mut module_refs,
-            &mut valid_path_offsets,
-            &mut findings,
+
+    struct MainRetCandidate {
+        ty_range: Range<usize>,
+        open_end: usize,
+        close_start: usize,
+        sig_eligible: bool,
+        has_clause: bool,
+    }
+
+    enum ClauseMatch {
+        Unmatched,
+        Ineligible,
+        Lowered(Vec<(Range<usize>, String)>),
+    }
+
+    let mut parse_err: Option<syn::Error> = None;
+    let mut valid_path_offsets = std::collections::BTreeSet::new();
+    let mut has_no_std = false;
+    let mut main_candidate: Option<MainRetCandidate> = None;
+    let mut references_main = false;
+    let mut clause_matches: Vec<ClauseMatch> =
+        (0..clauses.len()).map(|_| ClauseMatch::Unmatched).collect();
+
+    // Streaming item-by-item parsing validates the exact same `syn::File` grammar
+    // while dropping each `syn::Item` AST immediately, avoiding O(file_size) peak
+    // AST memory on large files and keeping L1/L2 caches warm.
+    {
+        let shebang_end = skip_shebang(source);
+        if shebang_end > 0 {
+            mask_lazy(&mut masked, source, 0..shebang_end);
+        }
+        let masked_owned =
+            masked.map(|bytes| String::from_utf8(bytes).expect("mask preserves UTF-8"));
+        let parse_input = masked_owned.as_deref().unwrap_or(source);
+        let check_main_ref = entry && source.contains("main") && source.contains("->");
+        let collect_fns = !clauses.is_empty();
+        let collect_traits = saw_async && saw_trait;
+        let collect_objects = saw_dyn;
+
+        let mut tmp_modules = Vec::new();
+        let mut tmp_module_refs = Vec::new();
+        let mut tmp_valid_paths = std::collections::BTreeSet::new();
+        let mut tmp_mod_findings = Vec::new();
+        let mut tmp_has_no_std = false;
+        let mut tmp_main = false;
+        let mut tmp_main_cand: Option<MainRetCandidate> = None;
+        let mut tmp_refs_main = false;
+        let mut tmp_defs = Vec::new();
+        let mut tmp_obj_offsets = Vec::new();
+        let mut inline_buf = Vec::new();
+        let mut steps_buf = Vec::new();
+
+        let stream_res = syn::parse::Parser::parse_str(
+            |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                let attrs = input.call(syn::Attribute::parse_inner)?;
+                tmp_has_no_std = attrs.iter().any(|attr| attr.path().is_ident("no_std"));
+                while !input.is_empty() {
+                    let item: syn::Item = input.parse()?;
+                    if matches!(item, syn::Item::Mod(_)) {
+                        collect_modules(
+                            source,
+                            &mut lines,
+                            is_rt,
+                            false,
+                            std::slice::from_ref(&item),
+                            &mut inline_buf,
+                            &mut steps_buf,
+                            &mut tmp_modules,
+                            &mut tmp_module_refs,
+                            &mut tmp_valid_paths,
+                            &mut tmp_mod_findings,
+                        );
+                    }
+                    if let syn::Item::Fn(ref f) = item
+                        && f.sig.ident == "main"
+                        && !tmp_main
+                    {
+                        tmp_main = true;
+                        if entry
+                            && let syn::ReturnType::Type(_, ty) = &f.sig.output
+                            && let Some((int_ty, ty_span)) = integer_primitive(ty)
+                        {
+                            let sig_eligible = int_ty == "u8"
+                                && f.sig.constness.is_none()
+                                && f.sig.asyncness.is_none()
+                                && f.sig.unsafety.is_none()
+                                && f.sig.abi.is_none()
+                                && f.sig.generics.lt_token.is_none()
+                                && f.sig.generics.where_clause.is_none()
+                                && f.sig.inputs.is_empty();
+                            let ty_range = ty_span.byte_range();
+                            let open_start = f.block.brace_token.span.open().byte_range().start;
+                            let has_clause = clauses.iter().any(|c| {
+                                ty_range.end <= c.range.start && c.range.end <= open_start
+                            });
+                            tmp_main_cand = Some(MainRetCandidate {
+                                ty_range,
+                                open_end: f.block.brace_token.span.open().byte_range().end,
+                                close_start: f.block.brace_token.span.close().byte_range().start,
+                                sig_eligible,
+                                has_clause,
+                            });
+                        }
+                    }
+                    if check_main_ref && !tmp_refs_main && references_ident_in_item(&item, "main") {
+                        tmp_refs_main = true;
+                    }
+                    if collect_fns || collect_traits || collect_objects {
+                        let mut visitor = Functions {
+                            fns: Vec::new(),
+                            definitions: std::mem::take(&mut tmp_defs),
+                            object_offsets: std::mem::take(&mut tmp_obj_offsets),
+                            collect_fns,
+                            collect_traits,
+                            collect_objects,
+                        };
+                        visit::visit_item(&mut visitor, &item);
+                        if collect_fns {
+                            for function in visitor.fns {
+                                let sig_close =
+                                    function.sig.paren_token.span.close().byte_range().end;
+                                let block_open =
+                                    function.block.brace_token.span.open().byte_range().start;
+                                for (idx, clause) in clauses.iter().enumerate() {
+                                    if matches!(clause_matches[idx], ClauseMatch::Unmatched)
+                                        && sig_close <= clause.range.start
+                                        && clause.range.end <= block_open
+                                    {
+                                        clause_matches[idx] =
+                                            match check_clause(source, function, clause) {
+                                                Some(edits) => ClauseMatch::Lowered(edits),
+                                                None => ClauseMatch::Ineligible,
+                                            };
+                                    }
+                                }
+                            }
+                        }
+                        tmp_defs = visitor.definitions;
+                        tmp_obj_offsets = visitor.object_offsets;
+                    }
+                }
+                Ok(())
+            },
+            parse_input,
         );
-        for (offset, attribute) in &path_attrs {
-            if valid_path_offsets.contains(offset) {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    *offset,
-                    Retained,
-                    format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
-                    Some(format!(
-                        "Confirm `rustc` resolves `{attribute}` cleanly with `cargo check --all-targets --offline`."
-                    )),
-                ));
-            } else {
-                findings.push(finding(
-                    source,
-                    &lines,
-                    *offset,
-                    Rejected,
-                    format!(
-                        "Explicit module path {attribute:?} requires manual migration because only local string literal paths on modules in .rs files are supported."
-                    ),
-                    Some("Use a crate-local string literal `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
-                ));
-            }
-        }
-        if let Some(main_fn) = file.items.iter().find_map(|item| match item {
-            syn::Item::Fn(f) if f.sig.ident == "main" => Some(f),
-            _ => None,
-        }) {
-            main = true;
-            if entry
-                && let syn::ReturnType::Type(_, ty) = &main_fn.sig.output
-                && let Some((int_ty, ty_span)) = integer_primitive(ty)
-            {
-                let has_no_std = file.attrs.iter().any(|attr| attr.path().is_ident("no_std"));
-                let sig_end = ty_span.byte_range().end;
-                let open_start = main_fn.block.brace_token.span.open().byte_range().start;
-                let has_clause = clauses
-                    .iter()
-                    .any(|c| sig_end <= c.range.start && c.range.end <= open_start);
-                let eligible = int_ty == "u8"
-                    && !has_no_std
-                    && !has_clause
-                    && main_fn.sig.constness.is_none()
-                    && main_fn.sig.asyncness.is_none()
-                    && main_fn.sig.unsafety.is_none()
-                    && main_fn.sig.abi.is_none()
-                    && main_fn.sig.generics.lt_token.is_none()
-                    && main_fn.sig.generics.where_clause.is_none()
-                    && main_fn.sig.inputs.is_empty()
-                    && !references_ident(file, "main");
-                if eligible {
-                    let helper = unique_ident(source, "__unrattle_main");
-                    let ty_range = ty_span.byte_range();
-                    let open_end = main_fn.block.brace_token.span.open().byte_range().end;
-                    let close_start = main_fn.block.brace_token.span.close().byte_range().start;
-                    changes.push((ty_range, "::std::process::ExitCode".into()));
-                    changes.push((
-                        open_end..open_end,
-                        format!("\n    fn {helper}() -> ::core::primitive::u8 {{"),
-                    ));
-                    changes.push((
-                        close_start..close_start,
-                        format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
-                    ));
-                    has_structural_edits = true;
-                    findings.push(finding(
-                        source,
-                        &lines,
-                        position(ty_span),
-                        Lowered,
-                        "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
-                        Some("Verify process exit codes (`0..=255`) with `cargo run --offline`.".into()),
-                    ));
-                } else {
-                    let (reason, hint) = if has_no_std {
-                        (
-                            "Rattle's numeric main exit status needs migration to Rust's ExitCode (cannot use std::process::ExitCode under #![no_std]).",
-                            "Use your `#![no_std]` target's entry-point exit ABI instead of `std::process::ExitCode`.",
-                        )
-                    } else {
-                        (
-                            "Rattle's numeric main exit status needs migration to Rust's ExitCode.",
-                            "Change `main` to `fn main() -> std::process::ExitCode` and return `std::process::ExitCode::from(code as u8)`.",
-                        )
-                    };
-                    findings.push(finding(
-                        source,
-                        &lines,
-                        position(ty_span),
-                        Rejected,
-                        reason,
-                        Some(hint.into()),
-                    ));
+
+        match stream_res {
+            Ok(()) => {
+                modules = tmp_modules;
+                module_refs = tmp_module_refs;
+                valid_path_offsets = tmp_valid_paths;
+                findings.extend(tmp_mod_findings);
+                has_no_std = tmp_has_no_std;
+                main = tmp_main;
+                main_candidate = tmp_main_cand;
+                references_main = tmp_refs_main;
+                traits.definitions = tmp_defs;
+                if !tmp_obj_offsets.is_empty() {
+                    let idx = lines.get(source);
+                    traits.objects = tmp_obj_offsets
+                        .into_iter()
+                        .map(|(offset, name)| {
+                            let (line, col) = idx.line_col_at(source, offset);
+                            (line, col, name)
+                        })
+                        .collect();
+                }
+                // Entry assertions must precede tail rewrites even if the tail starts
+                // immediately after the opening brace and the clauses appear reversed.
+                if !clauses.is_empty() {
+                    let mut paired: Vec<_> = std::mem::take(&mut clauses)
+                        .into_iter()
+                        .zip(clause_matches)
+                        .collect();
+                    paired.sort_by_key(|(clause, _)| clause.kind != "requires");
+                    for (clause, matched) in paired {
+                        let start = clause.range.start;
+                        if mode == Mode::Checked
+                            && let ClauseMatch::Lowered(mut edits) = matched
+                        {
+                            changes.push((
+                                clause.range,
+                                format!("/* UnRattle: {} checked at runtime. */", clause.kind),
+                            ));
+                            changes.append(&mut edits);
+                            has_structural_edits = true;
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Lowered,
+                                format!(
+                                    "Added runtime {} assertion for {:?}; supported unsigned equality becomes an assertion on executed calls.",
+                                    clause.kind,
+                                    clause.proposition.trim()
+                                ),
+                                Some("Run `cargo test --release --offline` to exercise this runtime assertion on representative inputs.".into()),
+                            ));
+                            continue;
+                        }
+                        let can_lower_checked = matches!(matched, ClauseMatch::Lowered(_));
+                        let (advice, hint) = match mode {
+                            Mode::Strict | Mode::Audit => (
+                                "requires migration because strict conversion cannot preserve formal contracts",
+                                if can_lower_checked {
+                                    "Re-run with `--checked` to lower this unsigned equality contract to a runtime assertion, or add `assert!(...)` manually.".to_owned()
+                                } else {
+                                    format!(
+                                        "Replace `{}` with a runtime `assert!(...)` in the function body and cover edge cases with `#[test]`.",
+                                        clause.name()
+                                    )
+                                },
+                            ),
+                            Mode::Checked
+                                if !clause.qualifier.is_empty()
+                                    || !matches!(clause.kind, "requires" | "ensures") =>
+                            {
+                                (
+                                    "falls outside the supported runtime contract subset (only unqualified requires and ensures can be lowered)",
+                                    format!(
+                                        "Replace `{}` with an explicit runtime `assert!(...)` or `#[test]` check.",
+                                        clause.name()
+                                    ),
+                                )
+                            }
+                            Mode::Checked if matches!(matched, ClauseMatch::Unmatched) => (
+                                "falls outside the supported runtime contract subset (only clauses on plain free functions can be lowered)",
+                                format!(
+                                    "Replace `{}` on this method/closure with an explicit runtime `assert!(...)` inside the body.",
+                                    clause.name()
+                                ),
+                            ),
+                            Mode::Checked => (
+                                "falls outside the supported runtime contract subset (expected an eligible function and unsigned equality)",
+                                format!(
+                                    "Replace `{}` with an explicit runtime `assert!(...)` inside the function body and add unit tests.",
+                                    clause.name()
+                                ),
+                            ),
+                        };
+                        findings.push(finding(
+                            source,
+                            lines.get(source),
+                            start,
+                            Rejected,
+                            format!(
+                                "{} {advice}: {:?}",
+                                clause.name(),
+                                clause.proposition.trim()
+                            ),
+                            Some(hint),
+                        ));
+                    }
                 }
             }
-        }
-        let mut functions = Functions(Vec::new(), Default::default());
-        functions.visit_file(file);
-        traits = functions.1;
-        if saw_send_or_spawn {
-            traits.send_bound = has_send_bound(&tokens);
-        }
-        if saw_async {
-            traits.async_send_issues = async_send_reassignments(source, &lines, &tokens);
-        }
-        // Entry assertions must precede tail rewrites even if the tail starts
-        // immediately after the opening brace and the clauses appear reversed.
-        clauses.sort_by_key(|clause| clause.kind != "requires");
-        for clause in clauses {
-            let start = clause.range.start;
-            let checked = functions.0.iter().copied().find(|function| {
-                function.sig.paren_token.span.close().byte_range().end <= start
-                    && clause.range.end <= function.block.brace_token.span.open().byte_range().start
-            });
-            if mode == Mode::Checked
-                && let Some(function) = checked
-                && let Some(mut edits) = check_clause(function, &clause)
-            {
-                changes.push((
-                    clause.range,
-                    format!("/* UnRattle: {} checked at runtime. */", clause.kind),
-                ));
-                changes.append(&mut edits);
-                has_structural_edits = true;
-                findings.push(finding(
-                    source,
-                    &lines,
-                    start,
-                    Lowered,
-                    format!(
-                        "Added runtime {} assertion for {:?}; supported unsigned equality becomes an assertion on executed calls.",
-                        clause.kind,
-                        clause.proposition.trim()
-                    ),
-                    Some("Run `cargo test --release --offline` to exercise this runtime assertion on representative inputs.".into()),
-                ));
-                continue;
+            Err(error) => {
+                parse_err = Some(error);
             }
-            let can_lower_checked = checked.is_some_and(|f| check_clause(f, &clause).is_some());
-            let (advice, hint) = match mode {
-                Mode::Strict | Mode::Audit => (
-                    "requires migration because strict conversion cannot preserve formal contracts",
-                    if can_lower_checked {
-                        "Re-run with `--checked` to lower this unsigned equality contract to a runtime assertion, or add `assert!(...)` manually.".to_owned()
-                    } else {
-                        format!(
-                            "Replace `{}` with a runtime `assert!(...)` in the function body and cover edge cases with `#[test]`.",
-                            clause.name()
-                        )
-                    },
-                ),
-                Mode::Checked
-                    if !clause.qualifier.is_empty()
-                        || !matches!(clause.kind, "requires" | "ensures") =>
-                {
-                    (
-                        "falls outside the supported runtime contract subset (only unqualified requires and ensures can be lowered)",
-                        format!(
-                            "Replace `{}` with an explicit runtime `assert!(...)` or `#[test]` check.",
-                            clause.name()
-                        ),
-                    )
-                }
-                Mode::Checked if checked.is_none() => (
-                    "falls outside the supported runtime contract subset (only clauses on plain free functions can be lowered)",
-                    format!(
-                        "Replace `{}` on this method/closure with an explicit runtime `assert!(...)` inside the body.",
-                        clause.name()
-                    ),
-                ),
-                Mode::Checked => (
-                    "falls outside the supported runtime contract subset (expected an eligible function and unsigned equality)",
-                    format!(
-                        "Replace `{}` with an explicit runtime `assert!(...)` inside the function body and add unit tests.",
-                        clause.name()
-                    ),
-                ),
-            };
-            findings.push(finding(
-                source,
-                &lines,
-                start,
-                Rejected,
-                format!(
-                    "{} {advice}: {:?}",
-                    clause.name(),
-                    clause.proposition.trim()
-                ),
-                Some(hint),
-            ));
         }
-    } else if let Err(error) = parsed {
+    }
+
+    if let Some(error) = parse_err {
         for (offset, attribute) in &path_attrs {
             findings.push(finding(
                 source,
-                &lines,
+                lines.get(source),
                 *offset,
                 Rejected,
                 format!(
@@ -1015,7 +2276,7 @@ pub(crate) fn convert_with_dialect(
         for clause in clauses {
             findings.push(finding(
                 source,
-                &lines,
+                lines.get(source),
                 clause.range.start,
                 Rejected,
                 format!(
@@ -1030,22 +2291,24 @@ pub(crate) fn convert_with_dialect(
             ));
         }
         let mut diagnosed_rattle = false;
-        for offset in rattle_pin_param_offsets(&tokens) {
+        let tokens = collect_tokens(source);
+        let mut matcher = DelimMatcher::new();
+        for offset in rattle_pin_param_offsets(source, &tokens, &mut matcher) {
             diagnosed_rattle = true;
             findings.push(finding(
                 source,
-                &lines,
+                lines.get(source),
                 offset,
                 Rejected,
                 "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
                 Some("Rewrite the parameter using `std::pin::Pin` (e.g. `self: std::pin::Pin<&mut Self>` or `arg: std::pin::Pin<&mut T>`).".into()),
             ));
         }
-        for offset in rattle_named_impl_offsets(&tokens) {
+        for offset in rattle_named_impl_offsets(source, &tokens) {
             diagnosed_rattle = true;
             findings.push(finding(
                 source,
-                &lines,
+                lines.get(source),
                 offset,
                 Rejected,
                 "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
@@ -1054,10 +2317,11 @@ pub(crate) fn convert_with_dialect(
         }
         if !diagnosed_rattle {
             let err_offset = error.span().byte_range().start;
-            if !pin_ref_lines.contains(&lines.line_at(err_offset)) {
+            let idx = lines.get(source);
+            if !pin_ref_lines.contains(&idx.line_at(err_offset)) {
                 findings.push(finding(
                     source,
-                    &lines,
+                    idx,
                     err_offset,
                     Rejected,
                     format!("Unsupported or invalid Rust syntax: {error}."),
@@ -1065,28 +2329,127 @@ pub(crate) fn convert_with_dialect(
                 ));
             }
         }
+    } else {
+        for (offset, attribute) in &path_attrs {
+            if valid_path_offsets.contains(offset) {
+                findings.push(finding(
+                    source,
+                    lines.get(source),
+                    *offset,
+                    Retained,
+                    format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                    Some(format!(
+                        "Confirm `rustc` resolves `{attribute}` cleanly with `cargo check --all-targets --offline`."
+                    )),
+                ));
+            } else {
+                findings.push(finding(
+                    source,
+                    lines.get(source),
+                    *offset,
+                    Rejected,
+                    format!(
+                        "Explicit module path {attribute:?} requires manual migration because only local string literal paths on modules in .rs files are supported."
+                    ),
+                    Some("Use a crate-local string literal `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
+                ));
+            }
+        }
+        if let Some(cand) = main_candidate {
+            let eligible = cand.sig_eligible && !has_no_std && !cand.has_clause && !references_main;
+            if eligible {
+                let helper = unique_ident(source, "__unrattle_main");
+                changes.push((cand.ty_range.clone(), "::std::process::ExitCode".into()));
+                changes.push((
+                    cand.open_end..cand.open_end,
+                    format!("\n    fn {helper}() -> ::core::primitive::u8 {{"),
+                ));
+                changes.push((
+                    cand.close_start..cand.close_start,
+                    format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
+                ));
+                has_structural_edits = true;
+                findings.push(finding(
+                    source,
+                    lines.get(source),
+                    cand.ty_range.start,
+                    Lowered,
+                    "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
+                    Some("Verify process exit codes (`0..=255`) with `cargo run --offline`.".into()),
+                ));
+            } else {
+                let (reason, hint) = if has_no_std {
+                    (
+                        "Rattle's numeric main exit status needs migration to Rust's ExitCode (cannot use std::process::ExitCode under #![no_std]).",
+                        "Use your `#![no_std]` target's entry-point exit ABI instead of `std::process::ExitCode`.",
+                    )
+                } else {
+                    (
+                        "Rattle's numeric main exit status needs migration to Rust's ExitCode.",
+                        "Change `main` to `fn main() -> std::process::ExitCode` and return `std::process::ExitCode::from(code as u8)`.",
+                    )
+                };
+                findings.push(finding(
+                    source,
+                    lines.get(source),
+                    cand.ty_range.start,
+                    Rejected,
+                    reason,
+                    Some(hint.into()),
+                ));
+            }
+        }
+        if saw_send_or_spawn || saw_async {
+            let tokens = collect_tokens(source);
+            if saw_send_or_spawn {
+                traits.send_bound = has_send_bound(source, &tokens);
+            }
+            if saw_async {
+                let mut matcher = DelimMatcher::new();
+                traits.async_send_issues =
+                    async_send_reassignments(source, &mut lines, &tokens, &mut matcher);
+            }
+        }
     }
     findings.sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
-    if findings.iter().any(|item| item.disposition == Rejected) {
+    CoreAnalysis {
+        traits,
+        changes,
+        has_structural_edits,
+        main,
+        findings,
+        modules,
+        module_refs,
+    }
+}
+
+fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
+    if analysis
+        .findings
+        .iter()
+        .any(|item| item.disposition == Rejected)
+    {
         return Conversion {
-            traits,
+            traits: analysis.traits,
             rust: String::new(),
+            unchanged_source: false,
             output_lines: Vec::new(),
-            main,
-            findings,
-            modules,
-            module_refs,
+            main: analysis.main,
+            findings: analysis.findings,
+            modules: analysis.modules,
+            module_refs: analysis.module_refs,
         };
     }
+    let unchanged_source = analysis.changes.is_empty();
     let mut output_lines = Vec::new();
-    let rust = edit(source, &mut changes, &mut output_lines);
-    // When only trivia-equivalent edits occurred (no edits, or only replacing
-    // `#![dialect(Rust)]` with a block comment), `rust` has the exact same token
-    // stream as `parse_input`, which already passed `syn::parse_file` above.
-    if has_structural_edits && let Err(error) = syn::parse_file(&rust) {
-        findings.push(finding(
+    let rust = edit(source, &mut analysis.changes, &mut output_lines);
+    if analysis.has_structural_edits
+        && let Err(error) = syn::parse_file(&rust)
+    {
+        let idx = LineIndex::new(source);
+        analysis.findings.push(finding(
             source,
-            &lines,
+            &idx,
             0,
             Rejected,
             format!("Generated Rust did not parse: {error}."),
@@ -1094,14 +2457,77 @@ pub(crate) fn convert_with_dialect(
         ));
     }
     Conversion {
-        traits,
+        traits: analysis.traits,
         rust,
+        unchanged_source,
         output_lines,
-        main,
-        findings,
-        modules,
-        module_refs,
+        main: analysis.main,
+        findings: analysis.findings,
+        modules: analysis.modules,
+        module_refs: analysis.module_refs,
     }
+}
+
+pub(crate) fn convert_with_dialect(
+    source: &str,
+    is_rt: bool,
+    entry: bool,
+    mode: Mode,
+    inherited_dialect: bool,
+) -> Conversion {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let analysis = analyze_source(source, is_rt, entry, mode, inherited_dialect);
+    finish_conversion(source, analysis)
+}
+
+/// Owned variant used by `project::migrate` to avoid copying unchanged source
+/// files into a second `String` buffer. Returns the original `String` back only
+/// when `Conversion.rust` does not hold it unchanged (e.g. edited, BOM, or rejected)
+/// so post-pass diagnostics can still extract exact source snippets with zero copies.
+pub(crate) fn convert_owned_with_dialect(
+    owned_source: String,
+    is_rt: bool,
+    entry: bool,
+    mode: Mode,
+    inherited_dialect: bool,
+) -> (Conversion, Option<String>) {
+    let has_bom = owned_source.starts_with('\u{feff}');
+    let analysis = {
+        let source = if has_bom {
+            &owned_source['\u{feff}'.len_utf8()..]
+        } else {
+            owned_source.as_str()
+        };
+        analyze_source(source, is_rt, entry, mode, inherited_dialect)
+    };
+    let rejected = analysis
+        .findings
+        .iter()
+        .any(|item| item.disposition == Rejected);
+    if !rejected && analysis.changes.is_empty() && !has_bom {
+        return (
+            Conversion {
+                traits: analysis.traits,
+                rust: owned_source,
+                unchanged_source: true,
+                output_lines: Vec::new(),
+                main: analysis.main,
+                findings: analysis.findings,
+                modules: analysis.modules,
+                module_refs: analysis.module_refs,
+            },
+            None,
+        );
+    }
+    let conv = {
+        let source = if has_bom {
+            &owned_source['\u{feff}'.len_utf8()..]
+        } else {
+            owned_source.as_str()
+        };
+        finish_conversion(source, analysis)
+    };
+    (conv, Some(owned_source))
 }
 
 fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
@@ -1170,7 +2596,7 @@ fn is_cfg_test(attr: &syn::Attribute) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn collect_modules(
     source: &str,
-    lines: &LineIndex,
+    lines: &mut LazyLines,
     is_rt: bool,
     parent_cfg_gated: bool,
     items: &[syn::Item],
@@ -1197,7 +2623,7 @@ fn collect_modules(
         if !is_rt {
             for attr in &module.attrs {
                 let offset = attr.pound_token.span.byte_range().start;
-                let (line, col) = lines.line_col_at(source, offset);
+                let (line, col) = lines.get(source).line_col_at(source, offset);
                 if let Some(res) = parse_path_meta(&attr.meta) {
                     match res {
                         Ok(raw) => {
@@ -1216,7 +2642,7 @@ fn collect_modules(
                                 bad_path = true;
                                 findings.push(finding(
                                     source,
-                                    lines,
+                                    lines.get(source),
                                     offset,
                                     Rejected,
                                     "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
@@ -1232,7 +2658,7 @@ fn collect_modules(
                 let (offset, _, _, _) = explicit_paths[1];
                 findings.push(finding(
                     source,
-                    lines,
+                    lines.get(source),
                     offset,
                     Rejected,
                     "Multiple #[path] attributes on one module require manual migration.",
@@ -1243,7 +2669,9 @@ fn collect_modules(
 
         let raw_name = module.ident.to_string();
         let fs_name = raw_name.strip_prefix("r#").unwrap_or(&raw_name).to_owned();
-        let (mod_line, mod_col) = lines.line_col_at(source, position(module.ident.span()));
+        let (mod_line, mod_col) = lines
+            .get(source)
+            .line_col_at(source, position(module.ident.span()));
         inline.push(raw_name);
         match &module.content {
             None => {
@@ -1346,7 +2774,9 @@ pub(crate) fn insert_mod_path_attrs(
     output_lines: &mut Vec<usize>,
     findings: &mut [Finding],
 ) -> Result<String, String> {
-    let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
+    let masked = mask_shebang(rust);
+    let parse_input = masked.as_deref().unwrap_or(rust);
+    let file = syn::parse_file(parse_input).map_err(|e| e.to_string())?;
     let mut insertions = Vec::new();
 
     fn visit_items(
@@ -1422,21 +2852,26 @@ pub(crate) fn insert_mod_path_attrs(
 
 /// Extracts `ModuleRef`s from a `.rs` file for CLI file discovery without full conversion.
 pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
-    if !source.contains("path") {
+    if !source.contains('#') || !source.contains("path") || !source.contains('"') {
         return Vec::new();
     }
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let Ok(file) = syn::parse_file(source) else {
+    if source.len() > u32::MAX as usize || exceeds_nesting_limit(source) {
+        return Vec::new();
+    }
+    let masked = mask_shebang(source);
+    let parse_input = masked.as_deref().unwrap_or(source);
+    let Ok(file) = syn::parse_file(parse_input) else {
         return Vec::new();
     };
-    let lines = LineIndex::new(source);
+    let mut lines = LazyLines::new();
     let mut modules = Vec::new();
     let mut refs = Vec::new();
     let mut valid_offsets = std::collections::BTreeSet::new();
     let mut findings = Vec::new();
     collect_modules(
         source,
-        &lines,
+        &mut lines,
         false,
         false,
         &file.items,
@@ -1464,24 +2899,25 @@ fn unique_ident(source: &str, base: &str) -> String {
     }
 }
 
-fn references_ident(file: &syn::File, target: &str) -> bool {
-    struct IdentRef<'a>(&'a str, bool);
-    impl<'ast> Visit<'ast> for IdentRef<'_> {
-        fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-            if node
-                .path
-                .segments
-                .last()
-                .is_some_and(|seg| seg.ident == self.0)
-            {
-                self.1 = true;
-            }
-            visit::visit_expr_path(self, node);
-        }
-    }
+fn references_ident_in_item(item: &syn::Item, target: &str) -> bool {
     let mut visitor = IdentRef(target, false);
-    visitor.visit_file(file);
+    visit::visit_item(&mut visitor, item);
     visitor.1
+}
+
+struct IdentRef<'a>(&'a str, bool);
+impl<'ast> Visit<'ast> for IdentRef<'_> {
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if node
+            .path
+            .segments
+            .last()
+            .is_some_and(|seg| seg.ident == self.0)
+        {
+            self.1 = true;
+        }
+        visit::visit_expr_path(self, node);
+    }
 }
 
 fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
@@ -1514,15 +2950,15 @@ pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
         return None;
     }
     // rustc_lexer emits `::` as two `:` tokens.
-    let tokens = tokens(source);
-    let text = |i: usize| tokens.get(i).map(|token| token.text);
+    let tokens = collect_tokens(source);
+    let text = |i: usize| tokens.get(i).map(|token| token.text(source));
     tokens.iter().enumerate().find_map(|(i, token)| {
         let previous = i.checked_sub(1).and_then(text);
-        (token.text == name
+        (token.text(source) == name
             && text(i + 1) == Some(":")
             && text(i + 2) == Some(":")
             && !matches!(previous, Some(":" | "." | "$")))
-        .then(|| line_at(source, token.range.start))
+        .then(|| line_at(source, token.start()))
     })
 }
 
@@ -1540,13 +2976,14 @@ fn primitive(ty: &syn::Type) -> Option<String> {
 }
 
 /// A contract constant outside the parameter or return type can never hold.
+/// Uses the portable 32-bit upper bound (`u32::MAX`) for `usize` so CLI (64-bit)
+/// and WebAssembly (32-bit) produce identical lowering decisions.
 fn fits(ty: &str, number: u128) -> bool {
     let max = match ty {
         "u8" => u8::MAX.into(),
         "u16" => u16::MAX.into(),
-        "u32" => u32::MAX.into(),
+        "u32" | "usize" => u32::MAX.into(),
         "u64" => u64::MAX.into(),
-        "usize" => usize::MAX as u128,
         _ => u128::MAX,
     };
     number <= max
@@ -1556,7 +2993,80 @@ fn position(span: Span) -> usize {
     span.byte_range().start
 }
 
+/// Advances past leading whitespace, non-outer comments (including `//!` and
+/// `/*! ... */` inner doc comments), and `#![doc = ...]` inner attributes at
+/// the top of a block, stopping before any outer doc comment (`///` or
+/// `/** ... */`) belonging to the first inner item or statement.
+fn after_inner_doc_attrs(source: &str, start: usize, limit: usize) -> usize {
+    let mut offset = start;
+    while offset < limit {
+        let rest = &source[offset..limit];
+        let tok = rustc_lexer::first_token(rest);
+        match tok.kind {
+            TokenKind::Whitespace => {
+                offset += tok.len;
+                continue;
+            }
+            TokenKind::LineComment => {
+                let comment = &rest[..tok.len];
+                // `///` (but not `////`) is an outer doc comment for the next item.
+                if comment.starts_with("///") && !comment.starts_with("////") {
+                    break;
+                }
+                offset += tok.len;
+                continue;
+            }
+            TokenKind::BlockComment { .. } => {
+                let comment = &rest[..tok.len];
+                // `/** ... */` (but not `/**/` or `/*** ... */`) is an outer doc comment.
+                if comment.starts_with("/**") && !comment.starts_with("/***") && comment != "/**/" {
+                    break;
+                }
+                offset += tok.len;
+                continue;
+            }
+            _ => {}
+        }
+        if rest.starts_with("#!") {
+            let mut cursor = offset + 2;
+            while cursor < limit {
+                let inner_tok = rustc_lexer::first_token(&source[cursor..limit]);
+                if trivia(inner_tok.kind) {
+                    cursor += inner_tok.len;
+                } else {
+                    break;
+                }
+            }
+            if source[cursor..limit].starts_with('[') {
+                let mut depth = 0usize;
+                while cursor < limit {
+                    let inner_tok = rustc_lexer::first_token(&source[cursor..limit]);
+                    let end = cursor + inner_tok.len;
+                    match inner_tok.kind {
+                        TokenKind::OpenBracket => depth += 1,
+                        TokenKind::CloseBracket => {
+                            depth = depth.saturating_sub(1);
+                            cursor = end;
+                            if depth == 0 {
+                                break;
+                            }
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    cursor = end;
+                }
+                offset = cursor;
+                continue;
+            }
+        }
+        break;
+    }
+    offset
+}
+
 fn check_clause(
+    source: &str,
     function: &syn::ItemFn,
     clause: &Clause<'_>,
 ) -> Option<Vec<(Range<usize>, String)>> {
@@ -1565,7 +3075,7 @@ fn check_clause(
     }
     // No generated statements inside const/async/foreign functions, or signatures
     // whose gates or macros can change the contract's evaluation context.
-    // Pure `#[doc = "..."]` (including `///` doc comments) does not alter semantics.
+    // Pure `#[doc = "..."]` (including `///` / `//!` doc comments) does not alter semantics.
     let sig = &function.sig;
     if sig.constness.is_some()
         || sig.asyncness.is_some()
@@ -1612,7 +3122,17 @@ fn check_clause(
         if !fits(&ty, number) {
             return None;
         }
-        let at = function.block.brace_token.span.open().byte_range().end;
+        let open_end = function.block.brace_token.span.open().byte_range().end;
+        let has_inner_doc = function
+            .attrs
+            .iter()
+            .any(|attr| matches!(attr.style, syn::AttrStyle::Inner(_)));
+        let at = if has_inner_doc {
+            let close_start = function.block.brace_token.span.close().byte_range().start;
+            after_inner_doc_attrs(source, open_end, close_start)
+        } else {
+            open_end
+        };
         let lhs = if ty == "u128" {
             "value"
         } else {
@@ -1663,26 +3183,30 @@ fn check_clause(
 }
 
 fn is_ident(text: &str) -> bool {
+    let text = text.strip_prefix("r#").unwrap_or(text);
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && chars.all(|c| c.is_alphanumeric() || c == '_')
         && text != "_"
 }
 
-fn has_send_bound(tokens: &[Token<'_>]) -> bool {
-    let text = |i: usize| tokens.get(i).map(|t| t.text);
+fn has_send_bound(source: &str, tokens: &[Token]) -> bool {
+    let text = |i: usize| tokens.get(i).map(|t| t.text(source));
     tokens.iter().enumerate().any(|(i, token)| {
         let prev = i.checked_sub(1).and_then(text);
-        (token.text == "Send" && matches!(prev, Some("+" | ":")))
-            || (token.text == "spawn" && prev == Some(":"))
+        let tok = token.text(source);
+        (tok == "Send" && matches!(prev, Some("+" | ":"))) || (tok == "spawn" && prev == Some(":"))
     })
 }
 
-fn non_send_marker(slice: &[Token<'_>]) -> Option<&'static str> {
+fn non_send_marker(source: &str, slice: &[Token]) -> Option<&'static str> {
     for (i, token) in slice.iter().enumerate() {
-        let prev = i.checked_sub(1).and_then(|k| slice.get(k)).map(|t| t.text);
-        let next = slice.get(i + 1).map(|t| t.text);
-        match token.text {
+        let prev = i
+            .checked_sub(1)
+            .and_then(|k| slice.get(k))
+            .map(|t| t.text(source));
+        let next = slice.get(i + 1).map(|t| t.text(source));
+        match token.text(source) {
             "Rc" if prev != Some(".") => return Some("Rc"),
             "MutexGuard" if prev != Some(".") => return Some("MutexGuard"),
             "RwLockReadGuard" if prev != Some(".") => return Some("RwLockReadGuard"),
@@ -1700,12 +3224,12 @@ fn non_send_marker(slice: &[Token<'_>]) -> Option<&'static str> {
     None
 }
 
-fn split_top_level_commas<'a>(slice: &'a [Token<'a>]) -> Vec<&'a [Token<'a>]> {
+fn split_top_level_commas<'a>(source: &str, slice: &'a [Token]) -> Vec<&'a [Token]> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
     let mut start = 0usize;
     for (i, token) in slice.iter().enumerate() {
-        match token.text {
+        match token.text(source) {
             "(" | "[" | "{" => depth += 1,
             ")" | "]" | "}" => depth = depth.saturating_sub(1),
             "," if depth == 0 => {
@@ -1721,11 +3245,11 @@ fn split_top_level_commas<'a>(slice: &'a [Token<'a>]) -> Vec<&'a [Token<'a>]> {
     parts
 }
 
-fn unwrap_parens<'a>(slice: &'a [Token<'a>]) -> Option<&'a [Token<'a>]> {
-    if slice.len() >= 2 && slice.first()?.text == "(" && slice.last()?.text == ")" {
+fn unwrap_parens<'a>(source: &str, slice: &'a [Token]) -> Option<&'a [Token]> {
+    if slice.len() >= 2 && slice.first()?.text(source) == "(" && slice.last()?.text(source) == ")" {
         let mut depth = 0usize;
         for (i, token) in slice.iter().enumerate() {
-            match token.text {
+            match token.text(source) {
                 "(" => depth += 1,
                 ")" => {
                     depth -= 1;
@@ -1742,11 +3266,11 @@ fn unwrap_parens<'a>(slice: &'a [Token<'a>]) -> Option<&'a [Token<'a>]> {
     }
 }
 
-fn find_stmt_end(tokens: &[Token<'_>], start: usize, limit: usize) -> usize {
+fn find_stmt_end(source: &str, tokens: &[Token], start: usize, limit: usize) -> usize {
     let mut depth = 0usize;
     let mut i = start;
     while i < limit {
-        match tokens[i].text {
+        match tokens[i].text(source) {
             "(" | "[" | "{" => depth += 1,
             ")" | "]" | "}" => {
                 if depth == 0 {
@@ -1762,16 +3286,47 @@ fn find_stmt_end(tokens: &[Token<'_>], start: usize, limit: usize) -> usize {
     limit
 }
 
-fn is_plain_assign(tokens: &[Token<'_>], i: usize) -> bool {
-    if tokens[i].text != "=" {
+fn is_plain_assign(source: &str, tokens: &[Token], i: usize) -> bool {
+    if tokens[i].text(source) != "=" {
         return false;
     }
-    let prev = i.checked_sub(1).and_then(|k| tokens.get(k)).map(|t| t.text);
-    let next = tokens.get(i + 1).map(|t| t.text);
+    let prev = i
+        .checked_sub(1)
+        .and_then(|k| tokens.get(k))
+        .map(|t| t.text(source));
+    let next = tokens.get(i + 1).map(|t| t.text(source));
     !matches!(
         prev,
         Some("=" | "!" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^")
     ) && !matches!(next, Some("=" | ">"))
+}
+
+fn find_fn_body_open(
+    source: &str,
+    tokens: &[Token],
+    start: usize,
+    limit: usize,
+    matcher: &mut DelimMatcher,
+) -> Option<usize> {
+    let mut j = start;
+    while j < limit {
+        match tokens[j].text(source) {
+            "(" => {
+                j = matcher
+                    .find_close(source, tokens, j, "(", ")")
+                    .map_or(limit, |end| end + 1);
+            }
+            "[" => {
+                j = matcher
+                    .find_close(source, tokens, j, "[", "]")
+                    .map_or(limit, |end| end + 1);
+            }
+            "{" => return Some(j),
+            ";" => return None,
+            _ => j += 1,
+        }
+    }
+    None
 }
 
 /// Detects Rattle-vs-rustc async `Send` mismatches where a `mut` local holding a
@@ -1780,37 +3335,20 @@ fn is_plain_assign(tokens: &[Token<'_>], i: usize) -> bool {
 /// whereas `rustc` conservatively keeps the local in the generator's `Send` check.
 fn async_send_reassignments(
     source: &str,
-    lines: &LineIndex,
-    tokens: &[Token<'_>],
+    lines: &mut LazyLines,
+    tokens: &[Token],
+    matcher: &mut DelimMatcher,
 ) -> Vec<AsyncSendIssue> {
     let mut issues = Vec::new();
-    let token_at = |i: usize| tokens.get(i).map(|t| t.text);
+    let token_at = |i: usize| tokens.get(i).map(|t| t.text(source));
     let mut i = 0;
     while i < tokens.len() {
-        if tokens[i].text != "async" {
+        if tokens[i].text(source) != "async" {
             i += 1;
             continue;
         }
         let body_open = if token_at(i + 1) == Some("fn") {
-            let mut j = i + 2;
-            let mut open = None;
-            while j < tokens.len() {
-                match tokens[j].text {
-                    "(" => {
-                        j = find_close(tokens, j, "(", ")").map_or(tokens.len(), |end| end + 1);
-                    }
-                    "[" => {
-                        j = find_close(tokens, j, "[", "]").map_or(tokens.len(), |end| end + 1);
-                    }
-                    "{" => {
-                        open = Some(j);
-                        break;
-                    }
-                    ";" => break,
-                    _ => j += 1,
-                }
-            }
-            open
+            find_fn_body_open(source, tokens, i + 2, tokens.len(), matcher)
         } else if token_at(i + 1) == Some("{") {
             Some(i + 1)
         } else if token_at(i + 1) == Some("move") && token_at(i + 2) == Some("{") {
@@ -1822,55 +3360,149 @@ fn async_send_reassignments(
             i += 1;
             continue;
         };
-        let Some(close) = find_close(tokens, open, "{", "}") else {
+        let Some(close) = matcher.find_close(source, tokens, open, "{", "}") else {
             i += 1;
             continue;
         };
-        scan_async_body(source, lines, tokens, open + 1, close, &mut issues);
+        scan_async_body(source, lines, tokens, open + 1, close, matcher, &mut issues);
         i = open + 1;
     }
     issues
 }
 
-fn scan_async_body(
+/// If `tokens[j]` starts a nested async block/fn/closure (braced or expression-bodied)
+/// or nested synchronous `fn` item, returns the token index immediately after it.
+fn skip_nested_async_or_fn(
     source: &str,
-    lines: &LineIndex,
-    tokens: &[Token<'_>],
+    tokens: &[Token],
+    j: usize,
+    end: usize,
+    matcher: &mut DelimMatcher,
+) -> Option<usize> {
+    let text = tokens[j].text(source);
+    if text == "async" {
+        let next = tokens.get(j + 1).map(|t| t.text(source));
+        if next == Some("{") {
+            return matcher
+                .find_close(source, tokens, j + 1, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        if next == Some("move") && tokens.get(j + 2).map(|t| t.text(source)) == Some("{") {
+            return matcher
+                .find_close(source, tokens, j + 2, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        if next == Some("fn") {
+            let open = find_fn_body_open(source, tokens, j + 2, end, matcher)?;
+            return matcher
+                .find_close(source, tokens, open, "{", "}")
+                .map(|close| (close + 1).min(end));
+        }
+        let mut k = j + 1;
+        if tokens.get(k).map(|t| t.text(source)) == Some("move") {
+            k += 1;
+        }
+        if tokens.get(k).map(|t| t.text(source)) == Some("|") {
+            k += 1;
+            while k < end && tokens[k].text(source) != "|" {
+                k += 1;
+            }
+            if k < end && tokens[k].text(source) == "|" {
+                let body_start = k + 1;
+                let after = tokens.get(body_start).map(|t| t.text(source));
+                if after == Some("{") {
+                    return matcher
+                        .find_close(source, tokens, body_start, "{", "}")
+                        .map(|close| (close + 1).min(end));
+                }
+                if after == Some("-")
+                    && tokens.get(body_start + 1).map(|t| t.text(source)) == Some(">")
+                {
+                    let open = find_fn_body_open(source, tokens, body_start + 2, end, matcher)?;
+                    return matcher
+                        .find_close(source, tokens, open, "{", "}")
+                        .map(|close| (close + 1).min(end));
+                }
+                // Expression-bodied `async [move] |...| expr`: scan to `,`, `;`, or enclosing closer.
+                let mut expr_depth = 0usize;
+                let mut m = body_start;
+                while m < end {
+                    match tokens[m].text(source) {
+                        "(" | "[" | "{" => expr_depth += 1,
+                        ")" | "]" | "}" => {
+                            if expr_depth == 0 {
+                                return Some(m);
+                            }
+                            expr_depth -= 1;
+                        }
+                        "," | ";" if expr_depth == 0 => return Some(m),
+                        _ => {}
+                    }
+                    m += 1;
+                }
+                return Some(end);
+            }
+        }
+    } else if text == "fn"
+        && tokens.get(j + 1).is_some_and(|t| is_ident(t.text(source)))
+        && let Some(open) = find_fn_body_open(source, tokens, j + 2, end, matcher)
+        && let Some(close) = matcher.find_close(source, tokens, open, "{", "}")
+    {
+        return Some((close + 1).min(end));
+    }
+    None
+}
+
+/// Finds the first `.await` directly inside `tokens[start..end]` (skipping any
+/// nested async blocks/closures/functions and nested sync functions).
+fn first_direct_await(
+    source: &str,
+    tokens: &[Token],
     start: usize,
     end: usize,
+    matcher: &mut DelimMatcher,
+) -> Option<usize> {
+    let mut k = start;
+    while k < end {
+        if let Some(next_k) = skip_nested_async_or_fn(source, tokens, k, end, matcher) {
+            k = next_k;
+            continue;
+        }
+        if tokens[k].text(source) == "." && k + 1 < end && tokens[k + 1].text(source) == "await" {
+            return Some(tokens[k + 1].start());
+        }
+        k += 1;
+    }
+    None
+}
+
+fn scan_async_body(
+    source: &str,
+    lines: &mut LazyLines,
+    tokens: &[Token],
+    start: usize,
+    end: usize,
+    matcher: &mut DelimMatcher,
     issues: &mut Vec<AsyncSendIssue>,
 ) {
-    struct Binding {
-        name: String,
+    struct Binding<'a> {
+        name: &'a str,
         depth: usize,
         non_send: Option<&'static str>,
         saw_await: Option<usize>,
         reported: bool,
     }
 
-    let mut bindings: Vec<Binding> = Vec::new();
+    let mut bindings: Vec<Binding<'_>> = Vec::new();
     let mut depth = 0usize;
     let mut stmt_start = start;
     let mut j = start;
     while j < end {
-        let text = tokens[j].text;
-        // Skip nested async bodies; the outer loop visits them independently.
-        if text == "async" {
-            let next = tokens.get(j + 1).map(|t| t.text);
-            let nested_open = if next == Some("{") {
-                Some(j + 1)
-            } else if next == Some("move") && tokens.get(j + 2).map(|t| t.text) == Some("{") {
-                Some(j + 2)
-            } else {
-                None
-            };
-            if let Some(open) = nested_open
-                && let Some(close) = find_close(tokens, open, "{", "}")
-            {
-                j = close + 1;
-                continue;
-            }
+        if let Some(next_j) = skip_nested_async_or_fn(source, tokens, j, end, matcher) {
+            j = next_j;
+            continue;
         }
+        let text = tokens[j].text(source);
         match text {
             "{" => {
                 depth += 1;
@@ -1884,8 +3516,8 @@ fn scan_async_body(
             ";" => {
                 stmt_start = j + 1;
             }
-            "." if tokens.get(j + 1).map(|t| t.text) == Some("await") => {
-                let offset = tokens[j + 1].range.start;
+            "." if tokens.get(j + 1).map(|t| t.text(source)) == Some("await") => {
+                let offset = tokens[j + 1].start();
                 for binding in &mut bindings {
                     if binding.saw_await.is_none() {
                         binding.saw_await = Some(offset);
@@ -1893,27 +3525,39 @@ fn scan_async_body(
                 }
             }
             "let" => {
-                let stmt_end = find_stmt_end(tokens, j + 1, end);
+                let stmt_end = find_stmt_end(source, tokens, j + 1, end);
                 // Split `let <pat> [: <ty>] [= <init>] ;`
                 let mut eq_pos = None;
                 let mut colon_pos = None;
                 let mut pdepth = 0usize;
                 for k in j + 1..stmt_end {
-                    match tokens[k].text {
+                    match tokens[k].text(source) {
                         "(" | "[" | "{" => pdepth += 1,
                         ")" | "]" | "}" => pdepth = pdepth.saturating_sub(1),
                         ":" if pdepth == 0
                             && colon_pos.is_none()
                             && eq_pos.is_none()
-                            && tokens.get(k + 1).map(|t| t.text) != Some(":") =>
+                            && tokens.get(k + 1).map(|t| t.text(source)) != Some(":") =>
                         {
                             colon_pos = Some(k);
                         }
-                        "=" if pdepth == 0 && is_plain_assign(tokens, k) => {
+                        "=" if pdepth == 0 && is_plain_assign(source, tokens, k) => {
                             eq_pos = Some(k);
                             break;
                         }
                         _ => {}
+                    }
+                }
+                // Any direct `.await` inside the initializer executes before the new
+                // binding is introduced, so it marks previously declared bindings.
+                if let Some(eq) = eq_pos
+                    && let Some(await_off) =
+                        first_direct_await(source, tokens, eq + 1, stmt_end, matcher)
+                {
+                    for binding in &mut bindings {
+                        if binding.saw_await.is_none() {
+                            binding.saw_await = Some(await_off);
+                        }
                     }
                 }
                 let pat_end = colon_pos.or(eq_pos).unwrap_or(stmt_end);
@@ -1921,29 +3565,32 @@ fn scan_async_body(
                 let ty_slice = colon_pos.map(|c| &tokens[c + 1..eq_pos.unwrap_or(stmt_end)]);
                 let init_slice = eq_pos.map(|e| &tokens[e + 1..stmt_end]);
 
-                if let (Some(pat_inner), Some(init_inner)) =
-                    (unwrap_parens(pat), init_slice.and_then(unwrap_parens))
-                {
-                    let pat_parts = split_top_level_commas(pat_inner);
-                    let init_parts = split_top_level_commas(init_inner);
-                    let ty_parts = ty_slice.and_then(unwrap_parens).map(split_top_level_commas);
+                if let (Some(pat_inner), Some(init_inner)) = (
+                    unwrap_parens(source, pat),
+                    init_slice.and_then(|s| unwrap_parens(source, s)),
+                ) {
+                    let pat_parts = split_top_level_commas(source, pat_inner);
+                    let init_parts = split_top_level_commas(source, init_inner);
+                    let ty_parts = ty_slice
+                        .and_then(|s| unwrap_parens(source, s))
+                        .map(|s| split_top_level_commas(source, s));
                     for (idx, part) in pat_parts.iter().enumerate() {
                         for k in 0..part.len() {
-                            if part[k].text == "mut"
+                            if part[k].text(source) == "mut"
                                 && let Some(name) = part.get(k + 1)
-                                && is_ident(name.text)
+                                && is_ident(name.text(source))
                             {
                                 let non_send = init_parts
                                     .get(idx)
-                                    .and_then(|s| non_send_marker(s))
+                                    .and_then(|s| non_send_marker(source, s))
                                     .or_else(|| {
                                         ty_parts
                                             .as_ref()
                                             .and_then(|tp| tp.get(idx))
-                                            .and_then(|s| non_send_marker(s))
+                                            .and_then(|s| non_send_marker(source, s))
                                     });
                                 bindings.push(Binding {
-                                    name: name.text.to_owned(),
+                                    name: name.text(source),
                                     depth,
                                     non_send,
                                     saw_await: None,
@@ -1954,15 +3601,15 @@ fn scan_async_body(
                     }
                 } else {
                     let non_send = init_slice
-                        .and_then(non_send_marker)
-                        .or_else(|| ty_slice.and_then(non_send_marker));
+                        .and_then(|s| non_send_marker(source, s))
+                        .or_else(|| ty_slice.and_then(|s| non_send_marker(source, s)));
                     for k in 0..pat.len() {
-                        if pat[k].text == "mut"
+                        if pat[k].text(source) == "mut"
                             && let Some(name) = pat.get(k + 1)
-                            && is_ident(name.text)
+                            && is_ident(name.text(source))
                         {
                             bindings.push(Binding {
-                                name: name.text.to_owned(),
+                                name: name.text(source),
                                 depth,
                                 non_send,
                                 saw_await: None,
@@ -1975,18 +3622,19 @@ fn scan_async_body(
                 stmt_start = stmt_end + 1;
                 continue;
             }
-            "=" if is_plain_assign(tokens, j) => {
+            "=" if is_plain_assign(source, tokens, j) => {
                 let lhs = &tokens[stmt_start..j];
-                let stmt_end = find_stmt_end(tokens, j + 1, end);
+                let stmt_end = find_stmt_end(source, tokens, j + 1, end);
                 let rhs = &tokens[j + 1..stmt_end];
-                if let (Some(lhs_inner), Some(rhs_inner)) = (unwrap_parens(lhs), unwrap_parens(rhs))
+                if let (Some(lhs_inner), Some(rhs_inner)) =
+                    (unwrap_parens(source, lhs), unwrap_parens(source, rhs))
                 {
-                    let lhs_parts = split_top_level_commas(lhs_inner);
-                    let rhs_parts = split_top_level_commas(rhs_inner);
+                    let lhs_parts = split_top_level_commas(source, lhs_inner);
+                    let rhs_parts = split_top_level_commas(source, rhs_inner);
                     for (idx, part) in lhs_parts.iter().enumerate() {
-                        let rhs_ns = rhs_parts.get(idx).and_then(|s| non_send_marker(s));
-                        if part.len() == 1 && is_ident(part[0].text) {
-                            let target = part[0].text;
+                        let rhs_ns = rhs_parts.get(idx).and_then(|s| non_send_marker(source, s));
+                        if part.len() == 1 && is_ident(part[0].text(source)) {
+                            let target = part[0].text(source);
                             for b in bindings.iter_mut().rev() {
                                 if b.name == target {
                                     if !b.reported
@@ -1994,13 +3642,14 @@ fn scan_async_body(
                                         && let Some(ns) = b.non_send.or(rhs_ns)
                                     {
                                         b.reported = true;
+                                        let idx = lines.get(source);
                                         let (await_line, await_col) =
-                                            lines.line_col_at(source, await_off);
+                                            idx.line_col_at(source, await_off);
                                         issues.push(AsyncSendIssue {
                                             await_line,
                                             await_col,
-                                            name: b.name.clone(),
-                                            assign_line: lines.line_at(part[0].range.start),
+                                            name: b.name.to_owned(),
+                                            assign_line: idx.line_at(part[0].start()),
                                             non_send_type: ns,
                                         });
                                     }
@@ -2009,9 +3658,9 @@ fn scan_async_body(
                             }
                         }
                     }
-                } else if lhs.len() == 1 && is_ident(lhs[0].text) {
-                    let target = lhs[0].text;
-                    let rhs_ns = non_send_marker(rhs);
+                } else if lhs.len() == 1 && is_ident(lhs[0].text(source)) {
+                    let target = lhs[0].text(source);
+                    let rhs_ns = non_send_marker(source, rhs);
                     for b in bindings.iter_mut().rev() {
                         if b.name == target {
                             if !b.reported
@@ -2019,12 +3668,13 @@ fn scan_async_body(
                                 && let Some(ns) = b.non_send.or(rhs_ns)
                             {
                                 b.reported = true;
-                                let (await_line, await_col) = lines.line_col_at(source, await_off);
+                                let idx = lines.get(source);
+                                let (await_line, await_col) = idx.line_col_at(source, await_off);
                                 issues.push(AsyncSendIssue {
                                     await_line,
                                     await_col,
-                                    name: b.name.clone(),
-                                    assign_line: lines.line_at(lhs[0].range.start),
+                                    name: b.name.to_owned(),
+                                    assign_line: idx.line_at(lhs[0].start()),
                                     non_send_type: ns,
                                 });
                             }
@@ -2040,40 +3690,52 @@ fn scan_async_body(
 }
 
 /// Detects Rattle's `pin` parameter modifier (`fn f(pin self, ...)`, `fn f(pin mut self)`, or `fn f(pin x: T)`).
-fn rattle_pin_param_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
+fn rattle_pin_param_offsets(
+    source: &str,
+    tokens: &[Token],
+    matcher: &mut DelimMatcher,
+) -> Vec<usize> {
     let mut offsets = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
-        if tokens[i].text == "fn" {
+        if tokens[i].text(source) == "fn" {
             let mut j = i + 1;
-            while j < tokens.len() && !matches!(tokens[j].text, "(" | "{" | ";") {
+            while j < tokens.len() && !matches!(tokens[j].text(source), "(" | "{" | ";") {
                 j += 1;
             }
             if j < tokens.len()
-                && tokens[j].text == "("
-                && let Some(close) = find_close(tokens, j, "(", ")")
+                && tokens[j].text(source) == "("
+                && let Some(close) = matcher.find_close(source, tokens, j, "(", ")")
             {
                 let mut depth = 0usize;
                 for k in j + 1..close {
-                    match tokens[k].text {
+                    match tokens[k].text(source) {
                         "(" | "[" | "{" => depth += 1,
                         ")" | "]" | "}" => depth = depth.saturating_sub(1),
                         "pin"
                             if depth == 0
-                                && matches!(tokens[k - 1].text, "(" | ",")
-                                && (tokens.get(k + 1).map(|t| t.text) == Some("self")
-                                    || (tokens.get(k + 1).map(|t| t.text) == Some("mut")
-                                        && tokens.get(k + 2).map(|t| t.text) == Some("self"))
-                                    || (tokens.get(k + 1).is_some_and(|t| is_ident(t.text))
-                                        && tokens.get(k + 2).map(|t| t.text) == Some(":"))) =>
+                                && matches!(tokens[k - 1].text(source), "(" | ",")
+                                && (tokens.get(k + 1).map(|t| t.text(source)) == Some("self")
+                                    || (tokens.get(k + 1).map(|t| t.text(source))
+                                        == Some("mut")
+                                        && tokens.get(k + 2).map(|t| t.text(source))
+                                            == Some("self"))
+                                    || (tokens
+                                        .get(k + 1)
+                                        .is_some_and(|t| is_ident(t.text(source)))
+                                        && tokens.get(k + 2).map(|t| t.text(source))
+                                            == Some(":"))) =>
                         {
-                            offsets.push(tokens[k].range.start);
+                            offsets.push(tokens[k].start());
                         }
                         _ => {}
                     }
                 }
                 i = close + 1;
                 continue;
+            }
+            if j >= tokens.len() {
+                break;
             }
         }
         i += 1;
@@ -2082,26 +3744,27 @@ fn rattle_pin_param_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
 }
 
 /// Detects Rattle's named impl alias syntax (`impl ... for ... as Name {`).
-fn rattle_named_impl_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
+fn rattle_named_impl_offsets(source: &str, tokens: &[Token]) -> Vec<usize> {
     let mut offsets = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
-        if tokens[i].text == "impl" {
+        if tokens[i].text(source) == "impl" {
             let mut j = i + 1;
             let mut saw_for = false;
             let mut depth = 0usize;
             while j < tokens.len() {
-                let is_arrow = tokens[j].text == ">"
+                let text = tokens[j].text(source);
+                let is_arrow = text == ">"
                     && j > 0
-                    && tokens[j - 1].text == "-"
-                    && tokens[j - 1].range.end == tokens[j].range.start;
-                match tokens[j].text {
+                    && matches!(tokens[j - 1].text(source), "-" | "=")
+                    && tokens[j - 1].end() == tokens[j].start();
+                match text {
                     "(" | "[" | "<" => depth += 1,
                     ")" | "]" => depth = depth.saturating_sub(1),
                     ">" if !is_arrow => depth = depth.saturating_sub(1),
                     "for" if depth == 0 => saw_for = true,
                     "as" if depth == 0 && saw_for => {
-                        offsets.push(tokens[j].range.start);
+                        offsets.push(tokens[j].start());
                         break;
                     }
                     "{" | ";" if depth == 0 => break,
@@ -2109,6 +3772,11 @@ fn rattle_named_impl_offsets(tokens: &[Token<'_>]) -> Vec<usize> {
                 }
                 j += 1;
             }
+            if j >= tokens.len() {
+                break;
+            }
+            i = j + 1;
+            continue;
         }
         i += 1;
     }
@@ -2209,5 +3877,522 @@ mod tests {
             })
             .collect();
         assert_eq!(names, vec!["match", "テスト"]);
+    }
+
+    #[test]
+    fn stack_safety_guard_rejects_deep_nesting_without_false_positives() {
+        for (label, src) in [
+            (
+                "parens",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ let _ = {}1{}; }}\n",
+                    "(".repeat(300),
+                    ")".repeat(300)
+                ),
+            ),
+            (
+                "blocks",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {}1;{}\n",
+                    "{".repeat(300),
+                    "}".repeat(300)
+                ),
+            ),
+            (
+                "generics_closed",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}u8{};\nfn main() {{}}\n",
+                    "Option<".repeat(300),
+                    ">".repeat(300)
+                ),
+            ),
+            (
+                "generics_unclosed",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}u8;\nfn main() {{}}\n",
+                    "Option<".repeat(300)
+                ),
+            ),
+            (
+                "inline_mods",
+                format!(
+                    "#![dialect(Rust)]\n{}pub const X: u8 = 1;{}\nfn main() {{}}\n",
+                    (0..300).map(|i| format!("mod m{i} {{")).collect::<String>(),
+                    "}".repeat(300)
+                ),
+            ),
+            (
+                "unary_chain",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}u8;\nfn main() {{}}\n",
+                    "&".repeat(200)
+                ),
+            ),
+        ] {
+            let res = convert(&src, true, true, Mode::Strict);
+            let rej = res
+                .findings
+                .iter()
+                .find(|f| f.disposition == Disposition::Rejected)
+                .unwrap_or_else(|| panic!("{label}: expected stack-safety rejection"));
+            assert!(
+                rej.message.contains("stack-safety limit"),
+                "{label}: {}",
+                rej.message
+            );
+            assert!(rej.col.is_some() && rej.snippet.is_some(), "{label}");
+        }
+
+        // Valid wide/flat constructs must never trigger false positives.
+        let tuple_cmp = format!(
+            "#![dialect(Rust)]\nfn f(a: u8, b: u8) {{ let _ = ({}); }}\n",
+            vec!["a < b"; 200].join(", ")
+        );
+        assert!(
+            !convert(&tuple_cmp, true, false, Mode::Strict)
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
+        let struct_cmp = format!(
+            "#![dialect(Rust)]\nfn f(a: u8, b: u8) {{ let _ = S {{ {} }}; }}\n",
+            (0..200)
+                .map(|i| format!("f{i}: a < b"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        assert!(
+            !convert(&struct_cmp, true, false, Mode::Strict)
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
+    }
+
+    #[test]
+    fn raw_c_strings_inner_docs_usize_parity_nested_async_and_masked_unicode_cols() {
+        // Raw C string hides keywords while non-string `cr#ident` is not treated as a raw C string.
+        assert!(is_raw_c_str_start("cr\"ok\""));
+        assert!(is_raw_c_str_start("cr##\"ok\"##"));
+        assert!(!is_raw_c_str_start("cr#ident"));
+        assert!(!is_raw_c_str_start("cr##"));
+        let raw_c = "#![dialect(Rust)]\nfn main() {\n    let _ = cr#\"unsafe requires /* not a comment */\"#;\n    let _ = cr##\"ghost &pin mut\"##;\n}\n";
+        let res = convert(raw_c, true, true, Mode::Strict);
+        assert!(
+            !res.findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+        );
+
+        // Checked contracts with inner doc comments (`//!` and `/*! ... */`) lower cleanly.
+        let inner_doc = "#![dialect(Rust)]\nfn 核验(数量: u8) -> u8\n    requires { 数量 ≡ 7 }\n    ensures { result ≡ 7 }\n{\n    //! Inner doc comment.\n    /*! Block inner doc. */\n    数量\n}\n";
+        let res_doc = convert(inner_doc, true, false, Mode::Checked);
+        assert!(
+            !res_doc
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            res_doc
+                .findings
+                .iter()
+                .map(|f| &f.message)
+                .collect::<Vec<_>>()
+        );
+        assert!(syn::parse_file(&res_doc.rust).is_ok(), "{}", res_doc.rust);
+
+        // Portable usize bound (> u32::MAX) rejects identically on 64-bit native and 32-bit WASM.
+        let big_usize =
+            "#![dialect(Rust)]\nfn big(n: usize) -> usize requires { n ≡ 5000000000 } { n }\n";
+        assert!(
+            convert(big_usize, true, false, Mode::Checked)
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
+
+        // Nested `async fn` and sync `fn` inside `async fn` must not cause false Send rejections.
+        let nested_async = "use std::rc::Rc;\nasync fn ready() {}\nasync fn outer() {\n    let mut x = Rc::new(1);\n    async fn inner() { ready().await; }\n    fn sync_helper() { let mut y = Rc::new(2); y = Rc::new(3); let _ = y; }\n    x = Rc::new(2);\n    let _ = (x, inner, sync_helper);\n}\n";
+        let async_res = convert(nested_async, false, false, Mode::Strict);
+        assert!(
+            async_res.traits.async_send_issues.is_empty(),
+            "unexpected async_send_issues: {}",
+            async_res.traits.async_send_issues.len()
+        );
+
+        // Multi-byte UTF-8 (`≡`) masked on the same line must not skew `dyn Trait` column.
+        let same_line_dyn = "#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\nfn f(x: u8) requires { x ≡ 1 } { let _: Option<&dyn AsyncT> = None; let _ = x; }\n";
+        let dyn_res = convert(same_line_dyn, true, false, Mode::Checked);
+        let expected_col = same_line_dyn
+            .lines()
+            .nth(2)
+            .unwrap()
+            .split("dyn AsyncT")
+            .next()
+            .unwrap()
+            .chars()
+            .count()
+            + 1;
+        assert_eq!(
+            dyn_res.traits.objects,
+            vec![(3, expected_col, "AsyncT".into())]
+        );
+
+        // Shebang line must not shift byte offsets of subsequent diagnostics.
+        let shebang_src = "#!/usr/bin/env rattle\n#![dialect(Rust)]\nmod missing;\nfn main() {}\n";
+        let shebang_res = convert(shebang_src, true, true, Mode::Strict);
+        match shebang_res.module_refs.first() {
+            Some(ModuleRef::Standard {
+                line, col, name, ..
+            }) => {
+                assert_eq!((*line, *col, name.as_str()), (3, 5, "missing"));
+            }
+            other => panic!("unexpected module_refs: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn stack_safety_handles_alternating_chains_and_accepts_flat_rust() {
+        for (label, src) in [
+            (
+                "and_mut_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                    "&mut ".repeat(500)
+                ),
+            ),
+            (
+                "and_lt_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T<'a> = {}i32;\n",
+                    "&'a ".repeat(500)
+                ),
+            ),
+            (
+                "ptr_const_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}i32;\n",
+                    "*const ".repeat(500)
+                ),
+            ),
+            (
+                "ptr_mut_500",
+                format!("#![dialect(Rust)]\ntype T = {}i32;\n", "*mut ".repeat(500)),
+            ),
+            (
+                "fn_arrow_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "hrtb_fn_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "for<'a> fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "return_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ {}(); }}\n",
+                    "return ".repeat(500)
+                ),
+            ),
+            (
+                "break_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ loop {{ {}; }} }}\n",
+                    "break ".repeat(500)
+                ),
+            ),
+            (
+                "closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|| ".repeat(500)
+                ),
+            ),
+            (
+                "closure_arg_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|x: u8| ".repeat(500)
+                ),
+            ),
+            (
+                "interleaved_closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "1 + || ".repeat(500)
+                ),
+            ),
+            (
+                "box_dyn_fn_120",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}(){};\n",
+                    "Box<dyn Fn() -> ".repeat(120),
+                    ">".repeat(120)
+                ),
+            ),
+            (
+                "qself_300",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}i32{}; }}\n",
+                    "<".repeat(300),
+                    " as A>::X".repeat(300)
+                ),
+            ),
+            (
+                "range_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    ".. ".repeat(500)
+                ),
+            ),
+            (
+                "assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a = ".repeat(500)
+                ),
+            ),
+            (
+                "add_assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a += ".repeat(500)
+                ),
+            ),
+            (
+                "else_if_5000",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+                    " else if true {}".repeat(5000)
+                ),
+            ),
+            (
+                "else_if_block_cond_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+                    " else if { true } {}".repeat(200)
+                ),
+            ),
+        ] {
+            let res = convert(&src, true, true, Mode::Strict);
+            let rej = res
+                .findings
+                .iter()
+                .find(|f| f.disposition == Disposition::Rejected)
+                .unwrap_or_else(|| panic!("{label}: expected stack-safety rejection"));
+            assert!(
+                rej.message.contains("stack-safety limit"),
+                "{label}: {}",
+                rej.message
+            );
+        }
+
+        // Valid flat Rust constructs must never be misclassified as deep nesting.
+        for (label, src) in [
+            (
+                "closures_130",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ let _: [fn(i32) -> bool; 130] = [{}]; }}\n",
+                    vec!["|x: i32| x < 0"; 130].join(", ")
+                ),
+            ),
+            (
+                "shift_after_as_70",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ let x: u32 = 1; let _ = (x as u64){}; }}\n",
+                    " << 0".repeat(70)
+                ),
+            ),
+            (
+                "struct_lit_shift_70",
+                format!(
+                    "#![dialect(Rust)]\nstruct S {{ f: u32 }}\nfn main() {{ let x: u32 = 1; let _ = S {{ f: {} }}; }}\n",
+                    vec!["(x << 0)"; 70].join(" + ")
+                ),
+            ),
+            (
+                "slice_as_cmp_130",
+                format!(
+                    "#![dialect(Rust)]\nfn sink(_: &[bool]) {{}}\nfn main() {{ let x: i32 = 1; sink(&[{}]); }}\n",
+                    (0..130)
+                        .map(|i| format!("(x as u32) < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+            (
+                "for_loops_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ {} }}\n",
+                    "for _ in 0..10 {} ".repeat(200)
+                ),
+            ),
+            (
+                "if_let_200",
+                format!(
+                    "#![dialect(Rust)]\nfn f(o: Option<u8>) {{ {} }}\n",
+                    "if let Some(_) = o {} ".repeat(200)
+                ),
+            ),
+            (
+                "else_if_100_allowed",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ if true {{}}{} else {{}} }}\n",
+                    " else if true {}".repeat(100)
+                ),
+            ),
+            (
+                "seq_if_else_if_200",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ {} }}\n",
+                    "if true {} else if false {} else {} ".repeat(200)
+                ),
+            ),
+            (
+                "match_range_or_pat_150",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> u8 {{ match x {{ {} => 1, _ => 0 }} }}\n",
+                    (0..150)
+                        .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
+            (
+                "if_let_chain_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {{ if {} {{ v == 1 }} else {{ false }} }}\n",
+                    vec!["let Some(v) = x"; 140].join(" && ")
+                ),
+            ),
+            (
+                "qself_const_lt_130",
+                format!(
+                    "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn f() -> [bool; 130] {{ [{}] }}\n",
+                    (0..130)
+                        .map(|i| format!("<u32 as Val>::N < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        ] {
+            let res = convert(&src, true, true, Mode::Strict);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: unexpected rejection: {:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn shebang_path_attrs_outer_doc_checked_async_expr_and_pipe_chain() {
+        // ASCII and multi-byte UTF-8 shebangs preserve exact byte offsets in `insert_mod_path_attrs`
+        // and `extract_rs_module_refs`.
+        for (label, rust) in [
+            (
+                "ascii_shebang",
+                "#!/usr/bin/env rattle\nmod 数学;\nfn main() {}\n",
+            ),
+            (
+                "utf8_shebang",
+                "#!/usr/bin/env 编程工具\n// padding comment\nmod 数学;\nfn main() {}\n",
+            ),
+        ] {
+            let mut out_lines = (1..=rust.lines().count()).collect();
+            let mut findings = vec![Finding {
+                line: 2,
+                col: Some(1),
+                snippet: None,
+                disposition: Lowered,
+                message: "Added #[path]".into(),
+                suggestion: None,
+                output_line: None,
+            }];
+            let updated = insert_mod_path_attrs(
+                rust,
+                &[(vec!["数学".into()], "数学.rs".into(), 0)],
+                &mut out_lines,
+                &mut findings,
+            )
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert!(
+                updated.contains("#[path = \"数学.rs\"]\nmod 数学;"),
+                "{label}: {updated}"
+            );
+        }
+        let rs_shebang = "#!/usr/bin/env 编程工具\n#[path = \"helper.rs\"]\nmod 数学;\n";
+        let rs_refs = extract_rs_module_refs(rs_shebang);
+        assert_eq!(rs_refs.len(), 1, "{rs_refs:?}");
+
+        // `--checked` inserts `requires` before outer doc comments (`///` and `/** */`).
+        for (label, src, marker) in [
+            (
+                "outer_line_doc",
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    //! Inner doc\n    /// Outer doc\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\n",
+                "/// Outer doc",
+            ),
+            (
+                "outer_block_doc",
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    /*! Inner block */\n    /** Outer block */\n    const K: u8 = 0;\n    x + K\n}\n",
+                "/** Outer block */",
+            ),
+        ] {
+            let res = convert(src, true, false, Mode::Checked);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: {:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+            let assert_pos = res.rust.find("UnRattle requires failed").expect(label);
+            let doc_pos = res.rust.find(marker).expect(label);
+            assert!(
+                assert_pos < doc_pos,
+                "{label}: requires assertion must appear before outer doc comment:\n{}",
+                res.rust
+            );
+        }
+
+        // Expression-bodied `async || ready().await` is skipped, while `let _v = ready().await;`
+        // marks prior mutable bindings as crossing `.await`.
+        let expr_closure = "use std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\n";
+        assert!(
+            convert(expr_closure, false, false, Mode::Strict)
+                .traits
+                .async_send_issues
+                .is_empty()
+        );
+        let let_await = "use std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\n";
+        let let_issues = convert(let_await, false, false, Mode::Strict)
+            .traits
+            .async_send_issues;
+        assert_eq!(let_issues.len(), 1);
+        assert_eq!(let_issues[0].await_line, 6);
+        assert_eq!(let_issues[0].name, "x");
+
+        // Long bitwise `|` chain ending in `always` stays linear-time and succeeds.
+        let pipe_chain = format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let _ = {}always; }}\n",
+            "1 | ".repeat(2000)
+        );
+        let pipe_res = convert(&pipe_chain, true, true, Mode::Strict);
+        assert!(
+            !pipe_res
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
     }
 }

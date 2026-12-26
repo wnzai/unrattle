@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use unrattle::convert::Mode;
 use unrattle::project::{
-    self, Input, SourceFile, push_entries_json, push_json_quoted, push_readiness_json, slash,
+    self, Input, SourceFile, push_entries_json, push_json_quoted, push_migration_readiness_json,
+    slash,
 };
 use wasm_bindgen::prelude::*;
 
@@ -28,6 +29,16 @@ pub fn migrate_json(
     build_bazel: Option<String>,
     mode_name: &str,
 ) -> Result<String, String> {
+    migrate_json_owned(files.to_vec(), directory, package, build_bazel, mode_name)
+}
+
+fn migrate_json_owned(
+    files: Vec<String>,
+    directory: bool,
+    package: &str,
+    build_bazel: Option<String>,
+    mode_name: &str,
+) -> Result<String, String> {
     if files.len() & 1 != 0 {
         return Err("files must be path/text pairs".into());
     }
@@ -36,28 +47,27 @@ pub fn migrate_json(
             .first()
             .and_then(|name| std::path::Path::new(name).file_stem())
             .and_then(|stem| stem.to_str())
+            .map(str::to_owned)
     } else {
-        Some(package)
+        Some(package.to_owned())
     };
-    let files = files
-        .chunks(2)
-        .map(|pair| SourceFile {
-            path: PathBuf::from(&pair[0]),
-            text: Ok(pair[1].clone()),
-        })
-        .collect();
+    let mut source_files = Vec::with_capacity(files.len() / 2);
+    let mut iter = files.into_iter();
+    while let (Some(path), Some(text)) = (iter.next(), iter.next()) {
+        source_files.push(SourceFile {
+            path: PathBuf::from(path),
+            text: Ok(text),
+        });
+    }
     let migration = project::migrate(
         Input {
             directory,
-            files,
+            files: source_files,
             build_bazel,
-            package: project::package_name(inferred_pkg),
+            package: project::package_name(inferred_pkg.as_deref()),
         },
         mode(mode_name)?,
     );
-    let readiness = migration.readiness();
-    let readiness_md = project::Migration::readiness_markdown_from(&readiness);
-
     // Pre-size a single JSON output buffer to avoid intermediate Vec<String>
     // allocations and double copies across WASM linear memory.
     let files_bytes: usize = migration
@@ -70,14 +80,13 @@ pub fn migrate_json(
         .iter()
         .map(|(_, text)| text.len() + 64)
         .sum();
-    let cap = 512
+    let cap = 768
         + migration.summary.len()
         + migration.report.len()
         + migration.manifest.len()
-        + readiness_md.len()
         + files_bytes
         + extra_bytes
-        + migration.entries.len() * 140;
+        + migration.entries.len() * 240;
     let mut out = String::with_capacity(cap);
 
     let _ = write!(out, "{{\"write\":{},\"summary\":", migration.write);
@@ -130,7 +139,7 @@ pub fn migrate_json(
     }
     out.push(']');
     out.push_str(",\"readiness\":");
-    push_readiness_json(&mut out, &readiness, &readiness_md);
+    push_migration_readiness_json(&mut out, &migration);
     out.push('}');
     Ok(out)
 }
@@ -143,7 +152,7 @@ pub fn migrate(
     build_bazel: Option<String>,
     mode: &str,
 ) -> Result<String, JsError> {
-    migrate_json(&files, directory, package, build_bazel, mode)
+    migrate_json_owned(files, directory, package, build_bazel, mode)
         .map_err(|error| JsError::new(&error))
 }
 
@@ -426,5 +435,237 @@ mod tests {
                 && cfg_test_raw.contains("\"suggestion\":"),
             "{cfg_test_raw}"
         );
+    }
+
+    #[test]
+    fn wasm_guards_deep_nesting_usize_parity_inner_docs_and_nested_async() {
+        let deep_blocks = format!(
+            "#![dialect(Rust)]\nfn main() {}1;{}\n",
+            "{".repeat(350),
+            "}".repeat(350)
+        );
+        let deep_res = migrate_json(
+            &["main.rt".into(), deep_blocks],
+            false,
+            "deep",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            deep_res.contains("\"write\":false") && deep_res.contains("stack-safety limit"),
+            "{deep_res}"
+        );
+
+        let usize_big = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn big(n: usize) -> usize requires { n ≡ 5000000000 } { n }\n"
+                    .into(),
+            ],
+            false,
+            "usize_big",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(usize_big.contains("\"write\":false"), "{usize_big}");
+
+        let inner_doc = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } ensures { result ≡ 7 } {\n    //! inner doc\n    x\n}\nfn main() { assert_eq!(f(7), 7); }\n".into(),
+            ],
+            false,
+            "inner_doc",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(inner_doc.contains("\"write\":true"), "{inner_doc}");
+    }
+
+    #[test]
+    fn wasm_guards_alternating_chains_flat_rust_shebang_outer_docs_async_and_pipes() {
+        for (label, src) in [
+            (
+                "and_mut_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut x: i32) {{ let _ = {}x; }}\n",
+                    "&mut ".repeat(500)
+                ),
+            ),
+            (
+                "fn_arrow_500",
+                format!(
+                    "#![dialect(Rust)]\ntype T = {}();\n",
+                    "fn() -> ".repeat(500)
+                ),
+            ),
+            (
+                "closure_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f() {{ let _ = {}1; }}\n",
+                    "|| ".repeat(500)
+                ),
+            ),
+            (
+                "assign_500",
+                format!(
+                    "#![dialect(Rust)]\nfn f(mut a: i32) {{ {}1; }}\n",
+                    "a = ".repeat(500)
+                ),
+            ),
+        ] {
+            let res = migrate_json(&["main.rt".into(), src], false, label, None, "strict").unwrap();
+            assert!(
+                res.contains("\"write\":false") && res.contains("stack-safety limit"),
+                "{label}: {res}"
+            );
+        }
+
+        let flat_closures = format!(
+            "#![dialect(Rust)]\nfn main() {{ let _: [fn(i32) -> bool; 130] = [{}]; }}\n",
+            vec!["|x: i32| x < 0"; 130].join(", ")
+        );
+        let flat_res = migrate_json(
+            &["main.rt".into(), flat_closures],
+            false,
+            "flat_closures",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(flat_res.contains("\"write\":true"), "{flat_res}");
+
+        let utf8_shebang = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#!/usr/bin/env 编程工具\n#![dialect(Rust)]\nmod 数学;\nfn main() { let _ = 数学::v(); }\n".into(),
+                "src/数学.rt".into(),
+                "pub fn v() -> u8 { 1 }\n".into(),
+            ],
+            true,
+            "shebang_utf8",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            utf8_shebang.contains("\"write\":true")
+                && utf8_shebang.contains("#[path = \\\"数学.rs\\\"]\\nmod 数学;"),
+            "{utf8_shebang}"
+        );
+
+        let outer_doc = migrate_json(
+            &[
+                "main.rt".into(),
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    //! inner\n    /// outer\n    fn helper(v: u8) -> u8 { v }\n    helper(x)\n}\n".into(),
+            ],
+            false,
+            "outer_doc",
+            None,
+            "checked",
+        )
+        .unwrap();
+        let assert_pos = outer_doc.find("UnRattle requires failed").unwrap();
+        let doc_pos = outer_doc.find("/// outer").unwrap();
+        assert!(
+            outer_doc.contains("\"write\":true") && assert_pos < doc_pos,
+            "{outer_doc}"
+        );
+
+        let expr_async = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async || ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n".into(),
+            ],
+            true,
+            "expr_async",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(expr_async.contains("\"write\":true"), "{expr_async}");
+
+        let let_await = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() -> u8 { 1 }\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    let _v = ready().await;\n    x = Rc::new(2u8);\n    let _ = x;\n}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() { need_send(outer()); }\n".into(),
+            ],
+            true,
+            "let_await",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            let_await.contains("\"write\":false") && let_await.contains("\"line\":7"),
+            "{let_await}"
+        );
+
+        let pipe_chain = format!(
+            "#![dialect(Rust)]\nfn main() {{ let always = 1u32; let _ = {}always; }}\n",
+            "1 | ".repeat(2000)
+        );
+        let pipe_res = migrate_json(
+            &["main.rt".into(), pipe_chain],
+            false,
+            "pipe_chain",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(pipe_res.contains("\"write\":true"), "{pipe_res}");
+
+        let else_if_5k = format!(
+            "#![dialect(Rust)]\nfn main() {{ if true {{}}{} }}\n",
+            " else if true {}".repeat(5000)
+        );
+        let else_if_res = migrate_json(
+            &["main.rt".into(), else_if_5k],
+            false,
+            "else_if_5k",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            else_if_res.contains("\"write\":false") && else_if_res.contains("stack-safety limit"),
+            "{else_if_res}"
+        );
+
+        for (label, src) in [
+            (
+                "match_range_or_150",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> u8 {{ match x {{ {} => 1, _ => 0 }} }}\n",
+                    (0..150)
+                        .map(|i| format!("{}..={}", i * 2, i * 2 + 1))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
+            (
+                "if_let_chain_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {{ if {} {{ v == 1 }} else {{ false }} }}\n",
+                    vec!["let Some(v) = x"; 140].join(" && ")
+                ),
+            ),
+            (
+                "qself_const_lt_130",
+                format!(
+                    "#![dialect(Rust)]\ntrait Val {{ const N: u32 = 1; }}\nimpl Val for u32 {{}}\nfn f() -> [bool; 130] {{ [{}] }}\n",
+                    (0..130)
+                        .map(|i| format!("<u32 as Val>::N < {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        ] {
+            let res = migrate_json(&["main.rt".into(), src], false, label, None, "strict").unwrap();
+            assert!(res.contains("\"write\":true"), "{label}: {res}");
+        }
     }
 }
