@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Attach a locally signed Android release APK and its .sha256 to an existing
-# GitHub Release, and atomically update SHA256SUMS.txt to include the APK
+# GitHub Release, and update SHA256SUMS.txt to include the APK
 # alongside the three CLI archives (while retaining the standalone .apk.sha256).
 #
 # Usage: bash scripts/attach-android-release.sh <vMAJOR.MINOR.PATCH> <path/to/unrattle-android-vX.Y.Z-vcNNN-release.apk>
@@ -38,25 +38,33 @@ fi
 
 ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-if [[ -x "$apksigner" ]]; then
-  expected_cert=$(tr -d '[:space:]' < "$repo_root/android/release-cert.sha256" | tr '[:upper:]' '[:lower:]')
-  actual_cert=$("$apksigner" verify --verbose --print-certs "$apk" | sed -n 's/.*Signer #1 certificate SHA-256 digest: \([0-9a-fA-F]\{64\}\).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]')
-  if [[ "$actual_cert" != "$expected_cert" ]]; then
-    echo "error: APK signing certificate mismatch (expected $expected_cert, got ${actual_cert:-<none>})" >&2
-    exit 1
-  fi
+if [[ ! -x "$apksigner" ]]; then
+  echo "error: apksigner is required to verify the release certificate" >&2
+  exit 1
+fi
+expected_cert=$(tr -d '[:space:]' < "$repo_root/android/release-cert.sha256" | tr '[:upper:]' '[:lower:]')
+actual_cert=$("$apksigner" verify --verbose --print-certs "$apk" | sed -n 's/.*Signer #1 certificate SHA-256 digest: \([0-9a-fA-F]\{64\}\).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]')
+if [[ "$actual_cert" != "$expected_cert" ]]; then
+  echo "error: APK signing certificate mismatch (expected $expected_cert, got ${actual_cert:-<none>})" >&2
+  exit 1
 fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-gh release download "$tag" -p SHA256SUMS.txt -D "$work"
+download_manifest() {
+  local url
+  url=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name == "SHA256SUMS.txt") | .apiUrl')
+  test -n "$url"
+  gh api -H 'Accept: application/octet-stream' "$url" > "$work/SHA256SUMS.txt"
+}
+download_manifest
 python3 "$repo_root/scripts/merge-sha256sums.py" \
   --base "$work/SHA256SUMS.txt" \
   --add "$apk_sha" \
   --require-release-set "$tag" \
   --output "$work/SHA256SUMS.merged.txt"
-mv "$work/SHA256SUMS.merged.txt" "$work/SHA256SUMS.txt"
+cp "$work/SHA256SUMS.merged.txt" "$work/SHA256SUMS.txt"
 
 # Verify the APK entry in the merged SHA256SUMS.txt directly against the APK bytes.
 awk -v f="$apk_name" '$2==f {print}' "$work/SHA256SUMS.txt" > "$work/selected-apk.sha256"
@@ -72,11 +80,13 @@ gh release upload "$tag" --clobber "$apk" "$apk_sha" "$work/SHA256SUMS.txt"
 
 # Re-download SHA256SUMS.txt from GitHub Release and validate the published 4-asset manifest.
 rm -f "$work/SHA256SUMS.txt"
-gh release download "$tag" -p SHA256SUMS.txt -D "$work"
+download_manifest
 python3 "$repo_root/scripts/merge-sha256sums.py" \
   --base "$work/SHA256SUMS.txt" \
   --require-release-set "$tag" \
   --output "$work/SHA256SUMS.verified.txt"
+
+cmp "$work/SHA256SUMS.merged.txt" "$work/SHA256SUMS.txt"
 
 echo "Uploaded $apk_name, $apk_name.sha256, and updated SHA256SUMS.txt for $tag:"
 cat "$work/SHA256SUMS.txt"

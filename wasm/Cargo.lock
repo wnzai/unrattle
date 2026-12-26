@@ -82,7 +82,7 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unrattle"
-version = "0.6.10"
+version = "0.6.11"
 dependencies = [
  "proc-macro2",
  "rustc_lexer",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "unrattle-wasm"
-version = "0.6.10"
+version = "0.6.11"
 dependencies = [
  "unrattle",
  "wasm-bindgen",

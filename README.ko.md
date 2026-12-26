@@ -23,12 +23,12 @@
 
 [![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.10 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.10)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
+**[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.11 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.11)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
 **[설치 없이 체험](https://unrattle.pages.dev/playground/) · [첫 실행 및 보안 경고](docs/first-run.md)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.10/scripts/install.sh | sh -s -- v0.6.10
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11
 unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_programs/word_frequency --run
 ```
 
@@ -91,9 +91,9 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[v0.6.10 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.10) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.11 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.11) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
 
-## `unrattle <target>` · v0.6.10
+## `unrattle <target>` · v0.6.11
 
 `--out`을 생략하면 같은 위치에 새 폴더를 만듭니다(`hello` → `hello-rs`, `foo.rt` → `foo-rs`). URL은 현재 디렉터리 아래에 저장합니다. 이미 있으면 `--out`으로 다른 경로를 지정하세요. 변환 후 `--check`로 컴파일을 검사하거나 `--run`으로 실행합니다. Cargo 실패 시 프로젝트를 남기고 1을 반환합니다. 둘 다 `--audit`과 함께 쓸 수 없습니다.
 
@@ -119,7 +119,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64 · 현재 릴리스 · `unrattle_wasm_bg.wasm` · 666,176 B → **225 KB** (225,268 B, gzip -9) + 2,776 B JS
+- macOS arm64 · 현재 릴리스 · `unrattle_wasm_bg.wasm` · 731,143 B → **239 KB** (239,186 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 201/201회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
@@ -146,7 +146,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **대상 플랫폼** | 공식 `x86_64-linux` 전용(커뮤니티 포팅 일부 미증명) | 모든 Rust 타깃 | **macOS / Linux / Windows / ARM64용 표준 Cargo 프로젝트** |
 | **설치 항목** | Bazel + Rattle 저장소 + C++/Rust 빌드 툴체인 | 에디터 + 수동 포팅 | **브라우저 무설치(WASM)** · 또는 **오프라인 단일 CLI** |
-| **다운로드 크기** | Bazel 바이너리 + Rattle 전체 소스 + 빌드 캐시 | 해당 없음 | **225 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **403 KB** APK |
+| **다운로드 크기** | Bazel 바이너리 + Rattle 전체 소스 + 빌드 캐시 | 해당 없음 | **239 KB** gzip WASM · **692 KB** macOS CLI · **812 KB** Linux CLI · **403 KB** APK |
 | **변환 속도** | 환경 구성 + Bazel 콜드 빌드(수 분) | 수작업 수 시간~수일 | **3.92 s**에 **crate 690개(76,595줄)** · WASM **21.0 ms / 1,000줄** |
 | **공식 `first_programs`** | Rattle 전용 툴체인 | 수동 회귀 테스트 | **26/26 (100%)** 실행 가능한 표준 Rust 직접 변환 · **바이트 단위 일치** |
 | **업스트림 실행 코퍼스** | Rattle 전용 툴체인 | 누락 위험 | **84/97** 바이트 일치 · 빌드 실패 **0** · 출력 오차 **0** |
@@ -154,7 +154,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | **프라이버시·오프라인** | 로컬 툴체인 | 로컬 | **업로드 0 B** · 100% 로컬 WASM, 오프라인 CLI 및 오프라인 APK |
 | **종속성 및 이식성** | `.rt` + `BUILD.bazel` 고정 | 표준 Cargo 구성 | **표준 `Cargo.toml` + `src/*.rs` ZIP 원클릭 내보내기** — 어디서나 실행 |
 
-<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.10</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
+<sub>모든 수치는 실측·재현 가능: 업스트림 벤치마크는(<code>anthropics/rattle@3237c14</code>)에 <code>sh scripts/measure-upstream.sh</code>로 측정, 릴리스 크기는 <code>gh release view v0.6.11</code>, WASM gzip 크기는 <code>sh scripts/build-wasm.sh</code>로 확인할 수 있습니다.</sub>
 
 <a id="quick-start"></a>
 
@@ -167,7 +167,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 변환기는 별도 의존성이 없는 단일 실행 파일입니다. Linux x86_64 및 Apple Silicon Mac에서는 아래 스크립트가 SHA-256을 확인하고 `~/.local/bin`에 설치합니다.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.10/scripts/install.sh | sh -s -- v0.6.10
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11
 export PATH="$HOME/.local/bin:$PATH"
 unrattle --version
 ```
@@ -176,7 +176,7 @@ Windows 설치 및 SHA-256 검증 방법은 [설치 가이드](docs/installation
 
 **2. `unrattle new`**
 
-예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.10에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
+예제를 만들거나 `src/main.rt` 또는 `src/lib.rt`가 있는 기존 크레이트를 사용하세요. v0.6.11에는 `unrattle new` 명령과 마이그레이션 오류 수정이 포함됩니다. [소스에서 빌드](docs/installation.md#install-from-source)
 
 ```sh
 unrattle new hello
