@@ -154,7 +154,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **目标平台** | 官方仅 `x86_64-linux`（社区移植未完整证明） | 任意 Rust 平台 | **标准 Cargo 工程，可用 `cargo` 构建 macOS / Linux / Windows / ARM64** |
 | **需要安装的东西** | Bazel + Rattle 仓库 + C++/Rust 构建工具链 | 编辑器 + 人工移植 | **浏览器零安装（WASM）** · 或 **单个离线 CLI 二进制** |
-| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **224 KB** gzip WASM · **710 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
+| **下载体积** | Bazel 二进制 + 完整 Rattle 仓库 + 构建缓存 | 不适用 | **224 KB** gzip WASM · **711 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
 | **转换速度** | 环境配置 + Bazel 冷编译（数分钟） | 数小时至数天人工改写 | **3.92 s** 扫完 **690 个 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 仅限 Rattle 工具链 | 需手动写回归测试 | **26/26 (100%)** 直转可运行 Rust，**输出逐字节一致** |
 | **上游可运行程序实测** | 仅限 Rattle 工具链 | 人工核对易遗漏 | **84/97** 逐字节一致 · **0** 编译失败 · **0** 输出偏差 |
