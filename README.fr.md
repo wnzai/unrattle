@@ -147,7 +147,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **Plateformes cibles** | `x86_64-linux` officiel (portages communautaires non prouvés) | Toute cible Rust | **Projet Cargo standard pour macOS, Linux, Windows et ARM64** |
 | **Ce qu’il faut installer** | Bazel + dépôt Rattle + chaîne C++/Rust | Éditeur + portage manuel | **Rien dans le navigateur (WASM)** · ou **1 CLI hors ligne** |
-| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **224 Ko** WASM gzip · **710 Ko** CLI macOS · **830 Ko** CLI Linux · **395 Ko** APK |
+| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **224 Ko** WASM gzip · **711 Ko** CLI macOS · **830 Ko** CLI Linux · **395 Ko** APK |
 | **Vitesse de conversion** | Installation + build Bazel à froid (minutes) | Heures ou jours à la main | **3,92 s** pour **690 crates (76 595 lignes)** · WASM **21,0 ms / 1k lignes** |
 | **`first_programs` officiels** | Chaîne Rattle uniquement | Tests manuels | **26/26 (100 %)** vers Rust exécutable, **identique octet par octet** |
 | **Corpus amont exécutable** | Chaîne Rattle uniquement | Risque d’omissions | **84/97** octet par octet · **0** échec de build · **0** divergence |
