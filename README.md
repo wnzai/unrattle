@@ -160,7 +160,7 @@ Official [`anthropics/rattle`](https://github.com/anthropics/rattle) targets `x8
 | --- | --- | --- | --- |
 | **Target platforms** | Official `x86_64-linux` (community ports unproved) | Any Rust target | **Standard Cargo project for macOS, Linux, Windows & ARM64** |
 | **What you install** | Bazel + Rattle checkout + C++/Rust build toolchain | Editor + manual porting | **Nothing in browser (WASM)** · or **1 offline CLI binary** |
-| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **224 KB** gzip WASM · **711 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
+| **Download footprint** | Bazel binary + full Rattle repo + build cache | N/A | **224 KB** gzip WASM · **710 KB** macOS CLI · **830 KB** Linux CLI · **395 KB** APK |
 | **Conversion speed** | Cold Bazel setup (minutes) | Hours to days by hand | **3.92 s** for **690 crates (76,595 lines)** · **21.0 ms / 1k lines** in WASM |
 | **Official `first_programs`** | Rattle toolchain only | Manual regression tests | **26/26 (100%)** direct to runnable Rust, **byte-for-byte identical** |
 | **Upstream runnable corpus** | Rattle toolchain only | Error-prone manual pass | **84/97** byte-identical · **0** build failures · **0** output mismatches |
