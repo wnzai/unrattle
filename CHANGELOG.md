@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-26
+
+### Fixed
+
+- The homepage sample ZIP now matches the CLI and Playground exports, including the `word_frequency-rs/` directory and Cargo package and binary names (#47).
+- Blocked conversions suggest repairs or `--audit`. Local ZIP inputs suggest extracting the archive or importing it in the Playground. Report-only downloads have a distinct label in all eight languages (#47).
+- Download sizes use the measured release assets. The aggregate SHA-256 manifest includes the signed Android APK alongside the three CLI archives (#47).
+
 ## [0.6.10] - 2026-12-25
 
 ### Changed

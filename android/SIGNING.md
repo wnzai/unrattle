@@ -20,8 +20,8 @@ The pinned SHA-256 digest is stored in [`release-cert.sha256`](release-cert.sha2
 Users can independently verify any downloaded APK:
 
 ```sh
-apksigner verify --verbose --print-certs unrattle-android-v0.6.10-vc610-release.apk
-shasum -a 256 -c unrattle-android-v0.6.10-vc610-release.apk.sha256
+apksigner verify --verbose --print-certs unrattle-android-v0.6.11-vc611-release.apk
+shasum -a 256 -c unrattle-android-v0.6.11-vc611-release.apk.sha256
 ```
 
 ## Offline Local Build & Sign Workflow
@@ -48,7 +48,7 @@ Outputs (gitignored under `target/`):
 - `target/unrattle-android-v<versionName>-vc<versionCode>-release.apk`
 - `target/unrattle-android-v<versionName>-vc<versionCode>-release.apk.sha256`
 
-Attach the signed APK to the published GitHub Release and merge its digest into `SHA256SUMS.txt` (while keeping the standalone `.apk.sha256` asset):
+Attach the signed APK to the draft GitHub Release and merge its digest into `SHA256SUMS.txt` (while keeping the standalone `.apk.sha256` asset):
 
 ```sh
 bash scripts/attach-android-release.sh "v<versionName>" "target/unrattle-android-v<versionName>-vc<versionCode>-release.apk"

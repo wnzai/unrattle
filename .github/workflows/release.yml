@@ -124,7 +124,7 @@ jobs:
           pattern: unrattle-*
           path: dist
           merge-multiple: true
-      - name: Verify and publish the release
+      - name: Verify and stage the release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -151,11 +151,9 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          Patch release converging CLI, WebAssembly Playground, and Android APK on PR #43 and PR #44 with conversion pipeline & WASM bundle optimizations, Readiness UX polish, and five adversarial migration fixes:
-
-          - **Faster pipeline & smaller WASM bundle (#43)**: eliminated redundant second-pass parsing, added deterministic native parallel conversion (`>= 16` files), `O(log L)` `LineIndex` (`col` + `snippet` in JSON diagnostics), zero-copy JSON serialization, and trimmed WASM build flags cutting raw WASM size by ~43% (`225 KB` gzip -9).
-          - **Homepage & Playground Readiness UX polish (#43)**: improved light-mode WCAG AA contrast (`>= 4.5:1`), added line/gutter jump highlights (`aria-current="true"`) from Readiness/diagnostic entries, and refined narrow-mobile layouts across all 8 languages.
-          - **Track D adversarial migration fixes (#44)**: rejects ambiguous ASCII module layouts (`E0761`) and circular `mod` / `#[path]` module graphs (2-node, multi-node, and self-loops) with friendly `file:line` diagnostics instead of reporting 100% ready, eliminates `clippy::unnecessary_cast` on `--checked` `u128` contracts, unifies single-file `Cargo.toml` package naming across CLI and Playground, and points nested `.rt` library diagnostics to the actual `src/lib.rt` entry file.
+          - The homepage sample ZIP now matches the CLI and Playground exports, including the `word_frequency-rs/` directory and Cargo names.
+          - Blocked conversions suggest repairs or `--audit`. Local ZIP inputs offer extraction and Playground import guidance. Report-only downloads have a distinct label in all eight languages.
+          - Download sizes reflect the published packages. The aggregate SHA-256 manifest includes the signed Android APK.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
@@ -224,4 +222,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "UnRattle $GITHUB_REF_NAME" \
             --notes-file release-notes.md -- *.tar.gz *.zip *.sha256 SHA256SUMS.txt
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "Attach the offline-signed APK and verify all four packages before publishing this draft."

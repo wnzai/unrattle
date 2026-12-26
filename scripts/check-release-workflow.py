@@ -16,7 +16,7 @@ def extract_publish_run_script(workflow_text: str) -> str:
         if (
             line.strip() == "run: |"
             and idx > 0
-            and "Verify and publish the release" in "\n".join(lines[max(0, idx - 6):idx])
+            and "Verify and stage the release" in "\n".join(lines[max(0, idx - 6):idx])
         ):
             start = idx + 1
             break
@@ -120,6 +120,8 @@ def main() -> None:
     idx = publish_script.find(marker)
     if idx == -1:
         raise SystemExit("FAIL: could not find gh release create in publish script")
+    if "--draft" not in publish_script[idx:] or "gh release edit" in publish_script:
+        raise SystemExit("FAIL: the workflow must leave a draft for offline APK signing")
     notes_start = publish_script.find("cat > release-notes.tmpl <<'NOTES'")
     if notes_start == -1:
         raise SystemExit("FAIL: release.yml must render notes via single-quoted <<'NOTES'")

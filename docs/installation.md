@@ -7,7 +7,7 @@ Use the archive for your platform from [GitHub Releases](https://github.com/wnza
 On Linux x86_64 or macOS arm64, without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.10/scripts/install.sh | sh -s -- v0.6.10
+curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11
 ```
 
 Or from a checkout of this repository:
@@ -15,7 +15,7 @@ Or from a checkout of this repository:
 ```sh
 sh scripts/install.sh
 # Or choose an explicitly published version:
-sh scripts/install.sh v0.6.10
+sh scripts/install.sh v0.6.11
 "$HOME/.local/bin/unrattle" --version
 ```
 
@@ -30,7 +30,7 @@ The installer uses public HTTPS downloads and verifies SHA-256 before replacing 
 On Windows, download the `.zip` and its matching `.zip.sha256` into the same directory. Use PowerShell from that directory and set `$archive` to the filename for the published version you downloaded:
 
 ```powershell
-$archive = 'unrattle-v0.6.10-x86_64-pc-windows-msvc.zip'
+$archive = 'unrattle-v0.6.11-x86_64-pc-windows-msvc.zip'
 $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = (Get-Content -LiteralPath "$archive.sha256" -Raw).TrimEnd()
 if ($expected -cne "$digest  $archive") { throw 'SHA-256 verification failed' }
@@ -46,7 +46,7 @@ Add the installation directory to your user `Path` to run `unrattle` by name.
 Use Rust 1.88 or later. Run the Cargo command from the checkout root so Cargo uses the included configuration and vendored dependencies.
 
 ```sh
-git clone --branch v0.6.10 --depth 1 https://github.com/wnzai/unrattle.git
+git clone --branch v0.6.11 --depth 1 https://github.com/wnzai/unrattle.git
 cd unrattle
 cargo install --locked --offline --path .
 unrattle --version
@@ -72,7 +72,7 @@ UnRattle never performs silent installations and never uploads source code or us
   unrattle update --status         # Show current config, cache path, and cached release info (offline)
   unrattle update --disable        # Turn off automatic reminders
   unrattle update --enable         # Turn automatic reminders back on
-  unrattle update --skip 0.6.10     # Skip reminders for a specific stable version
+  unrattle update --skip 0.6.11     # Skip reminders for a specific stable version
   unrattle update --clear-skip     # Clear the skipped version
   ```
   Settings are saved in `config.toml` under `$XDG_CONFIG_HOME/unrattle/` (or `~/.config/unrattle/` on macOS/Linux, `%APPDATA%\unrattle\` on Windows, overridable via `UNRATTLE_CONFIG_DIR`) and remain intact when upgrading the binary.
@@ -108,8 +108,8 @@ Versions prior to `v0.6.4` did not include built-in update checks:
 
 ## Release workflow
 
-[Release](../.github/workflows/release.yml) runs the integration suite and a locked, offline release build on each platform using Rust 1.88.0. It checks each executable's help and version before packaging it with the license and printing exact asset byte/KB sizes. A manual run produces downloadable workflow artifacts. A push of a matching stable `vMAJOR.MINOR.PATCH` tag builds the archives, verifies the three CLI artifact pairs, and publishes the GitHub Release. The tag must match the version in `Cargo.toml`. The publishing job alone receives write permission.
+[Release](../.github/workflows/release.yml) runs the integration suite and a locked, offline release build on each platform using Rust 1.88.0. It checks each executable's help and version before packaging it with the license and printing exact asset byte/KB sizes. A manual run produces downloadable workflow artifacts. A push of a matching stable `vMAJOR.MINOR.PATCH` tag builds the archives, verifies the three CLI artifact pairs, and creates a draft GitHub Release. The tag must match the version in `Cargo.toml`. The publishing job alone receives write permission.
 
-After the tag release publishes, attach the offline-signed Android release APK using `bash scripts/attach-android-release.sh <tag> <signed-apk>` (which uploads the `.apk` and `.apk.sha256` and updates `SHA256SUMS.txt` to include all four assets). Before cutting a release PR, calibrate documented download sizes across all 8 READMEs, `site/index.html`, and `site/home.js` with `python3 scripts/sync-release-sizes.py --apply ...` (verified by CI with `--check`).
+To the draft, attach the offline-signed Android release APK using `bash scripts/attach-android-release.sh <tag> <signed-apk>` (which uploads the `.apk` and `.apk.sha256` and updates `SHA256SUMS.txt` to include all four assets). Verify all four packages against the manifest, then publish with `gh release edit <tag> --draft=false`. Calibrate documented download sizes across all 8 READMEs, `site/index.html`, and `site/home.js` with `python3 scripts/sync-release-sizes.py --apply --from-release <tag>` and verify with `--check --from-release <tag>` in the follow-up documentation PR.
 
 A failed publication can leave a draft. Inspect the draft and its assets before retrying. The workflow refuses to overwrite an existing release. CI status and workflow artifacts are separate from published releases.
