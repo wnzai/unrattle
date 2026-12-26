@@ -50,7 +50,7 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="kicker" data-text="eyebrow">v0.6.11 · Pure Rust &amp; WASM · MIT</p>
+      <p class="kicker" data-text="eyebrow">v0.6.12 · Pure Rust &amp; WASM · MIT</p>
       <h1 id="hero-title" data-first="heading"><span class="hero-line">Rattle locks code in.</span> <span class="hero-line">UnRattle breaks it out.</span></h1>
       <p class="lede" data-text="heroIntro">Convert eligible <code>#![dialect(Rust)]</code> code into portable Cargo projects (macOS, Linux, Windows, ARM64) locally in WebAssembly or CLI.</p>
       <div class="cta">
@@ -110,7 +110,7 @@
       <div class="hero-links">
         <a href="#install" data-text="cli">Install the CLI</a>
         <a href="#evidence" data-text="seeBench">See measurements</a>
-        <a href="https://github.com/wnzai/unrattle/blob/v0.6.11/android/README.md" data-text="getApkLink">Android APK ↗</a>
+        <a href="https://github.com/wnzai/unrattle/blob/v0.6.12/android/README.md" data-text="getApkLink">Android APK ↗</a>
       </div>
     </div>
   </section>
@@ -122,7 +122,7 @@
       <li><strong data-count="84" data-suffix="/97">84/97</strong><span data-text="bUpstream">upstream runnable · <code>0</code> build / <code>0</code> output errors</span></li>
       <li><strong data-count="201" data-suffix="/201">201/201</strong><span data-text="bParity">WASM/CLI byte-identical fixture runs (67 inputs)</span></li>
       <li><strong>file:line</strong><span data-text="bPin">proofs &amp; <code>unsafe</code> pinned, never dropped</span></li>
-      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 222 KB gzip local WASM</span></li>
+      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 224 KB gzip local WASM</span></li>
     </ul>
   </section>
 
@@ -151,7 +151,7 @@
             <th scope="row" data-text="cmpTry">Zero-install browser inspect</th>
             <td data-text="cmpTryR">Requires Bazel + Rattle setup</td>
             <td data-text="cmpTryM">None</td>
-            <td data-text="cmpTryU">Local WebAssembly (222 KB gzip, 0 uploads)</td>
+            <td data-text="cmpTryU">Local WebAssembly (224 KB gzip, 0 uploads)</td>
           </tr>
           <tr>
             <th scope="row" data-text="cmpSpeed">Conversion throughput</th>
@@ -175,7 +175,7 @@
             <th scope="row" data-text="cmpOffline">Footprint &amp; offline use</th>
             <td data-text="cmpOfflineR">Bazel + full Rattle checkout + cache</td>
             <td data-text="cmpOfflineM">Local editor</td>
-            <td data-text="cmpOfflineU">222 KB WASM · 692–812 KB CLI · 403 KB APK (offline)</td>
+            <td data-text="cmpOfflineU">224 KB WASM · 692–812 KB CLI · 395 KB APK (offline)</td>
           </tr>
         </tbody>
       </table>
@@ -251,11 +251,11 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title" data-reveal>
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.11">CLI v0.6.11 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.11/android/README.md">Android 8+ · release APK · 403 KB ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.12">CLI v0.6.12 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.12/android/README.md">Android 8+ · release APK · 395 KB ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to compile and test the generated project.</p>
     <div class="install" role="group" aria-label="Install command">
       <span class="p" aria-hidden="true">$</span>
-      <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.11/scripts/install.sh | sh -s -- v0.6.11</code>
+      <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.12/scripts/install.sh | sh -s -- v0.6.12</code>
       <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
     </div>
     <p class="note" data-text="version">Only check or run trusted code. Cargo runs offline without a sandbox.</p>
