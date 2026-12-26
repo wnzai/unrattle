@@ -203,7 +203,7 @@ try {
             if (fs.readFileSync(path.join(out, 'src', p), 'utf8') !== rust) problems.push(`src/${p} differs`);
           }
         }
-      } else if (run.stderr !== `${result.report}\nNo project written.\n`) {
+      } else if (run.stderr !== `${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
         problems.push('stderr report differs');
       }
 

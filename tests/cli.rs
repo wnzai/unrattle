@@ -382,7 +382,12 @@ fn unsupported_features_are_rejected_with_line_and_reason() {
                 .any(|line| line.contains(expected) && line.ends_with("[rejected]")),
             "{input}: {stderr}"
         );
-        assert!(stderr.ends_with("No project written.\n"), "{stderr}");
+        assert!(
+            stderr.ends_with(
+                "No project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n"
+            ),
+            "{stderr}"
+        );
         assert!(!project.exists(), "{input}");
     }
 }
@@ -1939,4 +1944,71 @@ fn track_d_adversarial_regressions_are_guarded() {
         "{nested_stdout}"
     );
     cargo_clippy_or_check(&nested_out);
+}
+
+#[test]
+fn blocked_conversion_prints_actionable_next_step_and_keeps_json_clean() {
+    let tmp = Scratch::new();
+    let bad = tmp.0.join("malformed.rt");
+    fs::write(&bad, "#![dialect(Rust)]\nfn main( {\n").unwrap();
+
+    let out = tmp.0.join("out");
+    let blocked = migrate(&bad, &out, None);
+    assert_eq!(blocked.status.code(), Some(1));
+    assert!(!out.exists());
+    let stderr = String::from_utf8_lossy(&blocked.stderr);
+    assert!(stderr.contains("No project written."), "{stderr}");
+    assert!(
+        stderr.contains("Next: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md."),
+        "{stderr}"
+    );
+
+    // Following the Next: hint with --audit writes MIGRATION.md and exits 0.
+    let audit_out = tmp.0.join("audit-out");
+    let audited = migrate(&bad, &audit_out, Some("--audit"));
+    assert_eq!(audited.status.code(), Some(0));
+    assert!(audit_out.join("MIGRATION.md").is_file());
+
+    // --json mode stays strictly machine-readable with zero stderr noise.
+    let json_out = tmp.0.join("json-out");
+    let json_run = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            bad.to_str().unwrap(),
+            "--out",
+            json_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(json_run.status.code(), Some(1));
+    assert!(json_run.stderr.is_empty(), "{:?}", json_run.stderr);
+    let stdout = String::from_utf8_lossy(&json_run.stdout);
+    assert!(stdout.starts_with("{\"write\":false,"), "{stdout}");
+}
+
+#[test]
+fn local_zip_input_reports_extract_and_playground_hint_without_modifying_file() {
+    let tmp = Scratch::new();
+    for name in ["sample.zip", "ARCHIVE.ZIP"] {
+        let archive = tmp.0.join(name);
+        let original =
+            b"PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+        fs::write(&archive, original).unwrap();
+
+        let out = tmp.0.join(format!("out-{name}"));
+        let run = migrate(&archive, &out, None);
+        assert_eq!(run.status.code(), Some(2), "{name}");
+        assert!(!out.exists(), "{name}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains("expected a .rt, .rs, .antt file or directory"),
+            "{name}: {stderr}"
+        );
+        assert!(
+            stderr.contains("extract the archive first") && stderr.contains("Playground"),
+            "{name}: {stderr}"
+        );
+        assert_eq!(fs::read(&archive).unwrap(), original, "{name}");
+    }
 }

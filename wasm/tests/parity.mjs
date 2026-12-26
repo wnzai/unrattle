@@ -95,7 +95,7 @@ for (const input of inputs) {
           if (fs.readFileSync(path.join(out, p), 'utf8') !== text) problems.push(`${p} differs`);
         }
       }
-    } else if (run.stderr !== `${result.report}\nNo project written.\n`) {
+    } else if (run.stderr !== `${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
       problems.push('stderr report differs');
     }
     const reportRejected = result.report.split('\n').filter((line) => line.startsWith('    ') && line.endsWith('[rejected]')).length;

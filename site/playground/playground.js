@@ -432,7 +432,7 @@ function convert(cachedResult = null) {
   }
   $('recovery').hidden = true;
   $('copy').disabled = $('download').disabled = false;
-  $('download').textContent = state.result.write && state.mode !== 'audit' ? first().cargo : t().download;
+  $('download').textContent = state.result.write && state.mode !== 'audit' ? first().cargo : t().downloadReport;
   const problems = state.result.entries.filter((e) => e.label === 'rejected');
   const status = $('status');
   const heading = state.mode === 'audit' ? t().audit : state.result.write ? t().ok : format(t().blocked, [problems.length]);

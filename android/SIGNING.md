@@ -48,6 +48,12 @@ Outputs (gitignored under `target/`):
 - `target/unrattle-android-v<versionName>-vc<versionCode>-release.apk`
 - `target/unrattle-android-v<versionName>-vc<versionCode>-release.apk.sha256`
 
+Attach the signed APK to the published GitHub Release and merge its digest into `SHA256SUMS.txt` (while keeping the standalone `.apk.sha256` asset):
+
+```sh
+bash scripts/attach-android-release.sh "v<versionName>" "target/unrattle-android-v<versionName>-vc<versionCode>-release.apk"
+```
+
 ## Version Upgrades
 
 1. Increment `android:versionCode` strictly monotonically in `android/AndroidManifest.xml` (e.g. `501` -> `502`) and update `android:versionName` to match `Cargo.toml`.

@@ -284,6 +284,16 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
         paths.push(input.to_path_buf());
+    } else if kind.is_file()
+        && input
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return Err(Failure(format!(
+            "{}: expected a .rt, .rs, .antt file or directory (local .zip archives are not read directly by the CLI; extract the archive first and pass the directory, or import the .zip in the WebAssembly Playground)",
+            input.display()
+        )));
     } else {
         return Err(Failure(format!(
             "{}: expected a .rt, .rs, .antt file or directory",
@@ -598,7 +608,10 @@ fn migrate_single_input(
         if opts.json {
             print_convert_json(&migration, &readiness, out, mode, None);
         } else {
-            eprintln!("{}\nNo project written.", migration.report);
+            eprintln!(
+                "{}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.",
+                migration.report
+            );
         }
         return Ok(false);
     }
