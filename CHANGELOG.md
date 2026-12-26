@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-27
+
+### Fixed
+
+- **Installation `PATH` guidance (8 READMEs + website):** add `export PATH="$HOME/.local/bin:$PATH"` and shell-profile persistence guidance directly under the first-screen install command in all 8 READMEs and the website install section so fresh environments do not hit `command not found` after `scripts/install.sh` installs to `~/.local/bin`.
+- **GitHub `/tree/<ref>/<dir>` transport docs (8 READMEs):** align all 8 READMEs with `unrattle --help` and `src/github.rs` — `/tree/<ref>/<dir>` fetches only needed files via GitHub API + `raw.githubusercontent.com` (60/hr anonymous, `GITHUB_TOKEN` raises limit), while `codeload.github.com` ZIP (≤ 256 MiB) is used for repository root URLs.
+- **CLI next-step prompts & Playground readiness badge:** after `convert --run` succeeds (`cargo run: OK`), suggest editing the generated crate or reviewing `MIGRATION.md` instead of repeating `cd ... && cargo run`; unify `unrattle new <dir>`'s next-step hint to `unrattle convert <dir> --run`; and reword the Playground readiness badge across all 8 languages (`可转换` / `可轉換` / `convertible` / `konvertierbar`, replacing overstrong `可直编` / `可直編`) so syntax conversion readiness is never conflated with compilation or formal proof.
+
 ## [0.6.13] - 2026-12-26
 
 ### Fixed

@@ -646,8 +646,13 @@ fn migrate_single_input(
     if !opts.quiet {
         let path = slash(out);
         let shown = shell_quote(&path);
+        let next = if action == Some("run") && ok {
+            format!(" Next: edit in {shown} or review {path}/MIGRATION.md")
+        } else {
+            format!(" Next: cd {shown} && cargo run")
+        };
         let summary = format!(
-            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {path}.{status} Next: cd {shown} && cargo run",
+            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {path}.{status}{next}",
             migration.files.len(),
             readiness.convertible_pct,
             readiness.review_items,
@@ -1568,9 +1573,9 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
     }
     stage.commit().map_err(fail)?;
     let shown = slash(dir);
+    let quoted = shell_quote(&shown);
     println!("Wrote an example Rattle crate to {shown}/src/. Next:");
-    println!("  unrattle convert {shown} --out {shown}-rs");
-    println!("  cd {shown}-rs && cargo run");
+    println!("  unrattle convert {quoted} --run");
     Ok(())
 }
 
