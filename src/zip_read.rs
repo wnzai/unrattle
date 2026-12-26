@@ -464,7 +464,7 @@ fn apply_zip64_extra(
 
 pub fn validate_entry_path(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 512 {
-        return Err(format!("unsafe ZIP entry path length: '{}'", name));
+        return Err(format!("unsafe ZIP entry path length: '{name}'"));
     }
     if name.starts_with('/') || name.contains('\\') || name.contains(':') {
         return Err(format!("unsafe ZIP entry path: '{name}'"));

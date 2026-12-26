@@ -101,12 +101,20 @@ def main() -> None:
 
     publish_script = extract_publish_run_script(text)
 
-    # 3. Verify bash syntax of the publish script.
+    # 3. Verify bash syntax of the publish script and attach-android-release.sh.
     syntax = subprocess.run(
         ["bash", "-n"], input=publish_script, text=True, capture_output=True
     )
     if syntax.returncode != 0:
         raise SystemExit(f"FAIL: bash -n failed on publish script:\n{syntax.stderr}")
+    attach_script = root / "scripts/attach-android-release.sh"
+    attach_syntax = subprocess.run(
+        ["bash", "-n", str(attach_script)], text=True, capture_output=True
+    )
+    if attach_syntax.returncode != 0:
+        raise SystemExit(
+            f"FAIL: bash -n failed on {attach_script.name}:\n{attach_syntax.stderr}"
+        )
 
     marker = 'gh release create "$GITHUB_REF_NAME"'
     idx = publish_script.find(marker)
@@ -150,6 +158,7 @@ def main() -> None:
             f'git clone --branch "{tag}"',
             "cd unrattle",
             "unrattle --version",
+            "SHA256SUMS.txt covers all three CLI archives and the official signed Android release APK.",
             # Historical boundary preserved across future tags:
             "`v0.1.0`–`v0.6.3`",
             "pre-`v0.6.4`",

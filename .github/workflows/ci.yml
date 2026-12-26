@@ -18,8 +18,14 @@ jobs:
           rustup default 1.88
       - name: Format
         run: cargo fmt --check
-      - name: Validate release workflow notes rendering
-        run: python3 scripts/check-release-workflow.py
+      - name: Clippy
+        run: cargo clippy --all-targets --offline --locked -- -D warnings
+      - name: Validate release workflow, checksum merge, and package size sync
+        run: |
+          python3 scripts/check-release-workflow.py
+          python3 scripts/sync-release-sizes.py --check
+          python3 scripts/sync-release-sizes.py --self-test
+          python3 scripts/merge-sha256sums.py --self-test
       - name: Test (offline, vendored dependencies)
         run: cargo test --offline --locked
 
@@ -51,6 +57,7 @@ jobs:
             tests/fixtures/official/*.rt tests/fixtures/official/first_programs/* \
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
           node wasm/tests/cross-validate.mjs site/playground/pkg target/release/unrattle
+          node site/playground/tests/pack-parity.mjs site/playground/pkg/word_frequency-rs.zip tests/fixtures/official/first_programs/word_frequency target/release/unrattle
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version
@@ -70,8 +77,9 @@ jobs:
           node site/playground/tests/update.mjs
           node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
           ! node site/playground/pack.mjs tests/fixtures/samples/modules "$RUNNER_TEMP/modules.zip"
+          node site/playground/tests/pack-parity.mjs "$RUNNER_TEMP/modules.zip" tests/fixtures/samples/modules target/release/unrattle
           unzip -q "$RUNNER_TEMP/modules.zip" -d "$RUNNER_TEMP/modules"
-          cargo run --offline --quiet --manifest-path "$RUNNER_TEMP/modules/Cargo.toml" > "$RUNNER_TEMP/output"
+          cargo run --offline --quiet --manifest-path "$RUNNER_TEMP/modules/modules-rs/Cargo.toml" > "$RUNNER_TEMP/output"
           diff tests/fixtures/samples/modules/expected.txt "$RUNNER_TEMP/output"
       - uses: actions/upload-artifact@v4
         with:

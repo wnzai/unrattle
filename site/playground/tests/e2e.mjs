@@ -483,6 +483,26 @@ try {
 
   const markers = { en: 'Converted.', 'zh-CN': '转换完成', 'zh-TW': '轉換完成', ja: '変換完了', ko: '변환 완료',
     es: 'Conversión finalizada', de: 'Konvertierung abgeschlossen', fr: 'Conversion terminée' };
+  const reportDownloadLabels = {
+    en: 'Download report ZIP',
+    'zh-CN': '下载报告 ZIP',
+    'zh-TW': '下載報告 ZIP',
+    ja: 'レポート ZIP をダウンロード',
+    ko: '리포트 ZIP 다운로드',
+    es: 'Descargar ZIP del informe',
+    de: 'Berichts-ZIP herunterladen',
+    fr: 'Télécharger le ZIP du rapport',
+  };
+  const cargoDownloadLabels = {
+    en: 'Download Cargo ZIP',
+    'zh-CN': '下载 Cargo ZIP',
+    'zh-TW': '下載 Cargo ZIP',
+    ja: 'Cargo ZIP をダウンロード',
+    ko: 'Cargo ZIP 다운로드',
+    es: 'Descargar ZIP de Cargo',
+    de: 'Cargo-ZIP herunterladen',
+    fr: 'Télécharger le ZIP Cargo',
+  };
   for (const [lang, marker] of Object.entries(markers)) {
     await send('Page.navigate', { url: new URL('?lang=' + lang, base).href });
     await until(`document.querySelector('#hero-title') && document.querySelectorAll('#lang option').length === 8 && document.querySelector('#lang').value === '${lang}'`, lang + ' home');
@@ -498,17 +518,31 @@ try {
     await js("document.querySelector('.primary').click()");
     await until(`document.querySelector('#status.ok') && document.documentElement.lang === '${lang}'`, lang + ' playground');
     check(await js("document.querySelector('#example').value === 'upstream/word_frequency' && document.querySelector('#out').textContent.includes('count_words')"), lang + ' runs the bundled example');
+    check(await js("document.querySelector('#download').textContent") === cargoDownloadLabels[lang], lang + ' convertible download button says Cargo ZIP');
     const status = await js("document.querySelector('#status').textContent");
     check(status.includes(marker) && status.match(/\d+/g)?.join() === '1,0,0,0', lang + ' counts ' + status);
     await capture('playground');
     await js("document.querySelector('#example').value='rejected/contract'; document.querySelector('#example').dispatchEvent(new Event('change'))");
     check(await js("!!document.querySelector('#status.bad') && document.querySelector('#out').textContent.includes('MIGRATION.md')"), lang + ' rejection');
+    check(await js("document.querySelector('#download').textContent") === reportDownloadLabels[lang], lang + ' blocked download button says report ZIP');
+    if (lang === 'en') {
+      const reportZip = path.join(download, 'contract-rs.zip');
+      fs.rmSync(reportZip, { force: true });
+      await js("document.querySelector('#download').click()");
+      for (let t = 0; t < 50 && !fs.existsSync(reportZip); t++) await sleep(100);
+      check(fs.existsSync(reportZip), 'en blocked state downloads contract-rs.zip');
+      const reportUnpacked = path.join(download, 'contract-report-unpacked');
+      fs.rmSync(reportUnpacked, { recursive: true, force: true });
+      check(spawnSync('unzip', ['-q', reportZip, '-d', reportUnpacked]).status === 0, 'unpack blocked report ZIP');
+      check(JSON.stringify(fs.readdirSync(path.join(reportUnpacked, 'contract-rs')).sort()) === '["MIGRATION.md"]', 'blocked report ZIP contains only MIGRATION.md');
+    }
     if (lang !== 'en') {
       const localized = () => js(`!(/source file|blocked|requiring review|project issue|Nothing would|No Rust|Audit report|Converted\\./i.test(
         ['status','problems','out'].map(id => document.getElementById(id).textContent).join(' ')))`);
       check(!status.includes('source file') && await localized(), lang + ' localized rejection');
       await js("document.querySelector('[value=audit]').click()");
       check(await localized() && await js("document.querySelector('#status').textContent.includes('AnTT')"), lang + ' localized audit');
+      check(await js("document.querySelector('#download').textContent") === reportDownloadLabels[lang], lang + ' audit download button says report ZIP');
     }
     check(await choose('en'), lang + ' switch');
   }
@@ -644,14 +678,19 @@ try {
     const result = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: root, encoding: 'utf8' });
     check(result.status === 0 && result.stdout === expected, 'offline cargo run matches official expected.txt: ' + path.basename(root));
   }
-  // Verify that the cached prebuilt recovery ZIP produces the same result.
+  // Verify that the cached prebuilt recovery ZIP is byte-identical to Playground's live ZIP
+  // and matches CLI output with outer word_frequency-rs/ directory.
   const fallback = await js(`fetch('pkg/word_frequency-rs.zip').then(r => r.arrayBuffer())
     .then(bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))))`);
+  const fallbackBytes = Buffer.from(fallback, 'base64');
+  check(fallbackBytes.equals(fs.readFileSync(offlineZip)), 'prebuilt pkg/word_frequency-rs.zip is byte-identical to Playground live ZIP');
   const fallbackPath = path.join(download, 'fallback.zip');
-  fs.writeFileSync(fallbackPath, Buffer.from(fallback, 'base64'));
+  fs.writeFileSync(fallbackPath, fallbackBytes);
   const fallbackDir = path.join(download, 'fallback');
   check(spawnSync('unzip', ['-q', fallbackPath, '-d', fallbackDir]).status === 0, 'unpack cached recovery ZIP');
-  const fallbackRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: fallbackDir, encoding: 'utf8' });
+  const fallbackRoot = path.join(fallbackDir, 'word_frequency-rs');
+  check(spawnSync('diff', ['-r', fallbackRoot, cliOut]).status === 0, 'prebuilt recovery ZIP contents match CLI output byte-for-byte');
+  const fallbackRun = spawnSync('cargo', ['run', '--offline', '--quiet'], { cwd: fallbackRoot, encoding: 'utf8' });
   check(fallbackRun.status === 0 && fallbackRun.stdout === expected, 'offline cargo run from recovery ZIP matches official expected.txt');
 
   // Update check flows: offline, up-to-date, prerelease ignored, rate-limit, newer stable + skip + disable persisted.

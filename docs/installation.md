@@ -2,7 +2,7 @@
 
 ## Prebuilt binaries
 
-Use the archive for your platform from [GitHub Releases](https://github.com/wnzai/unrattle/releases). Each archive has a companion `.sha256` file. The release also includes `SHA256SUMS.txt` for all three archives. On Linux, run `sha256sum --check SHA256SUMS.txt` in the directory containing all three downloads. Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
+Use the archive for your platform from [GitHub Releases](https://github.com/wnzai/unrattle/releases). Each archive (and the official signed Android release APK) has a companion `.sha256` file. The release also includes `SHA256SUMS.txt` covering all three CLI archives and the official signed Android release APK. On Linux, run `sha256sum --check --ignore-missing SHA256SUMS.txt` in the directory containing the files you downloaded (or `sha256sum --check SHA256SUMS.txt` when all four are present). Linux x86_64 builds target glibc on Ubuntu 22.04, macOS arm64 builds target Apple Silicon (built on macOS 15), and Windows x86_64 builds target MSVC.
 
 On Linux x86_64 or macOS arm64, without a checkout:
 
@@ -108,6 +108,8 @@ Versions prior to `v0.6.4` did not include built-in update checks:
 
 ## Release workflow
 
-[Release](../.github/workflows/release.yml) runs the integration suite and a locked, offline release build on each platform using Rust 1.88.0. It checks each executable's help and version before packaging it with the license. A manual run produces downloadable workflow artifacts. A push of a matching stable `vMAJOR.MINOR.PATCH` tag builds the archives, verifies the three artifact pairs, and publishes the GitHub Release. The tag must match the version in `Cargo.toml`. The publishing job alone receives write permission.
+[Release](../.github/workflows/release.yml) runs the integration suite and a locked, offline release build on each platform using Rust 1.88.0. It checks each executable's help and version before packaging it with the license and printing exact asset byte/KB sizes. A manual run produces downloadable workflow artifacts. A push of a matching stable `vMAJOR.MINOR.PATCH` tag builds the archives, verifies the three CLI artifact pairs, and publishes the GitHub Release. The tag must match the version in `Cargo.toml`. The publishing job alone receives write permission.
+
+After the tag release publishes, attach the offline-signed Android release APK using `bash scripts/attach-android-release.sh <tag> <signed-apk>` (which uploads the `.apk` and `.apk.sha256` and updates `SHA256SUMS.txt` to include all four assets). Before cutting a release PR, calibrate documented download sizes across all 8 READMEs, `site/index.html`, and `site/home.js` with `python3 scripts/sync-release-sizes.py --apply ...` (verified by CI with `--check`).
 
 A failed publication can leave a draft. Inspect the draft and its assets before retrying. The workflow refuses to overwrite an existing release. CI status and workflow artifacts are separate from published releases.

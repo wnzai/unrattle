@@ -103,6 +103,8 @@ jobs:
           archive.with_name(f"{archive.name}.sha256").write_bytes(
               f"{digest}  {archive.name}\n".encode("ascii")
           )
+          size_bytes = archive.stat().st_size
+          print(f"Packaged {archive.name}: {size_bytes} B ({(size_bytes + 500) // 1000} KB)")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -139,6 +141,13 @@ jobs:
           cat *.sha256 > SHA256SUMS.txt
           test "$(wc -l < SHA256SUMS.txt)" -eq 3
           sha256sum --check --strict SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in sorted(Path(".").iterdir()):
+              if p.name.endswith((".tar.gz", ".zip")):
+                  b = p.stat().st_size
+                  print(f"Release asset size: {p.name} = {b} B ({(b + 500) // 1000} KB)")
+          PY
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
@@ -170,7 +179,7 @@ jobs:
 
           ### Downloads
 
-          Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three CLI archives.
+          Choose Linux x86_64, macOS Apple Silicon or Windows x86_64. SHA256SUMS.txt covers all three CLI archives and the official signed Android release APK.
           Each binary archive is paired with a SHA-256 checksum file.
           See the [installation guide](https://github.com/__GITHUB_REPOSITORY__/blob/__GITHUB_REF_NAME__/docs/installation.md) for verification instructions.
 
