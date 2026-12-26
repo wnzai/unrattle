@@ -4,7 +4,9 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, push_json_quoted, slash};
+use unrattle::project::{
+    self, Input, SourceFile, push_entries_json, push_json_quoted, push_readiness_json, slash,
+};
 use wasm_bindgen::prelude::*;
 
 fn mode(name: &str) -> Result<Mode, String> {
@@ -17,7 +19,7 @@ fn mode(name: &str) -> Result<Mode, String> {
 }
 
 /// Converts files given as `[path, text, path, text, ...]` and returns JSON:
-/// `{write, summary, counts, report, manifest, files: [[path, rust]], entries: [...], readiness: {...}}`.
+/// `{write, summary, counts, report, manifest, files: [[path, rust]], entries: [...], output_targets: [...], readiness: {...}}`.
 /// `directory` selects crate-directory semantics, as `unrattle convert <dir>`.
 pub fn migrate_json(
     files: &[String],
@@ -109,54 +111,27 @@ pub fn migrate_json(
         out.push(']');
     }
 
-    out.push_str("],\"entries\":[");
+    out.push_str("],\"entries\":");
+    push_entries_json(&mut out, &migration.entries);
+    // Keep the CLI diagnostic schema and report identical. The editor uses
+    // this parallel array to navigate even when conversion changes line counts.
+    out.push_str(",\"output_targets\":[");
     for (idx, entry) in migration.entries.iter().enumerate() {
         if idx > 0 {
             out.push(',');
         }
-        out.push_str("{\"file\":");
-        push_json_quoted(&mut out, &entry.file);
-        out.push_str(",\"line\":");
-        match entry.line {
-            Some(line) => {
-                let _ = write!(out, "{line}");
-            }
-            None => out.push_str("null"),
+        if let Some((path, line)) = &entry.output {
+            out.push('[');
+            push_json_quoted(&mut out, path);
+            let _ = write!(out, ",{line}]");
+        } else {
+            out.push_str("null");
         }
-        out.push_str(",\"col\":");
-        match entry.col {
-            Some(col) => {
-                let _ = write!(out, "{col}");
-            }
-            None => out.push_str("null"),
-        }
-        out.push_str(",\"snippet\":");
-        match &entry.snippet {
-            Some(snippet) => push_json_quoted(&mut out, snippet),
-            None => out.push_str("null"),
-        }
-        out.push_str(",\"label\":");
-        push_json_quoted(&mut out, entry.label);
-        out.push_str(",\"message\":");
-        push_json_quoted(&mut out, &entry.message);
-        out.push('}');
     }
-
-    let _ = write!(
-        out,
-        "],\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
-        readiness.ready_to_compile,
-        readiness.convertible_files,
-        readiness.blocked_files,
-        readiness.total_source_files,
-        readiness.proof_files,
-        readiness.project_issues,
-        readiness.convertible_pct,
-        readiness.review_items,
-        readiness.blocker_items,
-    );
-    push_json_quoted(&mut out, &readiness_md);
-    out.push_str("}}");
+    out.push(']');
+    out.push_str(",\"readiness\":");
+    push_readiness_json(&mut out, &readiness, &readiness_md);
+    out.push('}');
     Ok(out)
 }
 
@@ -424,8 +399,32 @@ mod tests {
                 && unicode_ok.contains("\"convertible_pct\":100")
                 && unicode_ok.contains("# UnRattle Migration Readiness")
                 && unicode_ok.contains("\"col\":1")
-                && unicode_ok.contains("\"snippet\":\"#![dialect(Rust)]\""),
+                && unicode_ok.contains("\"snippet\":\"#![dialect(Rust)]\"")
+                && unicode_ok.contains("\"suggestion\":"),
             "{unicode_ok}"
+        );
+
+        let cfg_test_raw = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nmod r#match;\n#[cfg(test)]\nmod テスト;\nfn main() {}\n".into(),
+                "src/match.rt".into(),
+                "pub fn x() -> u8 { 1 }\n".into(),
+                "src/テスト.rt".into(),
+                "#[test]\nfn ok() {}\n".into(),
+            ],
+            true,
+            "match",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            cfg_test_raw.contains("\"write\":true")
+                && cfg_test_raw.contains("name = \\\"migrated-rattle\\\"")
+                && cfg_test_raw.contains("#[path = \\\"テスト.rs\\\"]")
+                && cfg_test_raw.contains("\"suggestion\":"),
+            "{cfg_test_raw}"
         );
     }
 }

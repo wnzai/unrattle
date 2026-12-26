@@ -2,6 +2,7 @@
 // the same Rust code as the CLI, compiled to WebAssembly (pkg/). No request
 // leaves this origin except an explicit GitHub import. Local files stay here.
 import { github, local, dropped, safePath, sample } from './import.js';
+import { ImportError } from './archive.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
@@ -18,7 +19,9 @@ const state = {
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
   mode: 'strict', tab: 'rust', result: null, problemView: 'blockers', selectedProblem: null,
+  fileFilter: 'all',
 };
+let problemSuggestions = new Map();
 const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
 let wasm;
@@ -268,6 +271,8 @@ function render(text, badLines, changedLines = new Set()) {
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
+  const selected = state.selectedProblem;
+  if (selected?.file === state.current) markJump('highlight', 'gutter', selected.line);
 }
 
 // ---------- conversion ----------
@@ -319,6 +324,36 @@ function computeReadiness(result) {
 
 function problemKey(e) {
   return `${e.file}:${e.line ?? 0}:${e.col ?? 0}:${e.label}:${e.message}`;
+}
+
+function restoreProblem() {
+  const previous = state.selectedProblem;
+  if (!previous) return;
+  const candidates = state.result.entries.filter(e => e.file === previous.file && e.label === previous.label);
+  const matches = candidates.filter(e => e.message === previous.message);
+  state.selectedProblem = matches.find(e => e.line === previous.line && e.col === previous.col)
+    ?? (matches.length === 1 ? matches[0] : null)
+    ?? candidates.find(e => e.line === previous.line && e.col === previous.col && e.snippet === previous.snippet)
+    ?? null;
+}
+
+function markJump(code, gutter, line, scroll = false) {
+  for (const id of [code, gutter]) {
+    $(id).querySelectorAll('.jump-target, .out-jump-target').forEach(el =>
+      el.classList.remove('jump-target', 'jump-pulse', 'out-jump-target'));
+  }
+  if (!Number.isInteger(line) || line < 1) return;
+  const target = $(code).querySelector(`[data-line="${line}"]`);
+  if (!target) return;
+  target.classList.add(code === 'out' ? 'out-jump-target' : 'jump-target');
+  $(gutter).querySelector(`[data-line="${line}"]`)?.classList.add('jump-target');
+  if (scroll) target.scrollIntoView({ block: 'center' });
+}
+
+function outputTarget() {
+  const r = state.result;
+  if (!state.selectedProblem || !r?.write || state.mode === 'audit') return null;
+  return r.output_targets?.[r.entries.indexOf(state.selectedProblem)] ?? null;
 }
 
 function renderProblemsAndReadiness() {
@@ -386,14 +421,16 @@ function renderProblemsAndReadiness() {
     strip.hidden = false;
   }
 
+  const indices = new Map(r.entries.map((e, i) => [e, i]));
   const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)) || ((a.col ?? 0) - (b.col ?? 0)));
+  problemSuggestions = new Map();
   let prevFile = null;
-  $('problems').innerHTML = grouped.map((e) => {
+  $('problems').innerHTML = grouped.map((e, idx) => {
     const isGroupStart = prevFile !== null && prevFile !== e.file;
     prevFile = e.file;
     const isReview = e.label !== 'rejected';
     const key = problemKey(e);
-    const isSelected = state.selectedProblem === key;
+    const isSelected = state.selectedProblem === e;
     const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : '', isSelected ? 'selected' : ''].filter(Boolean).join(' ');
     const badge = isReview
       ? `<span class="entry-tag">${escape(e.label === 'lowered' ? t().tagLowered : t().tagRetained)}</span>`
@@ -401,10 +438,81 @@ function renderProblemsAndReadiness() {
     const msg = isReview ? e.message : diagnostic(e.message);
     const colHtml = Number.isInteger(e.col) && e.col > 0 ? `<span class="entry-col">:${e.col}</span>` : '';
     const snippetHtml = e.snippet ? `<code class="entry-snippet">${escape(e.snippet)}</code>` : '';
+    let fixHtml = '';
+    if (typeof e.suggestion === 'string' && e.suggestion.trim()) {
+      problemSuggestions.set(String(idx), e.suggestion);
+      const fixHeading = isReview ? (t().nextLabel || 'Next') : (t().fixLabel || 'Fix');
+      const copyLabel = t().copyFix || 'Copy fix';
+      fixHtml = `<div class="entry-fix"><span class="entry-fix-text"><span class="entry-fix-label">${escape(fixHeading)}</span>${escape(e.suggestion)}</span><button type="button" class="entry-fix-copy" data-fix-idx="${idx}">${escape(copyLabel)}</button></div>`;
+    }
     const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
     const safeLine = Number.isInteger(e.line) ? e.line : 1;
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
   }).join('');
+}
+
+function fileStatusCounts() {
+  const entries = state.result?.entries ?? [];
+  const statuses = new Map();
+  let blocked = 0;
+  let attention = 0;
+  let clean = 0;
+  for (const name of Object.keys(state.files)) {
+    const fileEntries = entries.filter((e) => e.file === name);
+    const rej = fileEntries.filter((e) => e.label === 'rejected').length;
+    const rev = fileEntries.filter((e) => e.label === 'lowered' || e.label === 'retained').length;
+    const kind = rej > 0 ? 'blocked' : rev > 0 ? 'attention' : 'clean';
+    if (kind === 'blocked') blocked++;
+    else if (kind === 'attention') attention++;
+    else clean++;
+    statuses.set(name, { kind, rej, rev });
+  }
+  return { statuses, counts: { all: statuses.size, blocked, attention, clean } };
+}
+
+function renderFileBar() {
+  const bar = $('file-bar');
+  const list = $('file-list');
+  const filters = $('file-filters');
+  if (!bar || !list || !filters) return;
+  const names = Object.keys(state.files);
+  if (names.length < 2) {
+    bar.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  const { statuses, counts } = fileStatusCounts();
+  if (state.fileFilter !== 'all' && counts[state.fileFilter] === 0) {
+    state.fileFilter = 'all';
+  }
+  const labels = {
+    all: `${t().filterAll || 'All'} (${counts.all})`,
+    blocked: `${t().filterBlocked || 'Blocked'} (${counts.blocked})`,
+    attention: `${t().filterAttention || 'Attention'} (${counts.attention})`,
+    clean: `${t().filterClean || 'Clean'} (${counts.clean})`,
+  };
+  for (const btn of filters.querySelectorAll('[data-filter]')) {
+    const key = btn.dataset.filter;
+    btn.textContent = labels[key];
+    btn.disabled = key !== 'all' && counts[key] === 0;
+    btn.setAttribute('aria-pressed', String(state.fileFilter === key));
+  }
+  const visible = names.filter((name) => state.fileFilter === 'all' || statuses.get(name)?.kind === state.fileFilter);
+  if (!visible.length) {
+    list.innerHTML = `<span class="file-empty">${escape(t().noMatchingFiles || 'No files match this filter.')}</span>`;
+  } else {
+    list.innerHTML = visible.map((name) => {
+      const st = statuses.get(name) ?? { kind: 'clean', rej: 0, rev: 0 };
+      const active = name === state.current;
+      const badge = st.rej > 0
+        ? `<span class="fc-badge">${st.rej} ✗</span>`
+        : st.rev > 0
+          ? `<span class="fc-badge">${st.rev}</span>`
+          : '';
+      return `<button type="button" role="listitem" class="file-chip status-${st.kind}" data-file="${escape(name)}"${active ? ' aria-current="true"' : ''}><span>${escape(name)}</span>${badge}</button>`;
+    }).join('');
+  }
+  bar.hidden = false;
 }
 
 function convert(cachedResult = null) {
@@ -440,6 +548,7 @@ function convert(cachedResult = null) {
   if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
+  restoreProblem();
   renderProblemsAndReadiness();
   const menu = $('generated');
   const selected = menu.value;
@@ -460,6 +569,7 @@ function convert(cachedResult = null) {
     const n = problems.filter((e) => e.file === o.value).length;
     o.textContent = n ? `${o.value}  (${n} ✗)` : o.value;
   });
+  renderFileBar();
 }
 function emptyOutput() {
   return state.mode === 'audit' ? t().auditOnly : t().noRust;
@@ -480,7 +590,7 @@ function generatedRust() {
   ];
   return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${p} =====\n` : '') + rust).join('\n');
 }
-function showOutput() {
+function showOutput(scroll = false) {
   const r = state.result;
   if (!r || state.tab === 'source') return;
   const totalOut = r.files.length + (r.extra_files?.length ?? 0);
@@ -504,14 +614,18 @@ function showOutput() {
       return lowered;
     });
     $('out').innerHTML = lines.map((line, i) => {
+      const n = i + 1;
       const html = highlightLine(line);
-      return loweredLine[i] ? `<span class="diff-note">${html}</span>` : html;
+      const cls = loweredLine[i] ? 'out-ln diff-note' : 'out-ln';
+      return `<span class="${cls}" data-line="${n}">${html}</span>`;
     }).join('\n');
     if (outGutter) {
       if (isRustCode) {
         outGutter.innerHTML = lines.map((_, i) => {
           const n = i + 1;
-          return loweredLine[i] ? `<span class="changed">${n}</span>` : `${n}`;
+          return loweredLine[i]
+            ? `<span class="g-ln changed" data-line="${n}">${n}</span>`
+            : `<span class="g-ln" data-line="${n}">${n}</span>`;
         }).join('\n');
         outGutter.hidden = false;
       } else {
@@ -519,6 +633,8 @@ function showOutput() {
         outGutter.hidden = true;
       }
     }
+    const target = outputTarget();
+    if (target && target[0] === $('generated').value) markJump('out', 'out-gutter', target[1], scroll);
   } else {
     $('out').innerHTML = escape(text);
     if (outGutter) {
@@ -650,6 +766,7 @@ function selectCrate(index) {
   state.name = c.name;
   state.problemView = 'blockers';
   state.selectedProblem = null;
+  state.fileFilter = 'all';
   loadFiles(c.files, c.current);
   $('generated').value = '';
   convert(state.crateResults?.[index] ?? null);
@@ -668,6 +785,7 @@ function loadExample(id) {
   state.name = ex.name;
   state.problemView = 'blockers';
   state.selectedProblem = null;
+  state.fileFilter = 'all';
   const draft = exampleDrafts.get(ex.id);
   const files = draft ? draft.files : ex.files;
   const names = Object.keys(files);
@@ -676,6 +794,7 @@ function loadExample(id) {
     : names.find((n) => /(^|\/)main\.r[ts]$/.test(n)) ?? names.find((n) => /lib\.r[ts]$/.test(n)) ?? names[0];
   loadFiles(files, current);
   fillExamples();
+  $('generated').value = '';
   convert();
 }
 function flash(message) {
@@ -711,20 +830,32 @@ function enableImports() {
         $('progress').value = value;
       });
       if (id !== request) return;
+      const replacing = state.example === null && (tabDraftDirty || state.name === data.name
+        || Object.keys(data.files).some(path => Object.hasOwn(state.files, path)));
+      if (replacing && !confirm(format(t().replaceImport, [state.current]))) {
+        convert();
+        return;
+      }
       cancelPendingConvert();
       clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
-      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '', problemView: 'blockers', selectedProblem: null });
+      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '', problemView: 'blockers', selectedProblem: null, fileFilter: 'all' });
       fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
       $('generated').value = '';
       $('tab-rust').click();
       convert(state.crateResults?.[0] ?? null);
+      if (exampleDrafts.size) {
+        tabDraftDirty = true;
+        saveTabDraft();
+      }
     } catch (cause) {
       if (id !== request) return;
       $('status').className = 'status bad';
-      $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
+      $('status').textContent = cause instanceof ImportError
+        ? format(t()[cause.key], cause.args)
+        : t()[error] + (cause.message ? ' · ' + cause.message : '');
     } finally {
       if (id === request) {
         controller = null;
@@ -749,7 +880,7 @@ function enableImports() {
     $('imports').classList.remove('over');
     open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
-  $('generated').onchange = showOutput;
+  $('generated').onchange = () => showOutput();
   $('example').addEventListener('input', () => cancelActiveImport());
 }
 
@@ -993,6 +1124,26 @@ async function main() {
     saveTabDraft();
     convert();
   });
+  $('file-filters')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-filter]');
+    if (!btn || btn.disabled) return;
+    state.fileFilter = btn.dataset.filter;
+    renderFileBar();
+  });
+  $('file-list')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('button[data-file]');
+    if (!chip) return;
+    const target = chip.dataset.file;
+    if (state.files[target] === undefined || target === state.current) return;
+    cancelActiveImport();
+    state.current = target;
+    if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
+    if (state.example && exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = state.current;
+    $('file').value = state.current;
+    $('input').value = state.files[state.current];
+    saveTabDraft();
+    convert(state.result);
+  });
   $('input').addEventListener('input', (e) => {
     cancelActiveImport();
     state.files[state.current] = e.target.value;
@@ -1019,7 +1170,7 @@ async function main() {
     state.tab = b.dataset.tab;
     document.querySelector('main').dataset.view = state.tab;
     document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    showOutput();
+    showOutput(true);
   }));
   matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
     if (!event.matches && state.tab === 'source') $('tab-rust').click();
@@ -1037,24 +1188,32 @@ async function main() {
     }
     const lineEnd = text.indexOf('\n', idx);
     const end = lineEnd === -1 ? text.length : lineEnd;
-    return Math.min(end, idx + targetCol - 1);
+    // Rust counts Unicode scalar values, textarea offsets count UTF-16 units.
+    let col = 1;
+    while (idx < end && col < targetCol) {
+      idx += text.codePointAt(idx) > 0xffff ? 2 : 1;
+      col++;
+    }
+    return idx;
   }
   function focusSourceLine(lineNum, colNum) {
     const safeLine = Number.parseInt(lineNum, 10) || 1;
-    document.querySelectorAll('#highlight .ln.jump-target, #gutter .g-ln.jump-target').forEach((el) => {
-      el.classList.remove('jump-target', 'jump-pulse');
-    });
-    const lineEl = document.querySelector(`#highlight .ln[data-line="${safeLine}"]`);
-    const gutterEl = document.querySelector(`#gutter .g-ln[data-line="${safeLine}"]`);
-    if (lineEl) {
-      lineEl.classList.add('jump-target', 'jump-pulse');
-      lineEl.scrollIntoView({ block: 'center' });
-    }
-    if (gutterEl) gutterEl.classList.add('jump-target');
+    markJump('highlight', 'gutter', safeLine, true);
+    $('highlight').querySelector('.jump-target')?.classList.add('jump-pulse');
     const input = $('input');
     if (input) {
       const pos = lineColToOffset(input.value, safeLine, colNum);
       try { input.setSelectionRange(pos, pos); } catch {}
+    }
+  }
+  function focusOutputLine() {
+    const target = outputTarget();
+    if (!target) return;
+    $('generated').value = target[0];
+    if (state.tab !== 'rust' && !matchMedia('(max-width: 860px)').matches) {
+      $('tab-rust').click();
+    } else {
+      showOutput(true);
     }
   }
   function activateProblem(item) {
@@ -1062,7 +1221,7 @@ async function main() {
     const file = item.dataset.file;
     const lineNum = item.dataset.line;
     const colNum = item.dataset.col;
-    state.selectedProblem = item.dataset.key || null;
+    state.selectedProblem = state.result.entries[Number(item.dataset.index)];
     document.querySelectorAll('#problems li.selected').forEach((el) => {
       el.classList.remove('selected');
       el.removeAttribute('aria-current');
@@ -1070,7 +1229,9 @@ async function main() {
     item.classList.add('selected');
     item.setAttribute('aria-current', 'true');
     if (state.files[file] === undefined) {
-      $('tab-report').click();
+      if (file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
+      else if (outputTarget()) focusOutputLine();
+      else $('tab-report').click();
       return;
     }
     if (file !== state.current) {
@@ -1081,10 +1242,36 @@ async function main() {
       convert(state.result);
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
-    requestAnimationFrame(() => focusSourceLine(lineNum, colNum));
+    requestAnimationFrame(() => {
+      focusSourceLine(lineNum, colNum);
+      focusOutputLine();
+    });
   }
-  $('problems').addEventListener('click', (e) => activateProblem(e.target.closest('li')));
+  $('problems').addEventListener('click', async (e) => {
+    const copyBtn = e.target.closest('button.entry-fix-copy');
+    if (copyBtn) {
+      e.stopPropagation();
+      const fixText = problemSuggestions.get(copyBtn.dataset.fixIdx);
+      if (!fixText) return;
+      try {
+        await navigator.clipboard.writeText(fixText);
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = '✓';
+        copyBtn.classList.add('copied');
+        flash(t().copiedFix || t().copied);
+        setTimeout(() => {
+          copyBtn.textContent = orig;
+          copyBtn.classList.remove('copied');
+        }, 1200);
+      } catch {
+        flash(t().copyError);
+      }
+      return;
+    }
+    activateProblem(e.target.closest('li'));
+  });
   $('problems').addEventListener('keydown', (e) => {
+    if (e.target.closest('button.entry-fix-copy')) return;
     if (e.key === 'Enter' || e.key === ' ') {
       const item = e.target.closest('li');
       if (item) { e.preventDefault(); activateProblem(item); }

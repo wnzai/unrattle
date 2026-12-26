@@ -159,10 +159,36 @@ try {
     'sub_lib/BUILD.bazel': 'rattle_library(name = "sub_lib", deps = ["//library/std"])\n',
     'sub_lib/src/lib.rt': '#![dialect(Rust)]\npub fn v() -> u8 { 5 }\n',
   }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
+  addDir('match', {
+    'src/main.rt': '#![dialect(Rust)]\nmod r#match;\n#[cfg(test)]\nmod テスト;\n/// Doc comment on checked fn.\nfn seven(x: u8) -> u8\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{ x }\nfn main() { assert_eq!(seven(7) + r#match::val(), 10); }\n',
+    'src/match.rt': 'pub fn val() -> u8 { 3 }\n',
+    'src/テスト.rt': '#[test]\nfn ok() { assert_eq!(super::seven(7), 7); }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
+  addDir('missing_cfg_test', {
+    'src/main.rt': '#![dialect(Rust)]\n#[cfg(test)]\nmod missing_tests;\nfn main() {}\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;
   const failures = [];
+
+  // A path attribute inserts two lines at a line start, and none after
+  // another declaration. Each file has its own independent line mapping.
+  for (const [separator, expected] of [['\n', 8], [' ', 5]]) {
+    const result = JSON.parse(bindings.migrate([
+      'src/main.rt', '#![dialect(Rust)]\nmod 数学;' + separator + 'mod 工具;\nfn main() -> u8 { 0 }\n',
+      'src/数学.rt', 'pub fn x() {}\n',
+      'src/工具.rt', 'pub fn y() {}\n',
+    ], true, 'paths', undefined, 'checked'));
+    const targets = result.entries.map((entry, i) => [entry, result.output_targets[i]]);
+    const exit = targets.find(([entry]) => entry.message.includes('numeric main exit status'));
+    const paths = targets.filter(([entry]) => entry.message.startsWith('Added #[path'));
+    if (!result.write || exit[0].line !== (separator === ' ' ? 3 : 4)
+        || exit[1][0] !== 'main.rs' || exit[1][1] !== expected
+        || paths.length !== 2 || paths[0][1][1] !== 2 || paths[1][1][1] !== (separator === ' ' ? 4 : 5)) {
+      throw Error('Incorrect generated output targets for ' + JSON.stringify(targets));
+    }
+  }
 
   for (const tc of cases) {
     const directory = fs.statSync(tc.input).isDirectory();
@@ -212,6 +238,21 @@ try {
       if (reportRejected !== entryRejected) {
         problems.push(`rejected entries ${entryRejected} vs MIGRATION.md ${reportRejected}`);
       }
+      const jsonOut = path.join(tmp, `json-${runs}`);
+      const jsonArgs = ['convert', tc.input, '--out', jsonOut, '--json', ...(mode === 'strict' ? [] : [`--${mode}`])];
+      const jsonRun = spawnSync(cli, jsonArgs, { encoding: 'utf8' });
+      if ((jsonRun.status === 0) !== result.write) {
+        problems.push(`--json exit ${jsonRun.status} vs write ${result.write}`);
+      } else {
+        const cliJson = JSON.parse(jsonRun.stdout);
+        if (JSON.stringify(cliJson.entries) !== JSON.stringify(result.entries)) {
+          problems.push('--json entries differ from WASM');
+        }
+        if (JSON.stringify(cliJson.readiness) !== JSON.stringify(result.readiness)) {
+          problems.push('--json readiness differs from WASM');
+        }
+      }
+      fs.rmSync(jsonOut, { recursive: true, force: true });
 
       if (result.write && tc.cargoModes?.includes(mode)) {
         cargoRuns++;

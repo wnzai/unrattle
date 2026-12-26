@@ -27,7 +27,7 @@ const ready = "navigator.serviceWorker.controller && document.querySelector('#st
 const edit = "document.querySelector('#input').value.includes('Upgraded words:') && document.querySelector('#out').textContent.includes('Upgraded words:')";
 const preferences = "document.documentElement.lang === 'zh-CN' && !document.querySelector('#update-auto').checked";
 const data = "localStorage.getItem('other-site-key') === 'keep' && caches.match('/marker').then(r => r.text()).then(s => s === 'keep')";
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const types = { '.json': 'application/json', '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 let site = oldSite;
 let failCss = false;
 let failures = 0;

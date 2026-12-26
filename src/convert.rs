@@ -11,25 +11,41 @@ pub enum Mode {
 }
 
 pub struct Finding {
+    pub(crate) output_line: Option<usize>,
     pub line: usize,
     pub col: Option<usize>,
     pub snippet: Option<String>,
     pub disposition: Disposition,
     pub message: String,
+    pub suggestion: Option<String>,
 }
 
 impl Finding {
-    pub(crate) fn simple(
+    pub(crate) fn at_line(
+        source: Option<&str>,
+        lines: Option<&LineIndex>,
         line: usize,
+        col: Option<usize>,
         disposition: Disposition,
         message: impl Into<String>,
+        suggestion: impl Into<Option<String>>,
     ) -> Self {
+        let resolved_col = col.or_else(|| {
+            source
+                .zip(lines)
+                .and_then(|(s, idx)| idx.first_non_ws_col(s, line))
+        });
+        let snippet = source
+            .zip(lines)
+            .and_then(|(s, idx)| idx.snippet_at(s, line));
         Self {
+            output_line: None,
             line,
-            col: None,
-            snippet: None,
+            col: resolved_col,
+            snippet,
             disposition,
             message: message.into(),
+            suggestion: suggestion.into(),
         }
     }
 }
@@ -57,13 +73,14 @@ use Disposition::{Lowered, Rejected, Retained};
 #[derive(Default)]
 pub(crate) struct TraitUses {
     pub definitions: Vec<String>,
-    pub objects: Vec<(usize, String)>,
+    pub objects: Vec<(usize, usize, String)>,
     pub send_bound: bool,
     pub async_send_issues: Vec<AsyncSendIssue>,
 }
 
 pub(crate) struct AsyncSendIssue {
     pub await_line: usize,
+    pub await_col: usize,
     pub name: String,
     pub assign_line: usize,
     pub non_send_type: &'static str,
@@ -105,8 +122,10 @@ impl<'a> Visit<'a> for Functions<'a> {
         if let Some(ref token) = object.dyn_token {
             for bound in &object.bounds {
                 if let syn::TypeParamBound::Trait(t) = bound {
+                    let start = token.span.start();
                     self.1.objects.push((
-                        token.span.start().line,
+                        start.line,
+                        start.column + 1,
                         t.path.segments.last().unwrap().ident.to_string(),
                     ));
                 }
@@ -126,27 +145,32 @@ pub(crate) enum DirStep {
 pub(crate) enum ModuleRef {
     Standard {
         line: usize,
+        col: usize,
         steps: Vec<DirStep>,
         name: String,
         display_path: Vec<String>,
     },
     ExplicitPath {
         line: usize,
+        col: usize,
         attr_line: usize,
+        attr_col: usize,
         steps: Vec<DirStep>,
         raw_path: String,
         display_path: Vec<String>,
     },
     ConditionalPaths {
         line: usize,
+        col: usize,
         steps: Vec<DirStep>,
-        raw_paths: Vec<(usize, String)>,
+        raw_paths: Vec<(usize, usize, String)>,
         name: String,
         display_path: Vec<String>,
         cfg_gated: bool,
     },
     InlinePathDir {
         line: usize,
+        col: usize,
         steps: Vec<DirStep>,
         raw_path: String,
     },
@@ -155,6 +179,8 @@ pub(crate) enum ModuleRef {
 pub struct Conversion {
     pub(crate) traits: TraitUses,
     pub rust: String,
+    /// One-based output lines indexed by zero-based source line. Empty for identity.
+    pub(crate) output_lines: Vec<usize>,
     pub main: bool,
     pub findings: Vec<Finding>,
     /// Out-of-line `mod name;` declarations: line and module path below this file.
@@ -284,6 +310,19 @@ impl LineIndex {
         (line, col)
     }
 
+    pub(crate) fn first_non_ws_col(&self, source: &str, line: usize) -> Option<usize> {
+        let start = *self.starts.get(line.checked_sub(1)?)?;
+        let end = self
+            .starts
+            .get(line)
+            .copied()
+            .unwrap_or(source.len())
+            .min(source.len());
+        let raw = source.get(start..end)?.trim_end_matches(['\r', '\n']);
+        let lead = raw.chars().take_while(|c| c.is_whitespace()).count();
+        Some(lead + 1)
+    }
+
     pub(crate) fn snippet_at(&self, source: &str, line: usize) -> Option<String> {
         let start = *self.starts.get(line.checked_sub(1)?)?;
         let end = self
@@ -314,14 +353,17 @@ fn finding(
     offset: usize,
     disposition: Disposition,
     message: impl Into<String>,
+    suggestion: impl Into<Option<String>>,
 ) -> Finding {
     let (line, col) = lines.line_col_at(source, offset);
     Finding {
+        output_line: None,
         line,
         col: Some(col),
         snippet: lines.snippet_at(source, line),
         disposition,
         message: message.into(),
+        suggestion: suggestion.into(),
     }
 }
 
@@ -341,11 +383,50 @@ fn mask_lazy(masked: &mut Option<Vec<u8>>, source: &str, range: Range<usize>) {
     }
 }
 
-fn edit(source: &str, changes: &mut [(Range<usize>, String)]) -> String {
+fn edit(
+    source: &str,
+    changes: &mut [(Range<usize>, String)],
+    output_lines: &mut Vec<usize>,
+) -> String {
     if changes.is_empty() {
         return source.to_owned();
     }
     changes.sort_by_key(|(range, _)| range.start);
+    // Anchor each line at its first token. Insertions at that position precede
+    // the token, while a multiline replacement maps its covered lines to its start.
+    if changes.iter().any(|(range, replacement)| {
+        replacement.contains('\n') || source[range.clone()].contains('\n')
+    }) {
+        let index = LineIndex::new(source);
+        let mut mapped = Vec::with_capacity(index.starts.len());
+        let mut offset = 0;
+        let mut shift = 0;
+        let mut edits = changes.iter().peekable();
+        for (line, text) in source.split('\n').enumerate() {
+            let anchor = offset + text.len() - text.trim_start().len();
+            while let Some((range, replacement)) = edits.peek() {
+                if range.end > anchor {
+                    break;
+                }
+                shift += replacement.matches('\n').count() as isize
+                    - source[range.clone()].matches('\n').count() as isize;
+                edits.next();
+            }
+            let original = edits
+                .peek()
+                .filter(|(range, _)| range.start < anchor)
+                .map_or(line + 1, |(range, _)| index.line_at(range.start));
+            mapped.push(original.saturating_add_signed(shift));
+            offset += text.len() + 1;
+        }
+        if output_lines.is_empty() {
+            *output_lines = mapped;
+        } else {
+            for line in output_lines {
+                *line = mapped[*line - 1];
+            }
+        }
+    }
     let extra: isize = changes
         .iter()
         .map(|(r, s)| s.len() as isize - (r.end - r.start) as isize)
@@ -491,6 +572,7 @@ pub(crate) fn convert_with_dialect(
                         start,
                         Lowered,
                         "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
+                        Some("Run `cargo check --offline && cargo test --offline` to verify edition 2024 compilation.".into()),
                     ));
                 } else {
                     findings.push(finding(
@@ -501,6 +583,7 @@ pub(crate) fn convert_with_dialect(
                         format!(
                             "Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."
                         ),
+                        Some("Move `#![dialect(Rust)]` to line 1 of the `.rt` file before any items or outer attributes.".into()),
                     ));
                 }
             } else if names.first().is_some_and(|name| {
@@ -514,6 +597,9 @@ pub(crate) fn convert_with_dialect(
                     format!(
                         "Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."
                     ),
+                    Some(format!(
+                        "Remove `{attribute}` and cover its guarantees with `#[test]` unit/property tests or an external verifier (e.g. Kani)."
+                    )),
                 ));
             } else if matches!(names.first(), Some(&("derive" | "derive_where")))
                 && names.contains(&"Drop")
@@ -526,6 +612,7 @@ pub(crate) fn convert_with_dialect(
                     format!(
                         "Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."
                     ),
+                    Some("Remove `Drop` from the derive list and write `impl Drop for TypeName { fn drop(&mut self) { ... } }` if cleanup is needed.".into()),
                 ));
             } else if is_rt && names.first() == Some(&"cfg_attr") {
                 findings.push(finding(
@@ -536,6 +623,9 @@ pub(crate) fn convert_with_dialect(
                     format!(
                         "Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."
                     ),
+                    Some(format!(
+                        "Expand `{attribute}` manually or move platform-conditional attributes into a `.rs` module after auditing for Rattle attributes."
+                    )),
                 ));
             } else if names.contains(&"unsafe") {
                 findings.push(finding(
@@ -546,6 +636,9 @@ pub(crate) fn convert_with_dialect(
                     format!(
                         "Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."
                     ),
+                    Some(format!(
+                        "Audit the FFI/linker invariants of `{attribute}` and document a `// SAFETY:` justification above it."
+                    )),
                 ));
             } else if names.first() == Some(&"path") {
                 if is_rt || inner {
@@ -557,6 +650,7 @@ pub(crate) fn convert_with_dialect(
                         format!(
                             "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
                         ),
+                        Some("Use an outer `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
                     ));
                 } else {
                     path_attrs.push((start, attribute.to_owned()));
@@ -568,6 +662,9 @@ pub(crate) fn convert_with_dialect(
                     start,
                     Retained,
                     format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                    Some(format!(
+                        "Verify `rustc` accepts `{attribute}` on your target platform with `cargo check --all-targets --offline`."
+                    )),
                 ));
             }
             // An outer attribute belongs to an item and cannot precede a crate inner attribute.
@@ -627,6 +724,9 @@ pub(crate) fn convert_with_dialect(
                     token.range.start,
                     Rejected,
                     format!("{kind}: expected a supported braced contract clause."),
+                    Some(format!(
+                        "Rewrite `{kind}` as a runtime `assert!(...)` inside the function body or cover it with `#[test]`."
+                    )),
                 ));
             }
             "ghost" if is_rt => findings.push(finding(
@@ -635,6 +735,7 @@ pub(crate) fn convert_with_dialect(
                 token.range.start,
                 Rejected,
                 "Unsupported ghost/proof-only syntax.",
+                Some("Remove `ghost` proof-only code and express its invariants in `#[cfg(test)]` tests.".into()),
             )),
             "&" if token_at(i + 1) == Some("pin")
                 && matches!(token_at(i + 2), Some("mut" | "const")) =>
@@ -646,6 +747,7 @@ pub(crate) fn convert_with_dialect(
                     token.range.start,
                     Rejected,
                     "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
+                    Some("Replace `&pin mut Self` with `self: std::pin::Pin<&mut Self>` (or `Pin<&T>` for `&pin const`) and pin call sites with `std::pin::pin!`.".into()),
                 ));
             }
             "unsafe" => findings.push(finding(
@@ -654,6 +756,7 @@ pub(crate) fn convert_with_dialect(
                 token.range.start,
                 Rejected,
                 "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
+                Some("Isolate `unsafe` in a small helper with a `// SAFETY:` invariant comment and verify with `cargo test` / Miri.".into()),
             )),
             "include" | "include_str" | "include_bytes" | "env" | "option_env"
                 if token_at(i + 1) == Some("!") =>
@@ -664,6 +767,7 @@ pub(crate) fn convert_with_dialect(
                     token.range.start,
                     Rejected,
                     "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
+                    Some("Emit `println!(\"cargo:rustc-env=KEY=VAL\");` in `build.rs` or read `std::env::var(\"KEY\")`, and copy included assets into the crate.".into()),
                 ));
             }
             _ => {}
@@ -677,6 +781,7 @@ pub(crate) fn convert_with_dialect(
             0,
             Rejected,
             "Each .rt file needs an explicit #![dialect(Rust)] in this converter.",
+            Some("Add `#![dialect(Rust)]` at line 1 of the crate root `.rt` file after confirming standard Rust overflow, drop, and panic semantics.".into()),
         ));
     }
 
@@ -710,6 +815,9 @@ pub(crate) fn convert_with_dialect(
                     *offset,
                     Retained,
                     format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
+                    Some(format!(
+                        "Confirm `rustc` resolves `{attribute}` cleanly with `cargo check --all-targets --offline`."
+                    )),
                 ));
             } else {
                 findings.push(finding(
@@ -720,6 +828,7 @@ pub(crate) fn convert_with_dialect(
                     format!(
                         "Explicit module path {attribute:?} requires manual migration because only local string literal paths on modules in .rs files are supported."
                     ),
+                    Some("Use a crate-local string literal `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
                 ));
             }
         }
@@ -770,14 +879,28 @@ pub(crate) fn convert_with_dialect(
                         position(ty_span),
                         Lowered,
                         "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
+                        Some("Verify process exit codes (`0..=255`) with `cargo run --offline`.".into()),
                     ));
                 } else {
-                    let reason = if has_no_std {
-                        "Rattle's numeric main exit status needs migration to Rust's ExitCode (cannot use std::process::ExitCode under #![no_std])."
+                    let (reason, hint) = if has_no_std {
+                        (
+                            "Rattle's numeric main exit status needs migration to Rust's ExitCode (cannot use std::process::ExitCode under #![no_std]).",
+                            "Use your `#![no_std]` target's entry-point exit ABI instead of `std::process::ExitCode`.",
+                        )
                     } else {
-                        "Rattle's numeric main exit status needs migration to Rust's ExitCode."
+                        (
+                            "Rattle's numeric main exit status needs migration to Rust's ExitCode.",
+                            "Change `main` to `fn main() -> std::process::ExitCode` and return `std::process::ExitCode::from(code as u8)`.",
+                        )
                     };
-                    findings.push(finding(source, &lines, position(ty_span), Rejected, reason));
+                    findings.push(finding(
+                        source,
+                        &lines,
+                        position(ty_span),
+                        Rejected,
+                        reason,
+                        Some(hint.into()),
+                    ));
                 }
             }
         }
@@ -788,7 +911,7 @@ pub(crate) fn convert_with_dialect(
             traits.send_bound = has_send_bound(&tokens);
         }
         if saw_async {
-            traits.async_send_issues = async_send_reassignments(&lines, &tokens);
+            traits.async_send_issues = async_send_reassignments(source, &lines, &tokens);
         }
         // Entry assertions must precede tail rewrites even if the tail starts
         // immediately after the opening brace and the clauses appear reversed.
@@ -819,25 +942,49 @@ pub(crate) fn convert_with_dialect(
                         clause.kind,
                         clause.proposition.trim()
                     ),
+                    Some("Run `cargo test --release --offline` to exercise this runtime assertion on representative inputs.".into()),
                 ));
                 continue;
             }
-            let advice = match mode {
-                Mode::Strict | Mode::Audit => {
-                    "requires migration because strict conversion cannot preserve formal contracts"
-                }
+            let can_lower_checked = checked.is_some_and(|f| check_clause(f, &clause).is_some());
+            let (advice, hint) = match mode {
+                Mode::Strict | Mode::Audit => (
+                    "requires migration because strict conversion cannot preserve formal contracts",
+                    if can_lower_checked {
+                        "Re-run with `--checked` to lower this unsigned equality contract to a runtime assertion, or add `assert!(...)` manually.".to_owned()
+                    } else {
+                        format!(
+                            "Replace `{}` with a runtime `assert!(...)` in the function body and cover edge cases with `#[test]`.",
+                            clause.name()
+                        )
+                    },
+                ),
                 Mode::Checked
                     if !clause.qualifier.is_empty()
                         || !matches!(clause.kind, "requires" | "ensures") =>
                 {
-                    "falls outside the supported runtime contract subset (only unqualified requires and ensures can be lowered)"
+                    (
+                        "falls outside the supported runtime contract subset (only unqualified requires and ensures can be lowered)",
+                        format!(
+                            "Replace `{}` with an explicit runtime `assert!(...)` or `#[test]` check.",
+                            clause.name()
+                        ),
+                    )
                 }
-                Mode::Checked if checked.is_none() => {
-                    "falls outside the supported runtime contract subset (only clauses on plain free functions can be lowered)"
-                }
-                Mode::Checked => {
-                    "falls outside the supported runtime contract subset (expected an eligible function and unsigned equality)"
-                }
+                Mode::Checked if checked.is_none() => (
+                    "falls outside the supported runtime contract subset (only clauses on plain free functions can be lowered)",
+                    format!(
+                        "Replace `{}` on this method/closure with an explicit runtime `assert!(...)` inside the body.",
+                        clause.name()
+                    ),
+                ),
+                Mode::Checked => (
+                    "falls outside the supported runtime contract subset (expected an eligible function and unsigned equality)",
+                    format!(
+                        "Replace `{}` with an explicit runtime `assert!(...)` inside the function body and add unit tests.",
+                        clause.name()
+                    ),
+                ),
             };
             findings.push(finding(
                 source,
@@ -849,6 +996,7 @@ pub(crate) fn convert_with_dialect(
                     clause.name(),
                     clause.proposition.trim()
                 ),
+                Some(hint),
             ));
         }
     } else if let Err(error) = parsed {
@@ -861,6 +1009,7 @@ pub(crate) fn convert_with_dialect(
                 format!(
                     "Explicit module path {attribute:?} requires manual migration because surrounding source did not parse as Rust."
                 ),
+                Some("Fix the syntax error in this file first, then keep `#[path = \"...\"]` as a crate-local relative `.rs` path.".into()),
             ));
         }
         for clause in clauses {
@@ -874,6 +1023,10 @@ pub(crate) fn convert_with_dialect(
                     clause.name(),
                     clause.proposition.trim()
                 ),
+                Some(format!(
+                    "Fix the surrounding syntax error first, then replace `{}` with runtime `assert!(...)` or `--checked`.",
+                    clause.name()
+                )),
             ));
         }
         let mut diagnosed_rattle = false;
@@ -885,6 +1038,7 @@ pub(crate) fn convert_with_dialect(
                 offset,
                 Rejected,
                 "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
+                Some("Rewrite the parameter using `std::pin::Pin` (e.g. `self: std::pin::Pin<&mut Self>` or `arg: std::pin::Pin<&mut T>`).".into()),
             ));
         }
         for offset in rattle_named_impl_offsets(&tokens) {
@@ -895,6 +1049,7 @@ pub(crate) fn convert_with_dialect(
                 offset,
                 Rejected,
                 "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
+                Some("Define a newtype `struct Alias(Target);` and move the `impl Trait for Alias` block onto it.".into()),
             ));
         }
         if !diagnosed_rattle {
@@ -906,6 +1061,7 @@ pub(crate) fn convert_with_dialect(
                     err_offset,
                     Rejected,
                     format!("Unsupported or invalid Rust syntax: {error}."),
+                    Some("Fix the syntax at this location or rewrite Rattle-only constructs into standard Rust, then re-run `unrattle`.".into()),
                 ));
             }
         }
@@ -915,13 +1071,15 @@ pub(crate) fn convert_with_dialect(
         return Conversion {
             traits,
             rust: String::new(),
+            output_lines: Vec::new(),
             main,
             findings,
             modules,
             module_refs,
         };
     }
-    let rust = edit(source, &mut changes);
+    let mut output_lines = Vec::new();
+    let rust = edit(source, &mut changes, &mut output_lines);
     // When only trivia-equivalent edits occurred (no edits, or only replacing
     // `#![dialect(Rust)]` with a block comment), `rust` has the exact same token
     // stream as `parse_input`, which already passed `syn::parse_file` above.
@@ -932,11 +1090,13 @@ pub(crate) fn convert_with_dialect(
             0,
             Rejected,
             format!("Generated Rust did not parse: {error}."),
+            Some("Inspect the lowered code around this item or report a converter bug with the minimal input.".into()),
         ));
     }
     Conversion {
         traits,
         rust,
+        output_lines,
         main,
         findings,
         modules,
@@ -996,6 +1156,15 @@ fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
     out
 }
 
+/// Returns true for bare `#[cfg(test)]`, which `cargo test` and
+/// `cargo clippy --all-targets` always compile.
+fn is_cfg_test(attr: &syn::Attribute) -> bool {
+    attr.path().is_ident("cfg")
+        && attr
+            .parse_args::<syn::Ident>()
+            .is_ok_and(|ident| ident == "test")
+}
+
 /// Records `mod name;` items and `#[path]` / `#[cfg_attr(..., path = ...)]` directives
 /// that Cargo must resolve inside the crate's source root.
 #[allow(clippy::too_many_arguments)]
@@ -1016,21 +1185,24 @@ fn collect_modules(
         let syn::Item::Mod(module) = item else {
             continue;
         };
-        let cfg_gated =
-            parent_cfg_gated || module.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
-        let mut explicit_paths: Vec<(usize, usize, String)> = Vec::new();
-        let mut cfg_paths: Vec<(usize, String)> = Vec::new();
+        let cfg_gated = parent_cfg_gated
+            || module
+                .attrs
+                .iter()
+                .any(|attr| attr.path().is_ident("cfg") && !is_cfg_test(attr));
+        let mut explicit_paths: Vec<(usize, usize, usize, String)> = Vec::new();
+        let mut cfg_paths: Vec<(usize, usize, String)> = Vec::new();
         let mut bad_path = false;
 
         if !is_rt {
             for attr in &module.attrs {
                 let offset = attr.pound_token.span.byte_range().start;
-                let line = lines.line_at(offset);
+                let (line, col) = lines.line_col_at(source, offset);
                 if let Some(res) = parse_path_meta(&attr.meta) {
                     match res {
                         Ok(raw) => {
                             valid_path_offsets.insert(offset);
-                            explicit_paths.push((offset, line, raw));
+                            explicit_paths.push((offset, line, col, raw));
                         }
                         Err(()) => {
                             bad_path = true;
@@ -1039,7 +1211,7 @@ fn collect_modules(
                 } else {
                     for res in parse_cfg_attr_paths(attr) {
                         match res {
-                            Ok(raw) => cfg_paths.push((line, raw)),
+                            Ok(raw) => cfg_paths.push((line, col, raw)),
                             Err(()) => {
                                 bad_path = true;
                                 findings.push(finding(
@@ -1048,6 +1220,7 @@ fn collect_modules(
                                     offset,
                                     Rejected,
                                     "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                                    Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
                                 ));
                             }
                         }
@@ -1056,39 +1229,44 @@ fn collect_modules(
             }
             if explicit_paths.len() > 1 {
                 bad_path = true;
-                let (offset, _, _) = explicit_paths[1];
+                let (offset, _, _, _) = explicit_paths[1];
                 findings.push(finding(
                     source,
                     lines,
                     offset,
                     Rejected,
                     "Multiple #[path] attributes on one module require manual migration.",
+                    Some("Keep one `#[path = \"...\"]` per `mod` item or gate alternatives with `#[cfg_attr(..., path = \"...\")]`.".into()),
                 ));
             }
         }
 
-        let name = module.ident.to_string();
-        let mod_line = lines.line_at(position(module.ident.span()));
-        inline.push(name.clone());
+        let raw_name = module.ident.to_string();
+        let fs_name = raw_name.strip_prefix("r#").unwrap_or(&raw_name).to_owned();
+        let (mod_line, mod_col) = lines.line_col_at(source, position(module.ident.span()));
+        inline.push(raw_name);
         match &module.content {
             None => {
                 if !bad_path {
-                    if let Some((_, attr_line, raw_path)) = explicit_paths.pop() {
+                    if let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop() {
                         if cfg_gated {
-                            let mut all = vec![(attr_line, raw_path)];
+                            let mut all = vec![(attr_line, attr_col, raw_path)];
                             all.extend(cfg_paths);
                             module_refs.push(ModuleRef::ConditionalPaths {
                                 line: mod_line,
+                                col: mod_col,
                                 steps: steps.clone(),
                                 raw_paths: all,
-                                name: name.clone(),
+                                name: fs_name,
                                 display_path: inline.clone(),
                                 cfg_gated: true,
                             });
                         } else {
                             module_refs.push(ModuleRef::ExplicitPath {
                                 line: mod_line,
+                                col: mod_col,
                                 attr_line,
+                                attr_col,
                                 steps: steps.clone(),
                                 raw_path,
                                 display_path: inline.clone(),
@@ -1097,9 +1275,10 @@ fn collect_modules(
                     } else if !cfg_paths.is_empty() {
                         module_refs.push(ModuleRef::ConditionalPaths {
                             line: mod_line,
+                            col: mod_col,
                             steps: steps.clone(),
                             raw_paths: cfg_paths,
-                            name: name.clone(),
+                            name: fs_name,
                             display_path: inline.clone(),
                             cfg_gated,
                         });
@@ -1107,17 +1286,20 @@ fn collect_modules(
                         modules.push((mod_line, inline.clone()));
                         module_refs.push(ModuleRef::Standard {
                             line: mod_line,
+                            col: mod_col,
                             steps: steps.clone(),
-                            name: name.clone(),
+                            name: fs_name,
                             display_path: inline.clone(),
                         });
                     }
                 }
             }
             Some((_, nested_items)) => {
-                if !bad_path && let Some((_, attr_line, raw_path)) = explicit_paths.pop() {
+                if !bad_path && let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop()
+                {
                     module_refs.push(ModuleRef::InlinePathDir {
                         line: attr_line,
+                        col: attr_col,
                         steps: steps.clone(),
                         raw_path: raw_path.clone(),
                     });
@@ -1125,15 +1307,16 @@ fn collect_modules(
                 } else {
                     if !bad_path && !cfg_paths.is_empty() {
                         // Validate any cfg_attr path on inline modules too.
-                        for (attr_line, raw_path) in cfg_paths {
+                        for (attr_line, attr_col, raw_path) in cfg_paths {
                             module_refs.push(ModuleRef::InlinePathDir {
                                 line: attr_line,
+                                col: attr_col,
                                 steps: steps.clone(),
                                 raw_path,
                             });
                         }
                     }
-                    steps.push(DirStep::InlineMod(name.clone()));
+                    steps.push(DirStep::InlineMod(fs_name));
                 }
                 collect_modules(
                     source,
@@ -1159,17 +1342,19 @@ fn collect_modules(
 /// so `rustc` (E0754) can load them without manual edits.
 pub(crate) fn insert_mod_path_attrs(
     rust: &str,
-    targets: &[(Vec<String>, String)],
+    targets: &[(Vec<String>, String, usize)],
+    output_lines: &mut Vec<usize>,
+    findings: &mut [Finding],
 ) -> Result<String, String> {
     let file = syn::parse_file(rust).map_err(|e| e.to_string())?;
-    let mut changes: Vec<(Range<usize>, String)> = Vec::new();
+    let mut insertions = Vec::new();
 
     fn visit_items(
         rust: &str,
         items: &[syn::Item],
         inline: &mut Vec<String>,
-        targets: &[(Vec<String>, String)],
-        changes: &mut Vec<(Range<usize>, String)>,
+        targets: &[(Vec<String>, String, usize)],
+        insertions: &mut Vec<(usize, usize, String)>,
     ) {
         for item in items {
             let syn::Item::Mod(module) = item else {
@@ -1178,7 +1363,9 @@ pub(crate) fn insert_mod_path_attrs(
             inline.push(module.ident.to_string());
             match &module.content {
                 None => {
-                    if let Some((_, rel_path)) = targets.iter().find(|(p, _)| p == inline) {
+                    if let Some((_, rel_path, finding)) =
+                        targets.iter().find(|(p, _, _)| p == inline)
+                    {
                         let insert_at = module
                             .attrs
                             .first()
@@ -1206,19 +1393,29 @@ pub(crate) fn insert_mod_path_attrs(
                                 "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */ #[path = \"{escaped}\"] "
                             )
                         };
-                        changes.push((insert_at..insert_at, replacement));
+                        insertions.push((insert_at, *finding, replacement));
                     }
                 }
                 Some((_, nested)) => {
-                    visit_items(rust, nested, inline, targets, changes);
+                    visit_items(rust, nested, inline, targets, insertions);
                 }
             }
             inline.pop();
         }
     }
 
-    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut changes);
-    let updated = edit(rust, &mut changes);
+    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut insertions);
+    insertions.sort_by_key(|(offset, _, _)| *offset);
+    let index = LineIndex::new(rust);
+    let mut added = 0;
+    let mut changes = Vec::with_capacity(insertions.len());
+    for (offset, finding, replacement) in insertions {
+        // The path diagnostic points to the new comment, before the declaration.
+        findings[finding].output_line = Some(index.line_at(offset) + added);
+        added += replacement.matches('\n').count();
+        changes.push((offset..offset, replacement));
+    }
+    let updated = edit(rust, &mut changes, output_lines);
     syn::parse_file(&updated).map_err(|e| e.to_string())?;
     Ok(updated)
 }
@@ -1368,12 +1565,16 @@ fn check_clause(
     }
     // No generated statements inside const/async/foreign functions, or signatures
     // whose gates or macros can change the contract's evaluation context.
+    // Pure `#[doc = "..."]` (including `///` doc comments) does not alter semantics.
     let sig = &function.sig;
     if sig.constness.is_some()
         || sig.asyncness.is_some()
         || sig.abi.is_some()
         || sig.generics.lt_token.is_some()
-        || !function.attrs.is_empty()
+        || function
+            .attrs
+            .iter()
+            .any(|attr| !attr.path().is_ident("doc"))
     {
         return None;
     }
@@ -1577,7 +1778,11 @@ fn is_plain_assign(tokens: &[Token<'_>], i: usize) -> bool {
 /// `!Send` value (such as `Rc` or a raw pointer) is reassigned after an `.await`.
 /// Rattle uses precise liveness and allows this when moved out before `.await`,
 /// whereas `rustc` conservatively keeps the local in the generator's `Send` check.
-fn async_send_reassignments(lines: &LineIndex, tokens: &[Token<'_>]) -> Vec<AsyncSendIssue> {
+fn async_send_reassignments(
+    source: &str,
+    lines: &LineIndex,
+    tokens: &[Token<'_>],
+) -> Vec<AsyncSendIssue> {
     let mut issues = Vec::new();
     let token_at = |i: usize| tokens.get(i).map(|t| t.text);
     let mut i = 0;
@@ -1621,13 +1826,14 @@ fn async_send_reassignments(lines: &LineIndex, tokens: &[Token<'_>]) -> Vec<Asyn
             i += 1;
             continue;
         };
-        scan_async_body(lines, tokens, open + 1, close, &mut issues);
+        scan_async_body(source, lines, tokens, open + 1, close, &mut issues);
         i = open + 1;
     }
     issues
 }
 
 fn scan_async_body(
+    source: &str,
     lines: &LineIndex,
     tokens: &[Token<'_>],
     start: usize,
@@ -1788,8 +1994,11 @@ fn scan_async_body(
                                         && let Some(ns) = b.non_send.or(rhs_ns)
                                     {
                                         b.reported = true;
+                                        let (await_line, await_col) =
+                                            lines.line_col_at(source, await_off);
                                         issues.push(AsyncSendIssue {
-                                            await_line: lines.line_at(await_off),
+                                            await_line,
+                                            await_col,
                                             name: b.name.clone(),
                                             assign_line: lines.line_at(part[0].range.start),
                                             non_send_type: ns,
@@ -1810,8 +2019,10 @@ fn scan_async_body(
                                 && let Some(ns) = b.non_send.or(rhs_ns)
                             {
                                 b.reported = true;
+                                let (await_line, await_col) = lines.line_col_at(source, await_off);
                                 issues.push(AsyncSendIssue {
-                                    await_line: lines.line_at(await_off),
+                                    await_line,
+                                    await_col,
                                     name: b.name.clone(),
                                     assign_line: lines.line_at(lhs[0].range.start),
                                     non_send_type: ns,
@@ -1961,5 +2172,42 @@ mod tests {
             "{}",
             pin_rej.message
         );
+        assert!(
+            pin_rej
+                .suggestion
+                .as_deref()
+                .is_some_and(|s| s.contains("std::pin::Pin"))
+        );
+    }
+
+    #[test]
+    fn checked_contracts_allow_doc_comments_and_raw_ident_and_cfg_test_modules_work() {
+        let doc_contract = "#![dialect(Rust)]\n/// Ensures seven.\nfn seven(x: u8) -> u8\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{ x }\n";
+        let res = convert(doc_contract, true, false, Mode::Checked);
+        assert!(
+            !res.findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+        );
+        assert!(
+            res.rust.contains("UnRattle requires failed"),
+            "{}",
+            res.rust
+        );
+        assert!(res.rust.contains("UnRattle ensures failed"), "{}", res.rust);
+
+        let mod_src = "#![dialect(Rust)]\nmod r#match;\n#[cfg(test)]\nmod テスト;\n#[cfg(windows)]\nmod win_only;\nfn main() {}\n";
+        let mod_res = convert(mod_src, true, true, Mode::Strict);
+        let names: Vec<&str> = mod_res
+            .module_refs
+            .iter()
+            .filter_map(|r| match r {
+                ModuleRef::Standard { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, vec!["match", "テスト"]);
     }
 }

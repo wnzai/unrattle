@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use unrattle::convert::Mode;
-use unrattle::project::{self, Input, SourceFile, extension, push_json_quoted, slash};
+use unrattle::project::{
+    self, Input, SourceFile, extension, push_entries_json, push_json_quoted, push_readiness_json,
+    slash,
+};
 use zip_read::{Limits, ZipArchive};
 
 #[derive(Clone, Copy, Default)]
@@ -274,6 +277,10 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
     Ok(())
 }
 
+fn read_source(path: &Path) -> Result<String, project::SourceError> {
+    project::decode_source(fs::read(path).map_err(|error| error.to_string())?)
+}
+
 fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     let kind =
         fs::metadata(input).map_err(|error| Failure(format!("{}: {error}", input.display())))?;
@@ -303,7 +310,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     let mut files: Vec<SourceFile> = paths
         .into_iter()
         .map(|path| SourceFile {
-            text: fs::read_to_string(&path).map_err(|error| error.to_string()),
+            text: read_source(&path),
             path: if kind.is_dir() {
                 path.strip_prefix(input).unwrap_or(&path).to_path_buf()
             } else {
@@ -337,7 +344,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
                 for rel in extra {
                     let full = input.join(&rel);
                     if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
-                        let text = fs::read_to_string(&full).map_err(|error| error.to_string());
+                        let text = read_source(&full);
                         if text.as_ref().is_ok_and(|t| t.contains("path")) {
                             any_rs_path = true;
                         }
@@ -372,12 +379,12 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     })
 }
 
-fn single(name: &str, text: String) -> Input {
+fn single(name: &str, text: Vec<u8>) -> Input {
     Input {
         directory: false,
         files: vec![SourceFile {
             path: name.into(),
-            text: Ok(text),
+            text: project::decode_source(text),
         }],
         package: project::package_name(Path::new(name).file_stem().and_then(|n| n.to_str())),
         build_bazel: None,
@@ -530,22 +537,9 @@ fn print_convert_json(
     }
     json.push_str(",\"summary\":");
     push_json_quoted(&mut json, &migration.summary);
-    let _ = write!(
-        json,
-        ",\"counts\":{:?},\"readiness\":{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
-        migration.counts,
-        readiness.ready_to_compile,
-        readiness.convertible_files,
-        readiness.blocked_files,
-        readiness.total_source_files,
-        readiness.proof_files,
-        readiness.project_issues,
-        readiness.convertible_pct,
-        readiness.review_items,
-        readiness.blocker_items,
-    );
-    push_json_quoted(&mut json, &md);
-    json.push_str("},\"files\":[");
+    let _ = write!(json, ",\"counts\":{:?},\"readiness\":", migration.counts);
+    push_readiness_json(&mut json, readiness, &md);
+    json.push_str(",\"files\":[");
     for (idx, (p, _)) in migration.files.iter().enumerate() {
         if idx > 0 {
             json.push(',');
@@ -559,39 +553,9 @@ fn print_convert_json(
         }
         push_json_quoted(&mut json, &slash(p));
     }
-    json.push_str("],\"entries\":[");
-    for (idx, entry) in migration.entries.iter().enumerate() {
-        if idx > 0 {
-            json.push(',');
-        }
-        json.push_str("{\"file\":");
-        push_json_quoted(&mut json, &entry.file);
-        json.push_str(",\"line\":");
-        match entry.line {
-            Some(line) => {
-                let _ = write!(json, "{line}");
-            }
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"col\":");
-        match entry.col {
-            Some(col) => {
-                let _ = write!(json, "{col}");
-            }
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"snippet\":");
-        match &entry.snippet {
-            Some(snippet) => push_json_quoted(&mut json, snippet),
-            None => json.push_str("null"),
-        }
-        json.push_str(",\"label\":");
-        push_json_quoted(&mut json, entry.label);
-        json.push_str(",\"message\":");
-        push_json_quoted(&mut json, &entry.message);
-        json.push('}');
-    }
-    json.push_str("]}");
+    json.push_str("],\"entries\":");
+    push_entries_json(&mut json, &migration.entries);
+    json.push('}');
     println!("{json}");
 }
 
@@ -702,7 +666,7 @@ fn migrate_single_input(
 trait SourceTree {
     fn paths(&self) -> Vec<String>;
     fn contains(&self, path: &str) -> bool;
-    fn read_utf8(&mut self, path: &str) -> Result<String, String>;
+    fn read_utf8(&mut self, path: &str) -> Result<String, project::SourceError>;
 }
 
 struct ZipSource<'a, R: Read + Seek> {
@@ -719,9 +683,9 @@ impl<R: Read + Seek> SourceTree for ZipSource<'_, R> {
         self.index_map.contains_key(path)
     }
 
-    fn read_utf8(&mut self, path: &str) -> Result<String, String> {
+    fn read_utf8(&mut self, path: &str) -> Result<String, project::SourceError> {
         let Some(&idx) = self.index_map.get(path) else {
-            return Err("file not found in archive".to_owned());
+            return Err("file not found in archive".to_owned().into());
         };
         read_archive_utf8(self.archive, idx)
     }
@@ -740,11 +704,11 @@ impl SourceTree for MemorySource {
         self.files.contains_key(path)
     }
 
-    fn read_utf8(&mut self, path: &str) -> Result<String, String> {
+    fn read_utf8(&mut self, path: &str) -> Result<String, project::SourceError> {
         let Some(bytes) = self.files.get(path) else {
-            return Err("file not found in downloaded tree".to_owned());
+            return Err("file not found in downloaded tree".to_owned().into());
         };
-        String::from_utf8(bytes.clone()).map_err(|_| "file is not valid UTF-8".to_owned())
+        project::decode_source(bytes.clone())
     }
 }
 
@@ -795,9 +759,9 @@ fn strip_archive_root(entries: &[zip_read::ZipEntry]) -> Option<String> {
 fn read_archive_utf8<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     index: usize,
-) -> Result<String, String> {
+) -> Result<String, project::SourceError> {
     let bytes = archive.read_entry(index)?;
-    String::from_utf8(bytes).map_err(|_| "file is not valid UTF-8".to_owned())
+    project::decode_source(bytes)
 }
 
 fn build_crate_input_from_source<S: SourceTree>(

@@ -1,7 +1,7 @@
 // Non-intrusive stable release & Service Worker update helper for UnRattle Playground.
 // Privacy & offline guarantees:
 // - Never uploads user code, filenames, or telemetry.
-// - Automatic GitHub release checks run at most once per 6 hours, with a short timeout,
+// - Automatic same-origin release checks run at most once per 6 hours, with a short timeout,
 //   skip prereleases/drafts, silently ignore offline/rate-limit errors, and can be disabled
 //   or skipped per version in localStorage.
 // - Long-lived open tabs re-check the Service Worker when returning to focus or coming online
@@ -314,6 +314,7 @@ export function initPlaygroundUpdates({
 
       const res = await fetchLatestStable({
         timeoutMs: manual ? MANUAL_TIMEOUT_MS : AUTO_TIMEOUT_MS,
+        apiUrl: manual ? RELEASE_API_URL : './repository.json',
       });
 
       const now = Date.now();

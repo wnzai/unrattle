@@ -140,9 +140,9 @@ nav a:hover{color:var(--ink)}
 .row.wrap{white-space:pre-wrap;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .row.ctx{color:var(--cm)}
 .row s{text-decoration:none}
-.row i{position:absolute;left:.7rem;width:1.35rem;text-align:right;font-style:normal;color:var(--faint);opacity:.75;user-select:none}
+.row i{position:absolute;left:.7rem;width:1.35rem;text-align:right;font-style:normal;color:var(--mut);user-select:none}
 .locked .row.lock{color:var(--bad)}
-.locked .row.shed{opacity:.62}
+.locked .row.shed{color:var(--mut)}
 .locked .row.shed s{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--fg) 48%,transparent)}
 .locked .row.pin{background:var(--bad-soft);color:var(--bad);box-shadow:inset 2px 0 0 var(--bad)}
 .locked .row.pin i{color:var(--bad);opacity:1;font-weight:700}
@@ -182,7 +182,6 @@ nav a:hover{color:var(--ink)}
 .scenes button:hover{color:var(--ink);border-color:var(--ink);transform:translateY(-1px)}
 .scenes button:active{transform:translateY(0)}
 .scenes button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.scenes button span{opacity:.68}
 .scenes button::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .scenes li:nth-child(2) button::before{background:var(--acc)}
 .scenes li:nth-child(3) button::before{background:var(--bad)}

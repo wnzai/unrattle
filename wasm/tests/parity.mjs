@@ -103,6 +103,23 @@ for (const input of inputs) {
     if (reportRejected !== entryRejected) {
       problems.push(`rejected entries ${entryRejected} vs MIGRATION.md ${reportRejected}`);
     }
+    // Verify CLI --json entries and readiness match WASM byte-for-byte (including col, snippet, suggestion).
+    const jsonOut = path.join(tmp, 'json-out');
+    const jsonArgs = ['convert', input, '--out', jsonOut, '--json', ...(mode === 'strict' ? [] : [`--${mode}`])];
+    const jsonRun = spawnSync(cli, jsonArgs, { encoding: 'utf8' });
+    if ((jsonRun.status === 0) !== result.write) {
+      problems.push(`--json exit ${jsonRun.status} vs write ${result.write}`);
+    } else if (jsonRun.stderr.length > 0) {
+      problems.push(`--json wrote unexpected stderr: ${jsonRun.stderr.slice(0, 120)}`);
+    } else {
+      const cliJson = JSON.parse(jsonRun.stdout);
+      if (JSON.stringify(cliJson.entries) !== JSON.stringify(result.entries)) {
+        problems.push('--json entries differ from WASM');
+      }
+      if (JSON.stringify(cliJson.readiness) !== JSON.stringify(result.readiness)) {
+        problems.push('--json readiness differs from WASM');
+      }
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     if (problems.length) failures.push(`${input} [${mode}]: ${problems.join('; ')}`);
   }

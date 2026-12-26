@@ -2012,3 +2012,108 @@ fn local_zip_input_reports_extract_and_playground_hint_without_modifying_file() 
         assert_eq!(fs::read(&archive).unwrap(), original, "{name}");
     }
 }
+
+#[test]
+fn cfg_test_raw_ident_doc_checked_and_keyword_pkg_compile_clippy_clean_with_suggestions() {
+    let tmp = Scratch::new();
+
+    // 1. #[cfg(test)] non-ASCII module + raw-ident module `mod r#match;` + doc-commented --checked contract.
+    let crate_dir = tmp.0.join("match");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    fs::write(
+        crate_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nmod r#match;\n#[cfg(test)]\nmod テスト;\n\n/// Documented function with checked contract.\nfn only_seven(x: u8) -> u8\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{\n    x\n}\n\nfn main() {\n    assert_eq!(only_seven(7) + r#match::val(), 10);\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/match.rt"),
+        "pub fn val() -> u8 {\n    3\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/テスト.rt"),
+        "#[test]\nfn works() {\n    assert_eq!(super::only_seven(7), 7);\n}\n",
+    )
+    .unwrap();
+
+    let out = tmp.0.join("match-out");
+    let json_run = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            crate_dir.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--checked",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(json_run.clone());
+    let stdout = String::from_utf8_lossy(&json_run.stdout);
+    assert!(
+        stdout.contains("\"write\":true")
+            && stdout.contains("\"suggestion\":")
+            && stdout.contains("E0754"),
+        "{stdout}"
+    );
+    // Keyword crate name `match` falls back safely to `migrated-rattle`.
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    assert!(
+        manifest.contains("name = \"migrated-rattle\""),
+        "{manifest}"
+    );
+    let main_rs = fs::read_to_string(out.join("src/main.rs")).unwrap();
+    assert!(main_rs.contains("#[path = \"テスト.rs\"]"), "{main_rs}");
+    let report = fs::read_to_string(out.join("MIGRATION.md")).unwrap();
+    assert!(report.contains("fix: "), "{report}");
+    cargo_clippy_or_check(&out);
+    success(cargo(&out, "test", &[]));
+    success(cargo(&out, "run", &["--quiet"]));
+
+    // 2. Missing #[cfg(test)] out-of-line module must be rejected with col, snippet, and suggestion.
+    let bad_test_dir = tmp.0.join("missing_cfg_test");
+    fs::create_dir_all(bad_test_dir.join("src")).unwrap();
+    fs::write(
+        bad_test_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\n#[cfg(test)]\nmod missing_tests;\nfn main() {}\n",
+    )
+    .unwrap();
+    let bad_out = tmp.0.join("missing_cfg_test-out");
+    let bad_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            bad_test_dir.to_str().unwrap(),
+            "--out",
+            bad_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad_json.status.code(), Some(1));
+    assert!(!bad_out.exists());
+    let bad_stdout = String::from_utf8_lossy(&bad_json.stdout);
+    assert!(
+        bad_stdout.contains("\"line\":3")
+            && bad_stdout.contains("\"col\":5")
+            && bad_stdout.contains("\"snippet\":\"mod missing_tests;\"")
+            && bad_stdout.contains("\"suggestion\":\"Add `src/missing_tests.rt`"),
+        "{bad_stdout}"
+    );
+}
+
+#[test]
+fn invalid_source_utf8_reports_the_first_bad_line_and_recovery() {
+    let scratch = Scratch::new();
+    let input = scratch.0.join("bad.rt");
+    let mut bytes = b"// valid\r\n".repeat(67);
+    bytes.extend_from_slice(b"// \xff\n// \xff");
+    fs::write(&input, bytes).unwrap();
+    let result = migrate(&input, &scratch.0.join("output"), None);
+    assert!(!result.status.success());
+    let diagnostics = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostics.contains("bad.rt:68"), "{diagnostics}");
+    assert!(
+        diagnostics.contains("Re-save the file as UTF-8"),
+        "{diagnostics}"
+    );
+}
