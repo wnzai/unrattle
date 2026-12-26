@@ -257,6 +257,13 @@ try {
     `#![dialect(Rust)]\ntrait Val { const N: u32 = 1; }\nimpl Val for u32 {}\nfn f() -> [bool; 130] {\n    [${Array.from({ length: 130 }, (_, i) => `<u32 as Val>::N < ${i}`).join(', ')}]\n}\nfn main() { assert!(f()[2]); }\n`,
     { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] },
   );
+  addDir('multi_file_readiness_order', {
+    'BUILD.bazel': 'program_test(name = "multi", debug_assertions = False)\n',
+    'src/main.rt': '#![dialect(Rust)]\nmod clean;\nmod bad;\nfn main() { let _ = clean::val(); bad::run(); }\n',
+    'src/clean.rs': 'pub fn val() -> u8 { 7 }\n',
+    'src/bad.rt': '#[total]\npub fn run() { let _ = unsafe { 1u8 }; }\n',
+    'specs/spec.antt': 'theorem t : True\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;

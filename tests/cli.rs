@@ -2558,3 +2558,73 @@ fn pr57_review_regressions_stack_flat_shebang_docs_async_and_pipe() {
     success(cargo(&r2_flat_out, "check", &["--all-targets"]));
     success(cargo(&r2_flat_out, "run", &["--quiet"]));
 }
+
+#[test]
+fn cli_json_multi_file_readiness_severity_cols_and_deterministic_ordering() {
+    let tmp = Scratch::new();
+    let crate_dir = tmp.0.join("multi_readiness");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    fs::create_dir_all(crate_dir.join("specs")).unwrap();
+    fs::write(
+        crate_dir.join("BUILD.bazel"),
+        "program_test(name = \"multi\", debug_assertions = False)\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nmod clean;\nmod bad;\nfn main() { let _ = clean::val(); bad::run(); }\n",
+    )
+    .unwrap();
+    fs::write(crate_dir.join("src/clean.rs"), "pub fn val() -> u8 { 7 }\n").unwrap();
+    fs::write(
+        crate_dir.join("src/bad.rt"),
+        "#[total]\npub fn run() { let _ = unsafe { 1u8 }; }\n",
+    )
+    .unwrap();
+    fs::write(crate_dir.join("specs/spec.antt"), "theorem t : True\n").unwrap();
+
+    let out = tmp.0.join("audit-out");
+    let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            crate_dir.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--audit",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(res.clone());
+    assert!(res.stderr.is_empty());
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert!(
+        stdout.contains("\"severity\":\"blocker\"")
+            && stdout.contains("\"severity\":\"review\"")
+            && stdout.contains("\"compatible_files\":1")
+            && stdout.contains("\"review_files\":1")
+            && stdout.contains(
+                "{\"file\":\"src/clean.rs\",\"status\":\"compatible\",\"blockers\":0,\"reviews\":0}"
+            )
+            && stdout.contains(
+                "{\"file\":\"src/main.rt\",\"status\":\"review\",\"blockers\":0,\"reviews\":1}"
+            )
+            && stdout.contains(
+                "{\"file\":\"src/bad.rt\",\"status\":\"blocked\",\"blockers\":2,\"reviews\":0}"
+            )
+            && stdout.contains("## Compatible files (no edits needed)")
+            && stdout.contains("\"file\":\"BUILD.bazel\",\"line\":1,\"col\":30"),
+        "{stdout}"
+    );
+    // Canonical order in entries: BUILD.bazel appears before specs/spec.antt, which appears before src/bad.rt.
+    let pos_bazel = stdout.find("\"file\":\"BUILD.bazel\",\"line\":1").unwrap();
+    let pos_antt = stdout
+        .find("\"file\":\"specs/spec.antt\",\"line\":1")
+        .unwrap();
+    let pos_bad = stdout.find("\"file\":\"src/bad.rt\",\"line\":1").unwrap();
+    let pos_main = stdout.find("\"file\":\"src/main.rt\",\"line\":1").unwrap();
+    assert!(
+        pos_bazel < pos_antt && pos_antt < pos_bad && pos_bad < pos_main,
+        "{stdout}"
+    );
+}

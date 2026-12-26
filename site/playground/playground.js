@@ -351,22 +351,92 @@ async function loadConverter() {
 // ---------- highlighting ----------
 const KEYWORDS = new Set('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while requires ensures ghost'.split(' '));
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-function highlightLine(line) {
+function colSpanInLine(line, colPin) {
+  if (!Number.isInteger(colPin) || colPin < 1 || !line.length) return null;
+  let col = 1;
+  let idx = 0;
+  while (idx < line.length && col < colPin) {
+    idx += line.codePointAt(idx) > 0xffff ? 2 : 1;
+    col++;
+  }
+  if (idx >= line.length) return null;
+  const rest = line.slice(idx);
+  let end = idx + (line.codePointAt(idx) > 0xffff ? 2 : 1);
+  const attr = /^#!?\[[^\]]*\]/.exec(rest);
+  if (attr) {
+    end = idx + Math.min(attr[0].length, 40);
+  } else {
+    const pin = /^&pin\b/.exec(rest);
+    if (pin) end = idx + pin[0].length;
+    else {
+      const word = /^[A-Za-z0-9_\u0080-\uffff]+/.exec(rest);
+      if (word) end = idx + word[0].length;
+    }
+  }
+  return [idx, end];
+}
+function highlightLine(line, colPin = null) {
+  const span = colSpanInLine(line, colPin);
+  let pos = 0;
   return line.replace(/(\/\/.*$)|(\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"?)|(#!?\[[^\]]*\]?)|([A-Za-z_][A-Za-z0-9_]*)|([^A-Za-z_"#/]+|.)/g,
-    (m, lc, bc, st, at, id, other) => {
-      if (lc || bc) return `<span class="cm">${escape(m)}</span>`;
-      if (st) return `<span class="st">${escape(m)}</span>`;
-      if (at) return `<span class="at">${escape(m)}</span>`;
-      if (id) return KEYWORDS.has(id) ? `<span class="kw">${id}</span>` : id;
-      return escape(m);
+    (m, lc, bc, st, at, id) => {
+      const start = pos;
+      const end = pos + m.length;
+      pos = end;
+      const cls = (lc || bc) ? 'cm' : st ? 'st' : at ? 'at' : (id && KEYWORDS.has(id)) ? 'kw' : '';
+      const wrap = (text, pinned) => {
+        const inner = cls ? `<span class="${cls}">${escape(text)}</span>` : escape(text);
+        return pinned ? `<span class="col-target" data-col="${colPin}">${inner}</span>` : inner;
+      };
+      if (!span || end <= span[0] || start >= span[1]) return wrap(m, false);
+      let out = '';
+      if (start < span[0]) out += wrap(m.slice(0, span[0] - start), false);
+      const midStart = Math.max(start, span[0]) - start;
+      const midEnd = Math.min(end, span[1]) - start;
+      out += wrap(m.slice(midStart, midEnd), true);
+      if (end > span[1]) out += wrap(m.slice(span[1] - start), false);
+      return out;
     });
+}
+function renderSourceJumpBar() {
+  const bar = $('source-jump-bar');
+  if (!bar) return;
+  const sel = state.selectedProblem;
+  if (!sel || sel.file !== state.current) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  const isReview = sel.label !== 'rejected';
+  const tagText = sel.label === 'rejected'
+    ? (t().tagBlocker || 'blocker')
+    : sel.label === 'lowered'
+      ? (t().tagLowered || 'lowered')
+      : (t().tagRetained || 'retained');
+  const loc = `${sel.file}:${sel.line ?? '-'}${Number.isInteger(sel.col) && sel.col > 0 ? ':' + sel.col : ''}`;
+  const msg = isReview ? sel.message : diagnostic(sel.message);
+  const hasFix = typeof sel.suggestion === 'string' && sel.suggestion.trim().length > 0;
+  const fixHeading = isReview ? (t().nextLabel || 'Next') : (t().fixLabel || 'Fix');
+  const fixHtml = hasFix
+    ? `<span class="sjb-fix"><span class="sjb-fix-label">${escape(fixHeading)}</span>${escape(sel.suggestion)}</span>`
+    : '';
+  const copyFixBtn = hasFix
+    ? `<button type="button" id="sjb-copy-fix" class="sjb-btn">${escape(t().copyFix || 'Copy fix')}</button>`
+    : '';
+  bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
+  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span><b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {
   const lines = text.split('\n');
+  const selected = state.selectedProblem;
+  const pinLine = selected?.file === state.current ? selected.line : null;
+  const pinCol = selected?.file === state.current ? selected.col : null;
   $('highlight').innerHTML = lines.map((line, i) => {
     const n = i + 1;
     const cls = badLines.has(n) ? ' bad' : changedLines.has(n) ? ' changed' : '';
-    return `<span class="ln${cls}" data-line="${n}">${highlightLine(line) || ' '}</span>`;
+    const html = highlightLine(line, n === pinLine ? pinCol : null);
+    return `<span class="ln${cls}" data-line="${n}">${html || ' '}</span>`;
   }).join('');
   $('gutter').innerHTML = lines.map((_, i) => {
     const n = i + 1;
@@ -378,8 +448,14 @@ function render(text, badLines, changedLines = new Set()) {
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
-  const selected = state.selectedProblem;
   if (selected?.file === state.current) markJump('highlight', 'gutter', selected.line);
+  renderSourceJumpBar();
+}
+function renderCurrentSource() {
+  const entries = state.result?.entries ?? [];
+  const bad = new Set(entries.filter((e) => e.label === 'rejected' && e.file === state.current).map((e) => e.line));
+  const changed = new Set(entries.filter((e) => e.label === 'lowered' && e.file === state.current).map((e) => e.line));
+  render(state.files[state.current] ?? '', bad, changed);
 }
 
 // ---------- conversion ----------
@@ -529,7 +605,7 @@ function renderProblemsAndReadiness() {
   }
 
   const indices = new Map(r.entries.map((e, i) => [e, i]));
-  const grouped = [...active].sort((a, b) => a.file.localeCompare(b.file) || ((a.line ?? 0) - (b.line ?? 0)) || ((a.col ?? 0) - (b.col ?? 0)));
+  const grouped = [...active];
   problemSuggestions = new Map();
   let prevFile = null;
   $('problems').innerHTML = grouped.map((e, idx) => {
@@ -933,6 +1009,34 @@ function flash(message) {
   status.textContent = message;
   status.className = 'status ok';
 }
+function announce(message) {
+  const toast = $('toast');
+  if (!toast) return;
+  toast.textContent = '';
+  requestAnimationFrame(() => { toast.textContent = message; });
+}
+function flashButton(btn, message, ok = true) {
+  if (message) announce(message);
+  if (!btn) return;
+  if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+  clearTimeout(Number(btn.dataset.flashTimer || 0));
+  btn.textContent = ok ? '✓' : '×';
+  btn.classList.toggle('copied', ok);
+  btn.dataset.flashTimer = String(setTimeout(() => {
+    if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+    delete btn.dataset.origLabel;
+    btn.classList.remove('copied');
+  }, 1300));
+}
+function downloadText(filename, content, mime = 'text/markdown;charset=utf-8') {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
 
 function enableImports() {
   let request = 0;
@@ -1138,7 +1242,7 @@ function consumePendingReloadState() {
 const android = window.UnRattleAndroid;
 async function main() {
   if (android) {
-    for (const el of document.querySelectorAll('#url, #folder, #sample, #share, [type=submit], .privacy, footer a, #recovery a')) el.hidden = true;
+    for (const el of document.querySelectorAll('#url, #folder, #sample, #share, #export-report, [type=submit], .privacy, footer a, #recovery a')) el.hidden = true;
     $('single').removeAttribute('accept');
     document.querySelector('.brand').removeAttribute('href');
   }
@@ -1340,6 +1444,18 @@ async function main() {
     document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     showOutput(true);
   }));
+  document.querySelector('.tabs')?.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const visibleTabs = [...document.querySelectorAll('.tabs [data-tab]')].filter((el) => getComputedStyle(el).display !== 'none');
+    const idx = visibleTabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? visibleTabs.length - 1
+      : (idx + (e.key === 'ArrowRight' ? 1 : -1) + visibleTabs.length) % visibleTabs.length;
+    visibleTabs[next].focus();
+    visibleTabs[next].click();
+  });
   matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
     if (!event.matches && state.tab === 'source') $('tab-rust').click();
   });
@@ -1366,8 +1482,21 @@ async function main() {
   }
   function focusSourceLine(lineNum, colNum) {
     const safeLine = Number.parseInt(lineNum, 10) || 1;
+    renderCurrentSource();
     markJump('highlight', 'gutter', safeLine, true);
-    $('highlight').querySelector('.jump-target')?.classList.add('jump-pulse');
+    const lineEl = $('highlight').querySelector('.jump-target');
+    lineEl?.classList.add('jump-pulse');
+    const colEl = lineEl?.querySelector('.col-target');
+    if (colEl) {
+      const editor = document.querySelector('#source-pane .editor');
+      if (editor) {
+        const edRect = editor.getBoundingClientRect();
+        const colRect = colEl.getBoundingClientRect();
+        if (colRect.left < edRect.left + 64 || colRect.right > edRect.right - 24) {
+          editor.scrollLeft += (colRect.left - edRect.left) - Math.max(64, edRect.width * 0.3);
+        }
+      }
+    }
     const input = $('input');
     if (input) {
       const pos = lineColToOffset(input.value, safeLine, colNum);
@@ -1416,6 +1545,41 @@ async function main() {
       focusOutputLine();
     });
   }
+  $('source-jump-bar')?.addEventListener('click', async (e) => {
+    if (e.target.closest('#sjb-dismiss')) {
+      state.selectedProblem = null;
+      document.querySelectorAll('#problems li.selected').forEach((el) => {
+        el.classList.remove('selected');
+        el.removeAttribute('aria-current');
+      });
+      renderCurrentSource();
+      showOutput();
+      return;
+    }
+    if (e.target.closest('#sjb-back')) {
+      if (matchMedia('(max-width: 860px)').matches) $('tab-rust').click();
+      document.querySelector('#problems li.selected')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const copyBtn = e.target.closest('#sjb-copy-fix');
+    if (copyBtn && state.selectedProblem?.suggestion) {
+      try {
+        await navigator.clipboard.writeText(state.selectedProblem.suggestion);
+        flashButton(copyBtn, t().copiedFix || t().copied, true);
+      } catch {
+        flashButton(copyBtn, t().copyError, false);
+      }
+    }
+  });
+  $('copy-source')?.addEventListener('click', async () => {
+    const text = state.files[state.current] ?? '';
+    try {
+      await navigator.clipboard.writeText(text);
+      flashButton($('copy-source'), t().copiedSource || t().copied, true);
+    } catch {
+      flashButton($('copy-source'), t().copyError, false);
+    }
+  });
   $('problems').addEventListener('click', async (e) => {
     const copyBtn = e.target.closest('button.entry-fix-copy');
     if (copyBtn) {
@@ -1424,16 +1588,9 @@ async function main() {
       if (!fixText) return;
       try {
         await navigator.clipboard.writeText(fixText);
-        const orig = copyBtn.textContent;
-        copyBtn.textContent = '✓';
-        copyBtn.classList.add('copied');
-        flash(t().copiedFix || t().copied);
-        setTimeout(() => {
-          copyBtn.textContent = orig;
-          copyBtn.classList.remove('copied');
-        }, 1200);
+        flashButton(copyBtn, t().copiedFix || t().copied, true);
       } catch {
-        flash(t().copyError);
+        flashButton(copyBtn, t().copyError, false);
       }
       return;
     }
@@ -1461,11 +1618,28 @@ async function main() {
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
     const md = computeReadiness(state.result).markdown || state.result.report;
-    try { await navigator.clipboard.writeText(md); flash(t().copiedReport); } catch { flash(t().copyError); }
+    try {
+      await navigator.clipboard.writeText(md);
+      flashButton($('copy-report'), t().copiedReport, true);
+    } catch {
+      flashButton($('copy-report'), t().copyError, false);
+    }
+  });
+  $('export-report')?.addEventListener('click', () => {
+    if (!state.result) return;
+    const md = computeReadiness(state.result).markdown || state.result.report;
+    const filename = `${safeArchiveRoot(state.name)}-readiness.md`;
+    downloadText(filename, md);
+    flashButton($('export-report'), `${t().exportedReport || t().downloaded} ${filename}`, true);
   });
   $('copy').addEventListener('click', async () => {
     const text = $('out').textContent;
-    try { await navigator.clipboard.writeText(text); flash(t().copied); } catch { flash(t().copyError); }
+    try {
+      await navigator.clipboard.writeText(text);
+      flashButton($('copy'), t().copied, true);
+    } catch {
+      flashButton($('copy'), t().copyError, false);
+    }
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
@@ -1490,11 +1664,16 @@ async function main() {
       return;
     }
     downloadZip(`${root}.zip`, entries);
-    flash(`${t().downloaded} ${root}.zip`);
+    announce(`${t().downloaded} ${root}.zip`);
   });
   $('share').addEventListener('click', async () => {
     history.replaceState(null, '', encodeState());
-    try { await navigator.clipboard.writeText(location.href); flash(t().shared); } catch { flash(t().shareFallback); }
+    try {
+      await navigator.clipboard.writeText(location.href);
+      flashButton($('share'), t().shared, true);
+    } catch {
+      flashButton($('share'), t().shareFallback, false);
+    }
   });
   window.addEventListener('hashchange', () => {
     const s = decodeHash();

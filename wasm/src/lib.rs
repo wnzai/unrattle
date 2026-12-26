@@ -668,4 +668,45 @@ mod tests {
             assert!(res.contains("\"write\":true"), "{label}: {res}");
         }
     }
+
+    #[test]
+    fn wasm_emits_severity_per_file_readiness_and_deterministic_order() {
+        let items = [
+            ("specs/spec.antt", "theorem t : True\n"),
+            ("src/clean.rs", "pub fn val() -> u8 { 7 }\n"),
+            (
+                "src/bad.rt",
+                "#[total]\npub fn run() { let _ = unsafe { 1u8 }; }\n",
+            ),
+            (
+                "src/main.rt",
+                "#![dialect(Rust)]\nmod clean;\nmod bad;\nfn main() { let _ = clean::val(); bad::run(); }\n",
+            ),
+        ];
+        let pairs_fwd: Vec<String> = items
+            .iter()
+            .flat_map(|&(p, t)| [p.to_owned(), t.to_owned()])
+            .collect();
+        let pairs_rev: Vec<String> = items
+            .iter()
+            .rev()
+            .flat_map(|&(p, t)| [p.to_owned(), t.to_owned()])
+            .collect();
+        let bazel = Some("program_test(name = \"multi\", debug_assertions = False)\n".to_owned());
+        let fwd = migrate_json(&pairs_fwd, true, "multi", bazel.clone(), "audit").unwrap();
+        let rev = migrate_json(&pairs_rev, true, "multi", bazel, "audit").unwrap();
+        assert_eq!(
+            fwd, rev,
+            "WASM JSON must be byte-identical regardless of input file order"
+        );
+        assert!(
+            fwd.contains("\"severity\":\"blocker\"")
+                && fwd.contains("\"severity\":\"review\"")
+                && fwd.contains("\"compatible_files\":1")
+                && fwd.contains("\"review_files\":1")
+                && fwd.contains("{\"file\":\"src/clean.rs\",\"status\":\"compatible\",\"blockers\":0,\"reviews\":0}")
+                && fwd.contains("\"file\":\"BUILD.bazel\",\"line\":1,\"col\":30"),
+            "{fwd}"
+        );
+    }
 }

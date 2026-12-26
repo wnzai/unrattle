@@ -417,7 +417,7 @@ fn migrate(
             None => default_out_for_name(&default_name)?,
         };
         let tree = github::download_tree(&owner, &repo, &git_ref, &subdir)?;
-        return migrate_fetched_tree(tree, &default_name, &out, mode, action);
+        return migrate_fetched_tree_with_opts(tree, &default_name, &out, mode, action, opts);
     }
 
     if let Some(github::Target::Archive {
@@ -438,7 +438,15 @@ fn migrate(
         let temp = github::download_archive_for_repo(&owner, &repo, &zip_url)?;
         let file = temp.open()?;
         let mut archive = ZipArchive::open(file, Limits::default()).map_err(Failure)?;
-        return migrate_archive(&mut archive, None, &default_name, &out, mode, action);
+        return migrate_archive_with_opts(
+            &mut archive,
+            None,
+            &default_name,
+            &out,
+            mode,
+            action,
+            opts,
+        );
     }
 
     let (source, remote_file_url) = match &remote {
@@ -1047,7 +1055,10 @@ impl Drop for TempDirGuard {
 fn first_blocker_summary(migration: &project::Migration) -> String {
     if let Some(entry) = migration.entries.iter().find(|e| e.label == "rejected") {
         let line = entry.line.unwrap_or(1);
-        return format!("{}:{}: {}", entry.file, line, entry.message);
+        return match entry.col {
+            Some(col) => format!("{}:{}:{}: {}", entry.file, line, col, entry.message),
+            None => format!("{}:{}: {}", entry.file, line, entry.message),
+        };
     }
     for line in migration.report.lines() {
         let trimmed = line.trim();
@@ -1066,6 +1077,7 @@ fn resolve_in_archive_symlink(link_path: &str, target: &str) -> Option<String> {
     github::resolve_relative_symlink(link_path, target)
 }
 
+#[cfg(test)]
 pub(crate) fn migrate_fetched_tree(
     tree: github::FetchedTree,
     default_name: &str,
@@ -1073,13 +1085,32 @@ pub(crate) fn migrate_fetched_tree(
     mode: Mode,
     action: Option<&str>,
 ) -> Result<bool, Failure> {
+    migrate_fetched_tree_with_opts(
+        tree,
+        default_name,
+        out,
+        mode,
+        action,
+        ConvertOpts::default(),
+    )
+}
+
+fn migrate_fetched_tree_with_opts(
+    tree: github::FetchedTree,
+    default_name: &str,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+    opts: ConvertOpts,
+) -> Result<bool, Failure> {
     if tree.files.is_empty() {
         return Err(Failure("no source files found in GitHub directory".into()));
     }
     let mut source = MemorySource { files: tree.files };
-    migrate_source_tree(&mut source, default_name, out, mode, action)
+    migrate_source_tree(&mut source, default_name, out, mode, action, opts)
 }
 
+#[cfg(test)]
 pub(crate) fn migrate_archive<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     subdir: Option<&str>,
@@ -1087,6 +1118,26 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
     out: &Path,
     mode: Mode,
     action: Option<&str>,
+) -> Result<bool, Failure> {
+    migrate_archive_with_opts(
+        archive,
+        subdir,
+        default_name,
+        out,
+        mode,
+        action,
+        ConvertOpts::default(),
+    )
+}
+
+fn migrate_archive_with_opts<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    subdir: Option<&str>,
+    default_name: &str,
+    out: &Path,
+    mode: Mode,
+    action: Option<&str>,
+    opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let root_prefix = strip_archive_root(archive.entries()).unwrap_or_default();
     let subdir_prefix = subdir.map(|s| format!("{}/", s.trim_matches('/')));
@@ -1156,7 +1207,7 @@ pub(crate) fn migrate_archive<R: Read + Seek>(
     }
 
     let mut source = ZipSource { archive, index_map };
-    migrate_source_tree(&mut source, default_name, out, mode, action)
+    migrate_source_tree(&mut source, default_name, out, mode, action, opts)
 }
 
 fn migrate_source_tree<S: SourceTree>(
@@ -1165,6 +1216,7 @@ fn migrate_source_tree<S: SourceTree>(
     out: &Path,
     mode: Mode,
     action: Option<&str>,
+    opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let all_paths = source.paths();
 
@@ -1244,7 +1296,7 @@ fn migrate_source_tree<S: SourceTree>(
         let package = project::package_name(Some(default_name));
         let empty = BTreeSet::new();
         let data = build_crate_input_from_source(source, &all_paths, "", package, &empty)?;
-        return migrate_single_input(data, out, mode, action, ConvertOpts::default());
+        return migrate_single_input(data, out, mode, action, opts);
     }
 
     // Multi-crate repository / directory batch conversion.

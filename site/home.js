@@ -686,9 +686,21 @@ const translations = {
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
-    const label = button.innerHTML;
-    try { await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent); button.textContent = '✓'; } catch { button.textContent = '×'; }
-    setTimeout(() => { button.innerHTML = label; }, 1400);
+    if (!button.dataset.origLabel) button.dataset.origLabel = button.textContent;
+    clearTimeout(Number(button.dataset.copyTimer || 0));
+    try {
+      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+      button.textContent = '✓';
+      button.classList.add('copied');
+    } catch {
+      button.textContent = '×';
+      button.classList.remove('copied');
+    }
+    button.dataset.copyTimer = String(setTimeout(() => {
+      if (button.dataset.origLabel) button.textContent = button.dataset.origLabel;
+      delete button.dataset.origLabel;
+      button.classList.remove('copied');
+    }, 1400));
   });
 }
 
