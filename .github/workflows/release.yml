@@ -151,9 +151,9 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - **Case-insensitive output target collision guard (#66):** track case-folded output paths (`destinations_ci`) across converted Rust targets and `#[path]` extra files so inputs differing only by letter case (e.g., `src/Foo.rt` + `src/foo.rt` or `src/Foo.rt` + `src/foo.rs`) are rejected at `file:1:1` with a concrete rename/remove `Fix:` suggestion instead of silently overwriting each other on macOS and Windows.
-          - **Symlinked subdirectory & broken source symlink diagnostics (#66):** reject symlinked subdirectories inside an input crate (including directory loops and external directory symlinks) with `<path>:1:` location and recovery guidance instead of silently skipping them, and add actionable recovery steps to broken `.rt` / `.rs` / `.antt` source symlink errors.
-          - **WASM parity & regression coverage (#66):** aligned case-collision diagnostics across CLI and WebAssembly Playground with unit, archive, CLI, and WASM regression tests.
+          - **GitHub mid-transfer drop & proxy tunnel failure hardening:** always fail when `curl` exits non-zero even if partial bytes or proxy `200 Connection Established` headers were already buffered, and reject orphan interim/proxy headers in `parse_http_response`, preventing mid-transfer drops during GitHub `/tree/` or `/blob/` imports from silently converting empty or truncated files.
+          - **Actionable next-step guidance on network & proxy failures:** include clear recovery steps (`Next: check your network or proxy (HTTPS_PROXY) settings and retry, or convert a local checkout.`) on GitHub request, proxy, timeout, and archive download failures without creating partial output projects.
+          - **Regression tests:** added mock-server and parser tests in `src/github.rs` covering orphan proxy/interim headers, mid-transfer truncated bodies, timeouts, and `/tree/` raw-download disconnects.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
