@@ -2866,21 +2866,18 @@ fn analyze_build_bazel(
                             if next_trimmed.is_empty() {
                                 continue;
                             }
-                            if let Some(close_pos) = bazel_find_bracket_close(next_code) {
-                                list = next_code[..=close_pos].trim().to_owned();
-                                let after = next_code[close_pos + 1..].trim_start();
-                                let after = after.strip_prefix(',').unwrap_or(after).trim();
-                                if !after.is_empty() && after != ")" {
-                                    trailing = Some((after, index + 1, lines[index]));
+                            let mut parts = bazel_line_clauses(next_trimmed).into_iter();
+                            if let Some(first) = parts.next() {
+                                list = first.to_owned();
+                                for rest_clause in parts {
+                                    pending_clauses.push_back((
+                                        rest_clause,
+                                        index + 1,
+                                        lines[index],
+                                    ));
                                 }
-                            } else {
-                                list = next_trimmed.to_owned();
                             }
                         }
-                    } else if list.starts_with('[')
-                        && let Some(close_pos) = bazel_find_bracket_close(&list)
-                    {
-                        list.truncate(close_pos + 1);
                     }
                     if list.starts_with('[') && bazel_find_bracket_close(&list).is_none() {
                         while index + 1 < lines.len() {
@@ -2888,15 +2885,38 @@ fn analyze_build_bazel(
                             let next_code = bazel_strip_comment(lines[index]);
                             update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
                             if let Some(close_pos) = bazel_find_bracket_close(next_code) {
-                                let head = next_code[..=close_pos].trim();
-                                if !head.is_empty() {
-                                    list.push(' ');
-                                    list.push_str(head);
-                                }
                                 let after = next_code[close_pos + 1..].trim_start();
-                                let after = after.strip_prefix(',').unwrap_or(after).trim();
-                                if !after.is_empty() && after != ")" {
-                                    trailing = Some((after, index + 1, lines[index]));
+                                if after.is_empty()
+                                    || after.starts_with(',')
+                                    || after.starts_with(')')
+                                {
+                                    let head = next_code[..=close_pos].trim();
+                                    if !head.is_empty() {
+                                        list.push(' ');
+                                        list.push_str(head);
+                                    }
+                                    let rest = after.strip_prefix(',').unwrap_or(after).trim();
+                                    if !rest.is_empty() && rest != ")" {
+                                        trailing = Some((rest, index + 1, lines[index]));
+                                    }
+                                } else {
+                                    // Keep non-delimiter continuations after `]` (e.g.
+                                    // `] + [":ext"]` or `] + select(...)`) attached to `list`
+                                    // up to the first top-level comma so external deps are
+                                    // never silently dropped.
+                                    let mut parts =
+                                        bazel_line_clauses(next_code.trim()).into_iter();
+                                    if let Some(first) = parts.next() {
+                                        list.push(' ');
+                                        list.push_str(first);
+                                        for rest_clause in parts {
+                                            pending_clauses.push_back((
+                                                rest_clause,
+                                                index + 1,
+                                                lines[index],
+                                            ));
+                                        }
+                                    }
                                 }
                                 break;
                             }
@@ -3913,6 +3933,48 @@ rattle_library(
         assert_eq!(analyzed4.findings[0].0, 5);
         assert_eq!(analyzed4.findings[0].1, Some(8));
         assert_eq!(analyzed4.findings[0].2, Disposition::Lowered);
+
+        // Bazel list concatenations (`+ [":external_dep"]`, `+ select(...)`) after `]` must
+        // never be silently truncated or ignored (single-line, multi-line, and next-line).
+        for (label, bazel) in [
+            (
+                "single_line_concat",
+                "rattle_library(\n    name = \"c1\",\n    deps = [\"//library/std\"] + [\":external_dep\"],\n)\n",
+            ),
+            (
+                "multi_line_concat",
+                "rattle_library(\n    name = \"c2\",\n    deps = [\n        \"//library/std\",\n    ] + [\":external_dep\"],\n)\n",
+            ),
+            (
+                "next_line_select",
+                "rattle_library(\n    name = \"c3\",\n    deps =\n        [\"//library/std\"] + select({\"//conditions:default\": [\":ext\"]}),\n)\n",
+            ),
+        ] {
+            let res = super::analyze_build_bazel(Some(bazel), false, &none);
+            assert!(
+                res.findings.iter().any(|(_, _, d, msg, _)| {
+                    *d == Disposition::Rejected && msg.contains("Bazel deps require manual")
+                }),
+                "{label}: expected Bazel deps rejection, got {:?}",
+                res.findings
+            );
+        }
+
+        // Combined: multi-line concat followed by another attribute on the same closing line
+        // rejects BOTH the concatenated deps AND the trailing attribute.
+        let concat_and_trailing = "rattle_library(\n    name = \"c4\",\n    deps = [\n        \"//library/std\",\n    ] + [\":external_dep\"], debug_assertions = False,\n)\n";
+        let res_both = super::analyze_build_bazel(Some(concat_and_trailing), false, &none);
+        assert!(
+            res_both
+                .findings
+                .iter()
+                .any(|(_, _, d, m, _)| *d == Disposition::Rejected && m.contains("Bazel deps"))
+                && res_both.findings.iter().any(|(line, _, d, m, _)| {
+                    *line == 5 && *d == Disposition::Rejected && m.contains("debug_assertions")
+                }),
+            "{:?}",
+            res_both.findings
+        );
     }
 
     #[test]

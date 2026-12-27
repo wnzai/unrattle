@@ -4824,32 +4824,51 @@ fn main() -> u8 {
 
     #[test]
     fn worker_b_regressions_cfg_attr_depth_at_chains_as_generic_and_expr_async_closure() {
-        // 1. Deeply nested cfg_attr (>= 8 levels) mentioning `path` must reject, never bypass.
+        // 1. Deeply nested cfg_attr (>= 8 levels) mentioning `path` must reject via
+        // `collect_cfg_attr_meta_paths` (not a syntax error), never bypass.
         let deep_escape = format!(
-            "#{}path = \"../../outside.rs\"{}\nmod escaped {{}}\n",
-            "[cfg_attr(all(), ".repeat(9),
-            ")".repeat(9) + "]"
+            "#[{}path = \"../../outside.rs\"{}]\nmod escaped {{}}\n",
+            "cfg_attr(all(), ".repeat(9),
+            ")".repeat(9)
+        );
+        assert!(
+            syn::parse_file(&deep_escape).is_ok(),
+            "test fixture must be valid Rust syntax"
         );
         let deep_escape_res = convert(&deep_escape, false, true, Mode::Strict);
         assert!(
+            deep_escape_res.findings.iter().any(|f| {
+                f.disposition == Disposition::Rejected
+                    && f.message == "Conditional #[cfg_attr(..., path = ...)] requires a string literal path."
+            }),
+            "9-level cfg_attr path escape must reject via cfg_attr guard, got: {:?}",
             deep_escape_res
                 .findings
                 .iter()
-                .any(|f| f.disposition == Disposition::Rejected),
-            "9-level cfg_attr path escape must reject"
+                .map(|f| &f.message)
+                .collect::<Vec<_>>()
         );
         let deep_win = format!(
-            "#[cfg(unix)]\n#{}path = r\"C:\\evil.rs\"{}\nmod evil;\n",
-            "[cfg_attr(all(), ".repeat(9),
-            ")".repeat(9) + "]"
+            "#[cfg(unix)]\n#[{}path = r\"C:\\evil.rs\"{}]\nmod evil;\n",
+            "cfg_attr(all(), ".repeat(9),
+            ")".repeat(9)
+        );
+        assert!(
+            syn::parse_file(&deep_win).is_ok(),
+            "test fixture must be valid Rust syntax"
         );
         let deep_win_res = convert(&deep_win, false, true, Mode::Strict);
         assert!(
+            deep_win_res.findings.iter().any(|f| {
+                f.disposition == Disposition::Rejected
+                    && f.message == "Conditional #[cfg_attr(..., path = ...)] requires a string literal path."
+            }),
+            "#[cfg(unix)] + 9-level cfg_attr Windows path must reject via cfg_attr guard, got: {:?}",
             deep_win_res
                 .findings
                 .iter()
-                .any(|f| f.disposition == Disposition::Rejected),
-            "#[cfg(unix)] + 9-level cfg_attr Windows path must reject"
+                .map(|f| &f.message)
+                .collect::<Vec<_>>()
         );
 
         // 2. Chained `@` subpatterns reject at stack-safety limit while 140 flat `@` patterns pass.

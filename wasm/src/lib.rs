@@ -832,11 +832,11 @@ mod tests {
         );
 
         // Worker B regressions in WASM: 9-level cfg_attr escape, 2000x @ chain, flat as<T> ops,
-        // trailing attribute on multi-line BUILD.bazel `]`, and expression-bodied async closure.
+        // trailing attribute and list concatenation on BUILD.bazel `deps`, and expression-bodied async closure.
         let deep_cfg = format!(
-            "#{}path = \"../../outside.rs\"{}\nmod escaped {{}}\n",
-            "[cfg_attr(all(), ".repeat(9),
-            ")".repeat(9) + "]"
+            "#[{}path = \"../../outside.rs\"{}]\nmod escaped {{}}\n",
+            "cfg_attr(all(), ".repeat(9),
+            ")".repeat(9)
         );
         let deep_cfg_res = migrate_json(
             &["src/main.rs".into(), deep_cfg],
@@ -846,7 +846,27 @@ mod tests {
             "strict",
         )
         .unwrap();
-        assert!(deep_cfg_res.contains("\"write\":false"), "{deep_cfg_res}");
+        assert!(
+            deep_cfg_res.contains("\"write\":false")
+                && deep_cfg_res.contains(
+                    "Conditional #[cfg_attr(..., path = ...)] requires a string literal path."
+                ),
+            "{deep_cfg_res}"
+        );
+
+        let bazel_concat = migrate_json(
+            &["src/lib.rs".into(), "pub fn ok() {}\n".into()],
+            true,
+            "bazel_concat",
+            Some("rattle_library(\n    name = \"c\",\n    deps = [\n        \"//library/std\",\n    ] + [\":external_dep\"],\n)\n".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            bazel_concat.contains("\"write\":false")
+                && bazel_concat.contains("Bazel deps require manual"),
+            "{bazel_concat}"
+        );
 
         let at_2k = format!(
             "#![dialect(Rust)]\nfn main() {{ let {}b = 1; let _ = b; }}\n",

@@ -286,8 +286,8 @@ try {
     'src/sub/mod.rs': '#[path = "../../outside.rs"]\nmod esc;\n',
   }, { expectWrite: { strict: false, checked: false } });
   addDir('cfg_attr_depth_9_escape_and_win_reject', {
-    'src/main.rs': `#${'[cfg_attr(all(), '.repeat(9)}path = "../../outside.rs"${')'.repeat(9)}]\nmod escaped {}\n#[cfg(unix)]\n#${'[cfg_attr(all(), '.repeat(9)}path = r"C:\\evil.rs"${')'.repeat(9)}]\nmod evil;\nfn main() {}\n`,
-  }, { expectWrite: { strict: false, checked: false } });
+    'src/main.rs': `#[${'cfg_attr(all(), '.repeat(9)}path = "../../outside.rs"${')'.repeat(9)}]\nmod escaped {}\n#[cfg(unix)]\n#[${'cfg_attr(all(), '.repeat(9)}path = r"C:\\evil.rs"${')'.repeat(9)}]\nmod evil;\nfn main() {}\n`,
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Conditional #[cfg_attr(..., path = ...)] requires a string literal path.' });
   addFile(
     'at_pattern_chain_2000_reject.rt',
     `#![dialect(Rust)]\nfn main() { let ${'a @ '.repeat(2000)}b = 1; let _ = b; }\n`,
@@ -306,7 +306,19 @@ try {
   addDir('bazel_multiline_deps_trailing_attr', {
     'BUILD.bazel': 'rattle_library(\n    name = "f2",\n    deps = [\n        "//library/std",\n    ], debug_assertions = False,\n)\n',
     'src/lib.rs': 'pub fn ok() {}\n',
-  }, { expectWrite: { strict: false, checked: false } });
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'debug_assertions' });
+  addDir('bazel_deps_concat_single_line', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c1",\n    deps = ["//library/std"] + [":external_dep"],\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
+  addDir('bazel_deps_concat_multiline', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c2",\n    deps = [\n        "//library/std",\n    ] + [":external_dep"],\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
+  addDir('bazel_deps_concat_next_line_select', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c3",\n    deps =\n        ["//library/std"] + select({"//conditions:default": [":ext"]}),\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
   addDir('expr_async_closure_send_reject', {
     'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || if true {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n',
   }, { expectWrite: { strict: false, checked: false } });
@@ -369,6 +381,9 @@ try {
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
+      }
+      if (tc.expectMsg && !result.entries.some((e) => e.message.includes(tc.expectMsg))) {
+        problems.push(`expected entry containing ${JSON.stringify(tc.expectMsg)}`);
       }
       if (result.write) {
         if (fs.readFileSync(path.join(out, 'MIGRATION.md'), 'utf8') !== result.report) problems.push('MIGRATION.md differs');
