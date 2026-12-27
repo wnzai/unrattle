@@ -102,12 +102,14 @@ impl<R: Read + Seek> ZipArchive<R> {
                 (entries_total as u64, cd_size_32 as u64, cd_offset_32 as u64)
             };
 
-        if entry_count as usize > limits.max_entries {
+        if entry_count > limits.max_entries as u64 {
             return Err(format!(
                 "ZIP archive exceeds entry limit ({} > {})",
                 entry_count, limits.max_entries
             ));
         }
+        let entry_count_usize = usize::try_from(entry_count)
+            .map_err(|_| format!("ZIP archive exceeds entry limit ({entry_count})"))?;
         if cd_offset
             .checked_add(cd_size)
             .is_none_or(|end| end > file_len)
@@ -118,19 +120,29 @@ impl<R: Read + Seek> ZipArchive<R> {
         if cd_size > 128 * 1024 * 1024 {
             return Err("ZIP central directory exceeds size limit".into());
         }
+        // Each central directory entry header is at least 46 bytes; reject forged
+        // entry counts before pre-allocating buffers.
+        if entry_count
+            .checked_mul(46)
+            .is_none_or(|min_cd| min_cd > cd_size)
+        {
+            return Err("corrupt ZIP central directory entry count".into());
+        }
+        let cd_size_usize = usize::try_from(cd_size)
+            .map_err(|_| "ZIP central directory exceeds size limit".to_string())?;
 
         reader
             .seek(SeekFrom::Start(cd_offset))
             .map_err(|e| format!("cannot seek ZIP central directory: {e}"))?;
-        let mut cd = vec![0u8; cd_size as usize];
+        let mut cd = vec![0u8; cd_size_usize];
         reader
             .read_exact(&mut cd)
             .map_err(|e| format!("cannot read ZIP central directory: {e}"))?;
 
-        let mut entries = Vec::with_capacity(entry_count as usize);
-        let mut seen = HashSet::with_capacity(entry_count as usize);
+        let mut entries = Vec::with_capacity(entry_count_usize);
+        let mut seen = HashSet::with_capacity(entry_count_usize);
         let mut pos = 0usize;
-        for _ in 0..entry_count {
+        for _ in 0..entry_count_usize {
             if pos + 46 > cd.len() || u32_le(&cd[pos..]) != 0x0201_4b50 {
                 return Err("corrupt ZIP central directory entry".into());
             }
@@ -322,10 +334,19 @@ impl<R: Read + Seek> ZipArchive<R> {
             ));
         }
 
+        let compressed_size_usize = usize::try_from(entry.compressed_size)
+            .map_err(|_| format!("ZIP entry '{}' compressed payload too large", entry.name))?;
+        let uncompressed_size_usize = usize::try_from(entry.uncompressed_size).map_err(|_| {
+            format!(
+                "ZIP entry '{}' exceeds file size limit ({} > {} bytes)",
+                entry.name, entry.uncompressed_size, self.limits.max_file_bytes
+            )
+        })?;
+
         self.reader
             .seek(SeekFrom::Start(data_start))
             .map_err(|e| format!("cannot seek ZIP payload: {e}"))?;
-        let mut compressed = vec![0u8; entry.compressed_size as usize];
+        let mut compressed = vec![0u8; compressed_size_usize];
         self.reader
             .read_exact(&mut compressed)
             .map_err(|e| format!("cannot read ZIP payload: {e}"))?;
@@ -336,7 +357,7 @@ impl<R: Read + Seek> ZipArchive<R> {
             }
             compressed
         } else {
-            inflate_raw(&compressed, entry.uncompressed_size as usize)
+            inflate_raw(&compressed, uncompressed_size_usize)
                 .map_err(|e| format!("cannot inflate '{}': {e}", entry.name))?
         };
 
@@ -1013,5 +1034,59 @@ mod tests {
             .map(|i| ((i * 37 + (i / 7)) & 0x7f) as u8)
             .collect();
         assert_eq!(inflate_raw(dynamic_bytes, 600).unwrap(), expected);
+    }
+
+    #[test]
+    fn zip64_entry_count_u64_bounds_and_forged_cd_count_rejected() {
+        // Construct a minimal ZIP64 archive claiming entry_count = (1u64 << 32) + 1.
+        // On 32-bit targets, `entry_count as usize` would truncate to `1` and bypass
+        // `max_entries`, whereas u64 comparison rejects it deterministically.
+        let mut zip64 = Vec::new();
+        let zip64_eocd_offset = zip64.len() as u64;
+        let overflow_entries: u64 = (1u64 << 32) + 1;
+        // ZIP64 EOCD record (56 bytes)
+        zip64.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+        zip64.extend_from_slice(&44u64.to_le_bytes()); // size of remaining record
+        zip64.extend_from_slice(&45u16.to_le_bytes()); // version made by
+        zip64.extend_from_slice(&45u16.to_le_bytes()); // version needed
+        zip64.extend_from_slice(&0u32.to_le_bytes()); // disk number
+        zip64.extend_from_slice(&0u32.to_le_bytes()); // cd disk
+        zip64.extend_from_slice(&overflow_entries.to_le_bytes());
+        zip64.extend_from_slice(&overflow_entries.to_le_bytes());
+        zip64.extend_from_slice(&0u64.to_le_bytes()); // cd_size
+        zip64.extend_from_slice(&0u64.to_le_bytes()); // cd_offset
+        // ZIP64 EOCD locator (20 bytes)
+        zip64.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+        zip64.extend_from_slice(&0u32.to_le_bytes());
+        zip64.extend_from_slice(&zip64_eocd_offset.to_le_bytes());
+        zip64.extend_from_slice(&1u32.to_le_bytes());
+        // Standard EOCD pointing to ZIP64 (22 bytes)
+        zip64.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        zip64.extend_from_slice(&0u16.to_le_bytes());
+        zip64.extend_from_slice(&0u16.to_le_bytes());
+        zip64.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        zip64.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        zip64.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        zip64.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        zip64.extend_from_slice(&0u16.to_le_bytes());
+
+        let err = ZipArchive::open(Cursor::new(zip64), Limits::default())
+            .err()
+            .expect("must reject entry_count > u32::MAX");
+        assert!(err.contains("exceeds entry limit"), "{err}");
+
+        // Forged entry count within `max_entries` (e.g. 50,000) on a tiny central
+        // directory must be rejected before pre-allocating entries/seen buffers.
+        let mut forged = make_stored_zip(&[("a.rt", b"fn main() {}")]);
+        let eocd_start = forged.len() - 22;
+        forged[eocd_start + 8..eocd_start + 10].copy_from_slice(&50_000u16.to_le_bytes());
+        forged[eocd_start + 10..eocd_start + 12].copy_from_slice(&50_000u16.to_le_bytes());
+        let forged_err = ZipArchive::open(Cursor::new(forged), Limits::default())
+            .err()
+            .expect("must reject forged entry count exceeding cd_size / 46");
+        assert!(
+            forged_err.contains("corrupt ZIP central directory entry count"),
+            "{forged_err}"
+        );
     }
 }

@@ -91,7 +91,8 @@ fn migrate_json_owned(
 
     let _ = write!(out, "{{\"write\":{},\"summary\":", migration.write);
     push_json_quoted(&mut out, &migration.summary);
-    let _ = write!(out, ",\"counts\":{:?},\"report\":", migration.counts);
+    let [c0, c1, c2, c3] = migration.counts;
+    let _ = write!(out, ",\"counts\":[{c0}, {c1}, {c2}, {c3}],\"report\":");
     push_json_quoted(&mut out, &migration.report);
     out.push_str(",\"manifest\":");
     push_json_quoted(&mut out, &migration.manifest);
@@ -930,5 +931,84 @@ mod tests {
                 && case_collision.contains("Rename or remove"),
             "{case_collision}"
         );
+
+        let digit_sep = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nfn exact(r#match: u32) -> u32\n    requires { r#match ≡ 1_000 }\n    ensures { result ≡ 1_000 }\n{ r#match }\nfn main() -> u8 { assert_eq!(exact(1_000), 1000); 0 }\n".into(),
+            ],
+            true,
+            "digit_sep",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(
+            digit_sep.contains("\"write\":true")
+                && digit_sep.contains("== 1000u128")
+                && digit_sep.contains("ExitCode::from"),
+            "{digit_sep}"
+        );
+
+        // Attributed `use` / `extern crate` items must still be visited for `main` references
+        // and `dyn AsyncT` trait objects inside attribute expressions.
+        for item in ["use core::fmt;", "extern crate core;"] {
+            let main_ref = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!("#![dialect(Rust)]\n#[doc = main]\n{item}\nfn main() -> u8 {{ 0 }}\n"),
+                ],
+                true,
+                "attr_main_ref",
+                None,
+                "strict",
+            )
+            .unwrap();
+            assert!(
+                main_ref.contains("\"write\":false")
+                    && main_ref.contains("numeric main exit status"),
+                "{item}: {main_ref}"
+            );
+
+            let dyn_async = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!(
+                        "#![dialect(Rust)]\ntrait AsyncT {{ async fn go(&self); }}\n#[doc = |x: &dyn AsyncT| x]\n{item}\nfn main() {{}}\n"
+                    ),
+                ],
+                true,
+                "attr_dyn_async",
+                None,
+                "strict",
+            )
+            .unwrap();
+            assert!(
+                dyn_async.contains("\"write\":false")
+                    && dyn_async.contains("dyn AsyncT is not dyn-compatible"),
+                "{item}: {dyn_async}"
+            );
+        }
+
+        // Leading FF (`\x0c`) / VT (`\x0b`) whitespace preserves exact `output_targets` line mapping.
+        for ws in ['\x0c', '\x0b'] {
+            let ws_checked = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!(
+                        "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires {{ x ≡ 7 }} {{\n    //! inner\n{ws}#[allow(dead_code)]\n    fn h() {{}}\n    x\n}}\nfn main() {{ let _ = f(7); }}\n"
+                    ),
+                ],
+                true,
+                "ws_targets",
+                None,
+                "checked",
+            )
+            .unwrap();
+            assert!(
+                ws_checked.contains("\"write\":true") && ws_checked.contains("[\"main.rs\",6]"),
+                "{ws:?}: {ws_checked}"
+            );
+        }
     }
 }

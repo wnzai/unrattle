@@ -1,5 +1,5 @@
 // Pages and CI stamp the complete staged shell with scripts/sw-cache.py.
-const cacheName = 'unrattle-playground-a4e36e642287103e2596206b3763f56b06748af4fee73e4e561beaf83ec27363';
+const cacheName = 'unrattle-playground-3c3e6fd5166da4eb8e8891c48b86785382b51ae1ad62065302070270b496a50b';
 const shell = ["./", "./index.html", "./manifest.webmanifest", "./logo-mark.svg",
   "../favicon.ico", "../language.js", "./playground.css", "./playground.js", "./update.js", "./messages.js",
   "./examples.js", "./import.js", "./archive.js", "./zip.js", "./pkg/unrattle_wasm.js", "./pkg/unrattle_wasm_bg.wasm", "./pkg/word_frequency-rs.zip"];

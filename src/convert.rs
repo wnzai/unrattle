@@ -1561,27 +1561,155 @@ fn mask_lazy(masked: &mut Option<Vec<u8>>, source: &str, range: Range<usize>) {
     }
 }
 
+#[inline(never)]
+fn sort_indices(n: usize, cmp: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering) -> Vec<usize> {
+    let mut src: Vec<usize> = (0..n).collect();
+    let mut dst: Vec<usize> = vec![0; n];
+    let mut width = 1usize;
+    while width < n {
+        let mut start = 0usize;
+        while start < n {
+            let mid = (start + width).min(n);
+            let end = (start + width * 2).min(n);
+            let mut l = start;
+            let mut r = mid;
+            let mut k = start;
+            while l < mid && r < end {
+                if cmp(src[l], src[r]) != std::cmp::Ordering::Greater {
+                    dst[k] = src[l];
+                    l += 1;
+                } else {
+                    dst[k] = src[r];
+                    r += 1;
+                }
+                k += 1;
+            }
+            while l < mid {
+                dst[k] = src[l];
+                l += 1;
+                k += 1;
+            }
+            while r < end {
+                dst[k] = src[r];
+                r += 1;
+                k += 1;
+            }
+            start = end;
+        }
+        std::mem::swap(&mut src, &mut dst);
+        width <<= 1;
+    }
+    src
+}
+
+/// Stable O(N log N) sort backed by a single non-generic merge-sort core,
+/// avoiding per-type driftsort/ipnsort codegen bloat in WebAssembly while
+/// staying O(N) zero-allocation when the slice is already sorted.
+pub(crate) fn sort_by_stable<T>(
+    slice: &mut [T],
+    mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
+    let n = slice.len();
+    if n <= 1 {
+        return;
+    }
+    let mut sorted = true;
+    for i in 1..n {
+        if cmp(&slice[i - 1], &slice[i]) == std::cmp::Ordering::Greater {
+            sorted = false;
+            break;
+        }
+    }
+    if sorted {
+        return;
+    }
+    let mut order = sort_indices(n, &mut |a, b| cmp(&slice[a], &slice[b]));
+    for i in 0..n {
+        let mut cur = i;
+        loop {
+            let target = order[cur];
+            order[cur] = cur;
+            if target == i {
+                break;
+            }
+            slice.swap(cur, target);
+            cur = target;
+        }
+    }
+}
+
+fn remap_ranges(changes: &[(Range<usize>, String)], ranges: &mut [Range<usize>]) {
+    if ranges.is_empty() {
+        return;
+    }
+    sort_by_stable(ranges, |a, b| a.start.cmp(&b.start));
+    let mut ci = 0usize;
+    let mut delta = 0isize;
+    for r in ranges.iter_mut() {
+        while ci < changes.len() && changes[ci].0.end <= r.start && changes[ci].0.start < r.start {
+            let (ref cr, ref rep) = changes[ci];
+            delta += rep.len() as isize - (cr.end - cr.start) as isize;
+            ci += 1;
+        }
+        let new_start = (r.start as isize + delta) as usize;
+        while ci < changes.len() && changes[ci].0.end <= r.end && changes[ci].0.start < r.end {
+            let (ref cr, ref rep) = changes[ci];
+            delta += rep.len() as isize - (cr.end - cr.start) as isize;
+            ci += 1;
+        }
+        let new_end = (r.end as isize + delta) as usize;
+        *r = new_start..new_end;
+    }
+}
+
+#[inline]
+fn leading_ws_bytes(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\x0b' | b'\x0c') {
+            i += 1;
+        } else if b < 0x80 {
+            return i;
+        } else {
+            return text.len() - text.trim_start().len();
+        }
+    }
+    i
+}
+
 fn edit(
     source: &str,
     changes: &mut [(Range<usize>, String)],
     output_lines: &mut Vec<usize>,
+    cached_lines: Option<&LineIndex>,
+    edited_ranges: &mut [Range<usize>],
 ) -> String {
     if changes.is_empty() {
         return source.to_owned();
     }
-    changes.sort_by_key(|(range, _)| range.start);
+    sort_by_stable(changes, |a, b| a.0.start.cmp(&b.0.start));
+    remap_ranges(changes, edited_ranges);
     // Anchor each line at its first token. Insertions at that position precede
     // the token, while a multiline replacement maps its covered lines to its start.
     if changes.iter().any(|(range, replacement)| {
         replacement.contains('\n') || source[range.clone()].contains('\n')
     }) {
-        let index = LineIndex::new(source);
+        let owned_index;
+        let index = match cached_lines {
+            Some(idx) => idx,
+            None => {
+                owned_index = LineIndex::new(source);
+                &owned_index
+            }
+        };
         let mut mapped = Vec::with_capacity(index.starts.len());
         let mut offset = 0;
         let mut shift = 0;
         let mut edits = changes.iter().peekable();
         for (line, text) in source.split('\n').enumerate() {
-            let anchor = offset + text.len() - text.trim_start().len();
+            let anchor = offset + leading_ws_bytes(text);
             while let Some((range, replacement)) = edits.peek() {
                 if range.end > anchor {
                     break;
@@ -1699,7 +1827,8 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
 struct CoreAnalysis {
     traits: TraitUses,
     changes: Vec<(Range<usize>, String)>,
-    has_structural_edits: bool,
+    edited_item_ranges: Vec<Range<usize>>,
+    lines: Option<LineIndex>,
     main: bool,
     findings: Vec<Finding>,
     modules: Vec<(usize, Vec<String>)>,
@@ -1728,7 +1857,8 @@ fn analyze_source(
         return CoreAnalysis {
             traits: TraitUses::default(),
             changes: Vec::new(),
-            has_structural_edits: false,
+            edited_item_ranges: Vec::new(),
+            lines: lines.inner,
             main: false,
             findings,
             modules: Vec::new(),
@@ -1740,14 +1870,14 @@ fn analyze_source(
     let mut clauses = Vec::new();
     let mut changes = Vec::new();
     let mut path_attrs: Vec<(usize, String)> = Vec::new();
-    let mut pin_ref_lines = std::collections::BTreeSet::new();
+    let mut pin_ref_lines: Vec<usize> = Vec::new();
     let mut masked: Option<Vec<u8>> = None;
     let mut attr_buf: Vec<Token> = Vec::new();
     let mut sig_candidates: Vec<(usize, bool, usize)> = Vec::new();
     let mut arrow_at_depth: Vec<(usize, usize)> = Vec::new();
     let mut leading = true;
     let mut dialect = false;
-    let mut has_structural_edits = false;
+    let mut edited_item_ranges: Vec<Range<usize>> = Vec::new();
     let mut unclosed_bracket = false;
     let mut unclosed_brace = false;
     let mut prev_tok_end = 0usize;
@@ -1980,7 +2110,10 @@ fn analyze_source(
                     && matches!(&source[s2..e2], "mut" | "const")
                 {
                     let idx = lines.get(source);
-                    pin_ref_lines.insert(idx.line_at(start));
+                    let pin_line = idx.line_at(start);
+                    if pin_ref_lines.last() != Some(&pin_line) {
+                        pin_ref_lines.push(pin_line);
+                    }
                     findings.push(finding(
                         source,
                         idx,
@@ -2177,11 +2310,14 @@ fn analyze_source(
             ),
             Some("Extract deeply nested expressions, types, or modules into helper functions or type aliases so nesting stays within 128 levels.".into()),
         ));
-        findings.sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
+        sort_by_stable(&mut findings, |a, b| {
+            (a.line, a.col.unwrap_or(0)).cmp(&(b.line, b.col.unwrap_or(0)))
+        });
         return CoreAnalysis {
             traits: TraitUses::default(),
             changes: Vec::new(),
-            has_structural_edits: false,
+            edited_item_ranges: Vec::new(),
+            lines: lines.inner,
             main: false,
             findings,
             modules: Vec::new(),
@@ -2200,6 +2336,7 @@ fn analyze_source(
     let mut traits = TraitUses::default();
 
     struct MainRetCandidate {
+        item_range: Range<usize>,
         ty_range: Range<usize>,
         open_end: usize,
         close_start: usize,
@@ -2210,11 +2347,11 @@ fn analyze_source(
     enum ClauseMatch {
         Unmatched,
         Ineligible,
-        Lowered(Vec<(Range<usize>, String)>),
+        Lowered(Range<usize>, Vec<(Range<usize>, String)>),
     }
 
     let mut parse_err: Option<(usize, String)> = None;
-    let mut valid_path_offsets = std::collections::BTreeSet::new();
+    let mut valid_path_offsets: Vec<usize> = Vec::new();
     let mut has_no_std = false;
     let mut main_candidates: Vec<MainRetCandidate> = Vec::new();
     let mut references_main = false;
@@ -2233,13 +2370,13 @@ fn analyze_source(
             masked.map(|bytes| String::from_utf8(bytes).expect("mask preserves UTF-8"));
         let parse_input = masked_owned.as_deref().unwrap_or(source);
         let check_main_ref = entry && saw_fn_main_arrow;
-        let collect_fns = !clauses.is_empty();
+        let has_clauses = !clauses.is_empty();
         let collect_traits = saw_async && saw_trait;
         let collect_objects = saw_dyn;
 
         let mut tmp_modules = Vec::new();
         let mut tmp_module_refs = Vec::new();
-        let mut tmp_valid_paths = std::collections::BTreeSet::new();
+        let mut tmp_valid_paths: Vec<usize> = Vec::new();
         let mut tmp_mod_findings = Vec::new();
         let mut tmp_has_no_std = false;
         let mut tmp_main = false;
@@ -2249,13 +2386,20 @@ fn analyze_source(
         let mut tmp_obj_offsets = Vec::new();
         let mut inline_buf = Vec::new();
         let mut steps_buf = Vec::new();
+        let mut clause_cursor = 0usize;
 
         let stream_res = syn::parse::Parser::parse_str(
             |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
                 let attrs = input.call(syn::Attribute::parse_inner)?;
                 tmp_has_no_std = attrs.iter().any(|attr| attr.path().is_ident("no_std"));
                 while !input.is_empty() {
+                    let item_start = input.span().byte_range().start;
                     let item: syn::Item = input.parse()?;
+                    let item_end = if input.is_empty() {
+                        parse_input.len()
+                    } else {
+                        input.span().byte_range().start
+                    };
                     if matches!(item, syn::Item::Mod(_)) {
                         collect_modules(
                             source,
@@ -2293,6 +2437,7 @@ fn analyze_source(
                                 ty_range.end <= c.range.start && c.range.end <= open_start
                             });
                             tmp_main_cands.push(MainRetCandidate {
+                                item_range: item_start..item_end,
                                 ty_range,
                                 open_end: f.block.brace_token.span.open().byte_range().end,
                                 close_start: f.block.brace_token.span.close().byte_range().start,
@@ -2301,13 +2446,27 @@ fn analyze_source(
                             });
                         }
                     }
+                    if has_clauses {
+                        while clause_cursor < clauses.len()
+                            && clauses[clause_cursor].range.end <= item_start
+                        {
+                            clause_cursor += 1;
+                        }
+                    }
+                    let item_has_clause = has_clauses
+                        && clause_cursor < clauses.len()
+                        && clauses[clause_cursor].range.start < item_end;
                     let need_main_ref = check_main_ref && !tmp_refs_main;
-                    if collect_fns || collect_traits || collect_objects || need_main_ref {
+                    let skip_visit_item = matches!(&item, syn::Item::Use(u) if u.attrs.is_empty())
+                        || matches!(&item, syn::Item::ExternCrate(e) if e.attrs.is_empty());
+                    if !skip_visit_item
+                        && (item_has_clause || collect_traits || collect_objects || need_main_ref)
+                    {
                         let mut visitor = Functions {
                             fns: Vec::new(),
                             definitions: std::mem::take(&mut tmp_defs),
                             object_offsets: std::mem::take(&mut tmp_obj_offsets),
-                            collect_fns,
+                            collect_fns: item_has_clause,
                             collect_traits,
                             collect_objects,
                             check_main_ref: need_main_ref,
@@ -2315,20 +2474,28 @@ fn analyze_source(
                         };
                         visit::visit_item(&mut visitor, &item);
                         tmp_refs_main = visitor.references_main;
-                        if collect_fns {
+                        if item_has_clause {
                             for function in visitor.fns {
                                 let sig_close =
                                     function.sig.paren_token.span.close().byte_range().end;
                                 let block_open =
                                     function.block.brace_token.span.open().byte_range().start;
-                                for (idx, clause) in clauses.iter().enumerate() {
+                                for (rel_idx, clause) in clauses[clause_cursor..].iter().enumerate()
+                                {
+                                    if clause.range.start >= item_end {
+                                        break;
+                                    }
+                                    let idx = clause_cursor + rel_idx;
                                     if matches!(clause_matches[idx], ClauseMatch::Unmatched)
                                         && sig_close <= clause.range.start
                                         && clause.range.end <= block_open
                                     {
                                         clause_matches[idx] =
                                             match check_clause(source, function, clause) {
-                                                Some(edits) => ClauseMatch::Lowered(edits),
+                                                Some(edits) => ClauseMatch::Lowered(
+                                                    item_start..item_end,
+                                                    edits,
+                                                ),
                                                 None => ClauseMatch::Ineligible,
                                             };
                                     }
@@ -2348,6 +2515,7 @@ fn analyze_source(
             Ok(()) => {
                 modules = tmp_modules;
                 module_refs = tmp_module_refs;
+                sort_by_stable(&mut tmp_valid_paths, usize::cmp);
                 valid_path_offsets = tmp_valid_paths;
                 findings.extend(tmp_mod_findings);
                 has_no_std = tmp_has_no_std;
@@ -2372,18 +2540,28 @@ fn analyze_source(
                         .into_iter()
                         .zip(clause_matches)
                         .collect();
-                    paired.sort_by_key(|(clause, _)| clause.kind != "requires");
-                    for (clause, matched) in paired {
+                    // Partition `requires` before `ensures` without pulling in a full sort.
+                    let mut ordered = Vec::with_capacity(paired.len());
+                    let mut rest = Vec::new();
+                    for item in paired.drain(..) {
+                        if item.0.kind == "requires" {
+                            ordered.push(item);
+                        } else {
+                            rest.push(item);
+                        }
+                    }
+                    ordered.append(&mut rest);
+                    for (clause, matched) in ordered {
                         let start = clause.range.start;
                         if mode == Mode::Checked
-                            && let ClauseMatch::Lowered(mut edits) = matched
+                            && let ClauseMatch::Lowered(item_range, mut edits) = matched
                         {
                             changes.push((
                                 clause.range,
                                 format!("/* UnRattle: {} checked at runtime. */", clause.kind),
                             ));
                             changes.append(&mut edits);
-                            has_structural_edits = true;
+                            edited_item_ranges.push(item_range);
                             findings.push(finding(
                                 source,
                                 lines.get(source),
@@ -2398,7 +2576,7 @@ fn analyze_source(
                             ));
                             continue;
                         }
-                        let can_lower_checked = matches!(matched, ClauseMatch::Lowered(_));
+                        let can_lower_checked = matches!(matched, ClauseMatch::Lowered(_, _));
                         let (advice, hint) = match mode {
                             Mode::Strict | Mode::Audit => (
                                 "requires migration because strict conversion cannot preserve formal contracts",
@@ -2534,7 +2712,7 @@ fn analyze_source(
         }
     } else {
         for (offset, attribute) in &path_attrs {
-            if valid_path_offsets.contains(offset) {
+            if valid_path_offsets.binary_search(offset).is_ok() {
                 findings.push(finding(
                     source,
                     lines.get(source),
@@ -2572,7 +2750,7 @@ fn analyze_source(
                     cand.close_start..cand.close_start,
                     format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
                 ));
-                has_structural_edits = true;
+                edited_item_ranges.push(cand.item_range);
                 findings.push(finding(
                     source,
                     lines.get(source),
@@ -2615,11 +2793,18 @@ fn analyze_source(
             }
         }
     }
-    findings.sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
+    if edited_item_ranges.len() > 1 {
+        sort_by_stable(&mut edited_item_ranges, |a, b| a.start.cmp(&b.start));
+        edited_item_ranges.dedup();
+    }
+    sort_by_stable(&mut findings, |a, b| {
+        (a.line, a.col.unwrap_or(0)).cmp(&(b.line, b.col.unwrap_or(0)))
+    });
     CoreAnalysis {
         traits,
         changes,
-        has_structural_edits,
+        edited_item_ranges,
+        lines: lines.inner,
         main,
         findings,
         modules,
@@ -2646,15 +2831,34 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
     }
     let unchanged_source = analysis.changes.is_empty();
     let mut output_lines = Vec::new();
-    let rust = edit(source, &mut analysis.changes, &mut output_lines);
-    if analysis.has_structural_edits {
-        let parse_res = syn::parse_file(&rust).err().map(|e| e.to_string());
+    let rust = edit(
+        source,
+        &mut analysis.changes,
+        &mut output_lines,
+        analysis.lines.as_ref(),
+        &mut analysis.edited_item_ranges,
+    );
+    if !analysis.edited_item_ranges.is_empty() {
+        let mut parse_res = None;
+        for range in &analysis.edited_item_ranges {
+            if let Err(e) = syn::parse_str::<syn::Item>(&rust[range.clone()]) {
+                parse_res = Some(e.to_string());
+                break;
+            }
+        }
         proc_macro2::extra::invalidate_current_thread_spans();
         if let Some(error) = parse_res {
-            let idx = LineIndex::new(source);
+            let owned_idx;
+            let idx = match analysis.lines.as_ref() {
+                Some(idx) => idx,
+                None => {
+                    owned_idx = LineIndex::new(source);
+                    &owned_idx
+                }
+            };
             analysis.findings.push(finding(
                 source,
-                &idx,
+                idx,
                 0,
                 Rejected,
                 format!("Generated Rust did not parse: {error}."),
@@ -2805,7 +3009,7 @@ fn collect_modules(
     steps: &mut Vec<DirStep>,
     modules: &mut Vec<(usize, Vec<String>)>,
     module_refs: &mut Vec<ModuleRef>,
-    valid_path_offsets: &mut std::collections::BTreeSet<usize>,
+    valid_path_offsets: &mut Vec<usize>,
     findings: &mut Vec<Finding>,
 ) {
     for item in items {
@@ -2828,7 +3032,7 @@ fn collect_modules(
                 if let Some(res) = parse_path_meta(&attr.meta) {
                     match res {
                         Ok(raw) => {
-                            valid_path_offsets.insert(offset);
+                            valid_path_offsets.push(offset);
                             explicit_paths.push((offset, line, col, raw));
                         }
                         Err(()) => {
@@ -2981,15 +3185,8 @@ pub(crate) fn insert_mod_path_attrs(
 ) -> Result<String, String> {
     let masked = mask_shebang(rust);
     let parse_input = masked.as_deref().unwrap_or(rust);
-    let file = match syn::parse_file(parse_input) {
-        Ok(file) => file,
-        Err(e) => {
-            let msg = e.to_string();
-            proc_macro2::extra::invalidate_current_thread_spans();
-            return Err(msg);
-        }
-    };
     let mut insertions = Vec::new();
+    let mut edited_item_ranges = Vec::new();
 
     fn visit_items(
         rust: &str,
@@ -3046,8 +3243,41 @@ pub(crate) fn insert_mod_path_attrs(
         }
     }
 
-    visit_items(rust, &file.items, &mut Vec::new(), targets, &mut insertions);
-    insertions.sort_by_key(|(offset, _, _)| *offset);
+    let mut inline_buf = Vec::new();
+    let parse_res = syn::parse::Parser::parse_str(
+        |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+            let _ = input.call(syn::Attribute::parse_inner)?;
+            while !input.is_empty() {
+                let item_start = input.span().byte_range().start;
+                let item: syn::Item = input.parse()?;
+                let item_end = if input.is_empty() {
+                    parse_input.len()
+                } else {
+                    input.span().byte_range().start
+                };
+                if matches!(item, syn::Item::Mod(_)) {
+                    let before = insertions.len();
+                    visit_items(
+                        rust,
+                        std::slice::from_ref(&item),
+                        &mut inline_buf,
+                        targets,
+                        &mut insertions,
+                    );
+                    if insertions.len() > before {
+                        edited_item_ranges.push(item_start..item_end);
+                    }
+                }
+            }
+            Ok(())
+        },
+        parse_input,
+    )
+    .map_err(|e| e.to_string());
+    proc_macro2::extra::invalidate_current_thread_spans();
+    parse_res?;
+
+    sort_by_stable(&mut insertions, |a, b| a.0.cmp(&b.0));
     let index = LineIndex::new(rust);
     let mut added = 0;
     let mut changes = Vec::with_capacity(insertions.len());
@@ -3057,12 +3287,22 @@ pub(crate) fn insert_mod_path_attrs(
         added += replacement.matches('\n').count();
         changes.push((offset..offset, replacement));
     }
-    let updated = edit(rust, &mut changes, output_lines);
-    let parse_res = syn::parse_file(&updated)
-        .map(|_| ())
-        .map_err(|e| e.to_string());
+    let updated = edit(
+        rust,
+        &mut changes,
+        output_lines,
+        Some(&index),
+        &mut edited_item_ranges,
+    );
+    let mut verify_res = Ok(());
+    for range in &edited_item_ranges {
+        if let Err(e) = syn::parse_str::<syn::Item>(&updated[range.clone()]) {
+            verify_res = Err(e.to_string());
+            break;
+        }
+    }
     proc_macro2::extra::invalidate_current_thread_spans();
-    parse_res?;
+    verify_res?;
     Ok(updated)
 }
 
@@ -3077,30 +3317,41 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
     }
     let masked = mask_shebang(source);
     let parse_input = masked.as_deref().unwrap_or(source);
-    let Ok(file) = syn::parse_file(parse_input) else {
-        proc_macro2::extra::invalidate_current_thread_spans();
-        return Vec::new();
-    };
     let mut lines = LazyLines::new();
     let mut modules = Vec::new();
     let mut refs = Vec::new();
-    let mut valid_offsets = std::collections::BTreeSet::new();
+    let mut valid_offsets = Vec::new();
     let mut findings = Vec::new();
-    collect_modules(
-        source,
-        &mut lines,
-        false,
-        false,
-        &file.items,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut modules,
-        &mut refs,
-        &mut valid_offsets,
-        &mut findings,
-    );
+    let mut inline_buf = Vec::new();
+    let mut steps_buf = Vec::new();
+    let ok = syn::parse::Parser::parse_str(
+        |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+            let _ = input.call(syn::Attribute::parse_inner)?;
+            while !input.is_empty() {
+                let item: syn::Item = input.parse()?;
+                if matches!(item, syn::Item::Mod(_)) {
+                    collect_modules(
+                        source,
+                        &mut lines,
+                        false,
+                        false,
+                        std::slice::from_ref(&item),
+                        &mut inline_buf,
+                        &mut steps_buf,
+                        &mut modules,
+                        &mut refs,
+                        &mut valid_offsets,
+                        &mut findings,
+                    );
+                }
+            }
+            Ok(())
+        },
+        parse_input,
+    )
+    .is_ok();
     proc_macro2::extra::invalidate_current_thread_spans();
-    refs
+    if ok { refs } else { Vec::new() }
 }
 
 fn unique_ident(source: &str, base: &str) -> String {
@@ -3206,6 +3457,26 @@ fn primitive(ty: &syn::Type) -> Option<String> {
             "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
         ))
     .then_some(name)
+}
+
+/// Parses a non-negative decimal integer literal (allowing Rust `_` digit
+/// separators after the first digit) without pulling in generic radix parsers.
+fn parse_decimal_u128(text: &str) -> Option<u128> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_digit() {
+        return None;
+    }
+    let mut value = 0u128;
+    for &b in bytes {
+        if b == b'_' {
+            continue;
+        }
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add((b - b'0') as u128)?;
+    }
+    Some(value)
 }
 
 /// A contract constant outside the parameter or return type can never hold.
@@ -3327,10 +3598,7 @@ fn check_clause(
     else {
         return None;
     };
-    if !decimal.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let number: u128 = decimal.parse().ok()?;
+    let number = parse_decimal_u128(decimal)?;
     let message = format!("UnRattle {} failed", clause.kind);
     if clause.kind == "requires" {
         let ty = sig.inputs.iter().find_map(|arg| {
@@ -5001,5 +5269,153 @@ fn main() -> u8 {
                 .async_send_issues
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn sort_by_stable_preserves_order_and_handles_permutations_and_cycles() {
+        let mut empty: Vec<u32> = Vec::new();
+        sort_by_stable(&mut empty, u32::cmp);
+        assert!(empty.is_empty());
+
+        let mut single = vec![42u32];
+        sort_by_stable(&mut single, u32::cmp);
+        assert_eq!(single, vec![42]);
+
+        // Duplicate keys must preserve original relative order (stability).
+        let mut pairs = vec![
+            (3, 'a'),
+            (1, 'b'),
+            (2, 'c'),
+            (1, 'd'),
+            (3, 'e'),
+            (2, 'f'),
+            (1, 'g'),
+        ];
+        sort_by_stable(&mut pairs, |x, y| x.0.cmp(&y.0));
+        assert_eq!(
+            pairs,
+            vec![
+                (1, 'b'),
+                (1, 'd'),
+                (1, 'g'),
+                (2, 'c'),
+                (2, 'f'),
+                (3, 'a'),
+                (3, 'e'),
+            ]
+        );
+
+        // Multi-cycle permutation (disjoint 2-cycle and 3-cycle) + reversed + already sorted.
+        let mut cycles = vec![2, 0, 1, 4, 3, 5];
+        sort_by_stable(&mut cycles, u32::cmp);
+        assert_eq!(cycles, vec![0, 1, 2, 3, 4, 5]);
+        sort_by_stable(&mut cycles, u32::cmp);
+        assert_eq!(cycles, vec![0, 1, 2, 3, 4, 5]);
+
+        let mut rev: Vec<usize> = (0..100).rev().collect();
+        sort_by_stable(&mut rev, usize::cmp);
+        assert_eq!(rev, (0..100).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn checked_digit_separators_and_targeted_item_validation() {
+        let src = "#![dialect(Rust)]\nfn a(r#match: u32) -> u32\n    requires { r#match ≡ 1_000 }\n    ensures { result ≡ 1_000 }\n{ r#match }\nfn b(x: u8) -> u8 ensures { result ≡ 7 } ensures { result ≡ 7 }{x}\nfn main() -> u8 {\n    assert_eq!(a(1_000), 1000);\n    assert_eq!(b(7), 7);\n    0\n}\n";
+        let res = convert(src, true, true, Mode::Checked);
+        assert!(
+            !res.findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+        );
+        assert!(res.rust.contains("== 1000u128"), "{}", res.rust);
+        assert!(
+            res.rust.contains("::std::process::ExitCode"),
+            "{}",
+            res.rust
+        );
+        assert!(syn::parse_file(&res.rust).is_ok(), "{}", res.rust);
+
+        // Leading underscore in decimal proposition must still be rejected.
+        let bad = "#![dialect(Rust)]\nfn bad(x: u32) -> u32 requires { x ≡ _1000 } { x }\n";
+        assert!(
+            convert(bad, true, false, Mode::Checked)
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected)
+        );
+    }
+
+    #[test]
+    fn attributed_use_extern_crate_and_vt_ff_leading_ws_line_mapping() {
+        // Attributed `use` and `extern crate` items must still be visited for
+        // `main` references and `dyn AsyncTrait` objects inside attribute values.
+        let use_main_ref =
+            "#![dialect(Rust)]\n#[doc = main]\nuse core::fmt;\nfn main() -> u8 { 0 }\n";
+        let res_use_main = convert(use_main_ref, true, true, Mode::Strict);
+        assert!(
+            res_use_main
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected
+                    && f.message.contains("numeric main exit status")),
+            "{:?}",
+            res_use_main
+                .findings
+                .iter()
+                .map(|f| (&f.disposition, &f.message))
+                .collect::<Vec<_>>()
+        );
+
+        let extern_main_ref =
+            "#![dialect(Rust)]\n#[doc = main]\nextern crate core;\nfn main() -> u8 { 0 }\n";
+        let res_ext_main = convert(extern_main_ref, true, true, Mode::Strict);
+        assert!(
+            res_ext_main
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected
+                    && f.message.contains("numeric main exit status")),
+            "{:?}",
+            res_ext_main
+                .findings
+                .iter()
+                .map(|f| (&f.disposition, &f.message))
+                .collect::<Vec<_>>()
+        );
+
+        let use_dyn_async = "#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nuse core::fmt;\nfn main() {}\n";
+        let res_use_dyn = convert(use_dyn_async, true, true, Mode::Strict);
+        assert_eq!(res_use_dyn.traits.definitions, vec!["AsyncT".to_owned()]);
+        assert_eq!(res_use_dyn.traits.objects.len(), 1);
+        assert_eq!(res_use_dyn.traits.objects[0].2, "AsyncT");
+
+        let extern_dyn_async = "#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n";
+        let res_ext_dyn = convert(extern_dyn_async, true, true, Mode::Strict);
+        assert_eq!(res_ext_dyn.traits.objects.len(), 1);
+        assert_eq!(res_ext_dyn.traits.objects[0].2, "AsyncT");
+
+        // Leading ASCII FF (`\x0c`) and VT (`\x0b`) whitespace must match `str::trim_start()`
+        // when anchoring output lines after multiline `--checked` insertions.
+        for ws in ['\x0c', '\x0b'] {
+            let src = format!(
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires {{ x ≡ 7 }} {{\n    //! inner\n{ws}#[allow(dead_code)]\n    fn h() {{}}\n    x\n}}\n"
+            );
+            let res = convert(&src, true, false, Mode::Checked);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+            let actual_attr_line = res
+                .rust
+                .lines()
+                .position(|l| l.contains("#[allow(dead_code)]"))
+                .unwrap()
+                + 1;
+            assert_eq!(res.output_lines[3], actual_attr_line);
+        }
     }
 }

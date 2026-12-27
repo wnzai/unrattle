@@ -1166,6 +1166,82 @@ try {
   await until("document.querySelector('#example').value === '' && document.querySelector('#input').value.includes('D1_IMPORTED_DRAFT_MARKER') && document.querySelector('#out').textContent.includes('D1_IMPORTED_DRAFT_MARKER')", 'switching back restores imported draft after reload');
   await js("document.getElementById('draft-reset').click()");
   await until("document.querySelector('#status.ok') && !document.querySelector('#example option[value=\"\"]')", 'draft reset clears saved imported draft entry');
+
+  // Prototype-key hardening (`Object.hasOwn`): URL hash with `c: "toString"` or
+  // synthetic file chip with prototype key must fall back safely without leaking Object.prototype.
+  const protoPayload = Buffer.from(JSON.stringify({
+    v: 1, m: 'strict', d: false, n: 'proto', b: null,
+    f: { 'main.rt': '#![dialect(Rust)]\nfn main() { println!("proto_safe"); }\n' },
+    c: 'toString',
+  })).toString('base64url');
+  await js(`location.hash = '#code=${protoPayload}'`);
+  await until("document.querySelector('#input').value.includes('proto_safe') && !document.querySelector('#input').value.includes('[native code]')", 'URL hash with prototype current key falls back safely to own file');
+  check(await js(`(() => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.dataset.file = 'constructor';
+    document.getElementById('file-list').appendChild(chip);
+    chip.click();
+    chip.remove();
+    return document.getElementById('input').value.includes('proto_safe')
+      && !document.getElementById('input').value.includes('[native code]');
+  })()`), 'prototype-key file chip click is ignored by Object.hasOwn guard');
+  await js("history.replaceState(null, '', location.pathname + location.search)");
+
+  // Multi-crate sessionStorage draft with prototype `current` ("toString") and non-string
+  // file entry must sanitize on reload and switch crates without throwing or leaking native code.
+  await js(`(() => {
+    const draft = {
+      v: 1,
+      example: null,
+      mode: 'strict',
+      directory: true,
+      name: 'crate_a',
+      build: null,
+      files: { 'src/main.rt': '#![dialect(Rust)]\\nfn main() { println!("crate_a_ok"); }\\n' },
+      current: 'src/main.rt',
+      drafts: [],
+      crates: [
+        {
+          id: 'crate_a',
+          name: 'crate_a',
+          directory: true,
+          build: null,
+          files: { 'src/main.rt': '#![dialect(Rust)]\\nfn main() { println!("crate_a_ok"); }\\n' },
+          current: 'src/main.rt',
+        },
+        {
+          id: 'crate_b',
+          name: 'crate_b',
+          directory: true,
+          build: null,
+          files: {
+            'src/main.rt': '#![dialect(Rust)]\\nfn main() { println!("crate_b_safe"); }\\n',
+            'src/bad.rt': 12345,
+          },
+          current: 'toString',
+        },
+      ],
+      crateIndex: 0,
+      importedDirty: true,
+    };
+    sessionStorage.setItem('unrattle-tab-draft', JSON.stringify(draft));
+  })()`);
+  await send('Page.reload');
+  await until("!document.querySelector('#crate').hidden && document.querySelector('#input').value.includes('crate_a_ok')", 'multi-crate tab draft restored on reload');
+  await js(`(() => {
+    const sel = document.querySelector('#crate');
+    sel.value = '1';
+    sel.dispatchEvent(new Event('change'));
+  })()`);
+  await until("document.querySelector('#input').value.includes('crate_b_safe') && document.querySelector('#out').textContent.includes('crate_b_safe')", 'switching to crate with prototype current falls back safely');
+  check(await js(`(() => {
+    const val = document.querySelector('#input').value;
+    const opts = [...document.querySelectorAll('#file option')].map(o => o.value);
+    return val.includes('crate_b_safe') && !val.includes('[native code]') && !opts.includes('src/bad.rt');
+  })()`), 'multi-crate draft sanitizes prototype current and non-string file values');
+  await js("document.getElementById('draft-reset').click()");
+  await until("document.querySelector('#status.ok') && document.querySelector('#crate').hidden", 'draft reset clears multi-crate prototype test state');
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
