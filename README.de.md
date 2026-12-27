@@ -150,7 +150,7 @@ Das offizielle [`anthropics/rattle`](https://github.com/anthropics/rattle) zielt
 | --- | --- | --- | --- |
 | **Zielplattformen** | Offiziell `x86_64-linux` (Community-Ports unbewiesen) | Beliebiges Rust-Ziel | **Standard-Cargo-Projekt für macOS, Linux, Windows & ARM64** |
 | **Was installiert werden muss** | Bazel + Rattle-Checkout + C++/Rust-Toolchain | Editor + Handarbeit | **Nichts im Browser (WASM)** · oder **1 Offline-CLI** |
-| **Download-Größe** | Bazel + komplettes Rattle-Repo + Cache | N/A | **239 KB** gzip WASM · **747 KB** macOS-CLI · **877 KB** Linux-CLI · **411 KB** APK |
+| **Download-Größe** | Bazel + komplettes Rattle-Repo + Cache | N/A | **239 KB** gzip WASM · **754 KB** macOS-CLI · **885 KB** Linux-CLI · **399 KB** APK |
 | **Konvertierungszeit** | Setup + kalter Bazel-Build (Minuten) | Stunden bis Tage | **3,92 s** für **690 Crates (76.595 Zeilen)** · WASM **21,0 ms / 1k Zeilen** |
 | **Offizielle `first_programs`** | Nur Rattle-Toolchain | Manuelle Tests | **26/26 (100 %)** direkt zu lauffähigem Rust, **bytegleich** |
 | **Upstream-Korpus** | Nur Rattle-Toolchain | Fehleranfällig | **84/97** bytegleich · **0** Build-Fehler · **0** Abweichungen |
