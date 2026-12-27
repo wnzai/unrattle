@@ -151,9 +151,9 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - **Hot-path performance & streaming AST (#57):** single-pass `TokenKind` streaming scanner, item-by-item `syn::Item` parsing, zero-copy `convert_owned_with_dialect`, borrowed readiness JSON serialization, `O(N)` `#[path]` worklist, iterative 3-color cycle DFS, and LPT multi-file parallel scheduling (measured on macOS arm64: **-44.2%** peak RSS on `single_5k_lines`, **-16.1%** skewed multi-file latency, **5.7×–16.5×** faster on pathological inputs, **-4.5% to -5.6%** single-threaded WASM latency).
-          - **Stack safety (`DepthTracker`, limit 128) & diagnostic fixes (#57):** reject deeply nested delimiters, generics, and unary prefix chains with structured `file:line` diagnostics instead of WASM traps or CLI stack overflows; align CLI/WASM `usize` contract bounds to `u32::MAX`; preserve leading inner doc comments in `--checked` mode; isolate nested `async fn`/sync `fn`/`async` closures in `Send` scans; and fix post-shebang line offsets, multi-byte `dyn Trait` columns, raw C-strings, raw identifiers, and BOM stripping.
-          - **Documentation (#56):** calibrate documented package sizes across all 8 READMEs, `site/index.html`, and `site/home.js`.
+          - **Deterministic multi-file readiness diagnostics & `file:line:col` precision (#59):** exact `(line, col)` locations for external crate usage, circular `mod`/`#[path]` dependencies, and `BUILD.bazel` rule clauses; line-1 context snippets for colliding targets, invalid Cargo paths, and nested library crates; explicit `severity` (`blocker` / `review`), canonical input-order-independent sorting, and per-file `compatible` / `review` / `blocked` readiness breakdowns across CLI `--json`, WASM, and Markdown reports.
+          - **Playground diagnostic jump & `.md` export UX (#59):** clicking any diagnostic highlights the exact column token with a compact `#source-jump-bar` (`file:line:col`, severity, fix guidance, `Copy fix`, mobile return); adds one-click Rattle source copy, `Export .md` (`<name>-readiness.md`), keyboard arrow tab switching, and non-destructive toast feedback across all 8 languages.
+          - **Multi-viewport contrast & layout polish (#59):** WCAG AA contrast improvements on diagnostic jump links and file badges, refined `390px`/`320px` mobile header/tab layouts, and rapid double-click copy guard on the homepage.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 

@@ -4,6 +4,22 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.16] - 2026-12-27
+
+### Added
+
+- **Deterministic multi-file readiness diagnostics & `file:line:col` precision (#59):**
+  - Pinpoint exact `(line, col)` for external crate usage (`path_root_location`), circular module dependencies (`mod` / `#[path]`), and single-line `BUILD.bazel` rule clauses (`deps`, `crate_edition`, `crate_features`, `crate_env`, `debug_assertions`).
+  - Include line-1 context snippets for colliding targets, invalid Cargo target paths, and nested library crate entries, and forward `ConvertOpts` (`--json` / `--quiet`) through remote tree/archive single-crate conversions.
+  - Add explicit `severity` (`"blocker"` | `"review"`) to `Entry` JSON (shared by CLI `--json` and WASM), canonically sort multi-file `Migration::entries` by `(file, line, col, severity_rank, label, message)` independent of input order, and extend readiness JSON and `readiness_markdown()` with `compatible_files`, `review_files`, per-file `files: [{file, status, blockers, reviews}]`, and `## Compatible files (no edits needed)`.
+- **Playground diagnostic jump, source copy & Markdown export (#59):**
+  - Clicking any diagnostic highlights both the line and exact column token (`.col-target` with horizontal auto-scroll) and shows a compact `#source-jump-bar` above the source editor (`file:line:col`, severity tag, fix guidance, `Copy fix`, mobile `← Diagnostics`, and dismiss).
+  - Add one-click Rattle source copy (`#copy-source`), one-click `Export .md` (`#export-report` downloading `<name>-readiness.md`), keyboard `ArrowLeft`/`ArrowRight`/`Home`/`End` tab navigation, and non-destructive copy/toast feedback across all 8 languages.
+
+### Changed
+
+- **Multi-viewport visual, contrast & responsive polish (#59):** raised `.problems .entry-jump` contrast above WCAG AA (removed `opacity: .65` and `.file-chip .fc-badge` opacity dimming), tightened desktop readiness/problems heights, eliminated narrow-mobile (`390px`/`320px`) orphan header rows, and fixed rapid double-click copy button label clobbering on the homepage.
+
 ## [0.6.15] - 2026-12-27
 
 ### Changed
@@ -246,7 +262,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.15...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.16...HEAD
+[0.6.16]: https://github.com/wnzai/unrattle/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/wnzai/unrattle/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/wnzai/unrattle/compare/v0.6.13...v0.6.14
 [0.6.13]: https://github.com/wnzai/unrattle/compare/v0.6.12...v0.6.13
