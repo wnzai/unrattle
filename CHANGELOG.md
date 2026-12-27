@@ -4,6 +4,18 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.19] - 2026-12-27
+
+### Fixed
+
+- **Case-insensitive output target collision guard (#66):**
+  - Track case-folded output paths (`destinations_ci`) across converted Rust targets and `#[path]` extra files in `src/project.rs` so inputs differing only by letter case (such as `src/Foo.rt` + `src/foo.rt` or `src/Foo.rt` + `src/foo.rs` from Linux checkouts, remote GitHub trees/ZIP archives, or WASM) are rejected at `file:1:1` with a concrete rename/remove `Fix:` suggestion instead of silently overwriting each other on macOS and Windows.
+- **Symlinked subdirectory & broken source symlink diagnostics (#66):**
+  - Reject symlinked subdirectories inside an input crate (including directory symlink loops and external directory symlinks) with `<path>:1:` location and recovery guidance instead of silently skipping them during directory collection in `src/main.rs`.
+  - Add actionable recovery guidance to broken `.rt` / `.rs` / `.antt` source symlink errors (`fix or remove the symlink or replace it with a regular file`).
+- **WASM parity & regression coverage (#66):**
+  - Added CLI, project unit, archive, and WASM unit regression tests verifying case-collision rejection and symlink diagnostics stay aligned across CLI and Playground.
+
 ## [0.6.18] - 2026-12-27
 
 ### Fixed
@@ -291,7 +303,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.18...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.19...HEAD
+[0.6.19]: https://github.com/wnzai/unrattle/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/wnzai/unrattle/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/wnzai/unrattle/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/wnzai/unrattle/compare/v0.6.15...v0.6.16
