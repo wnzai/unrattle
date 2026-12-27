@@ -274,12 +274,57 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
   await sleep(150);
   check(await js(`document.documentElement.scrollWidth <= innerWidth`), '320px Playground has no horizontal overflow');
-  // Mobile diagnostic click jumps to source tab with active jump bar, and Back to Diagnostics returns to output tab.
+  // M2: At 390px, clicking diagnostic -> collapsing diagnostics -> switching to source -> clicking #sjb-back
+  // must re-expand #problems and restore keyboard focus to #problems li.selected (never hidden #sjb-back or body).
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(60);
   await js(`document.querySelector('#problems li').click()`);
-  await until(`document.querySelector('main').dataset.view === 'source' && !document.getElementById('source-jump-bar').hidden`, '320px diagnostic click switches to source with jump bar');
-  check(await js(`document.documentElement.scrollWidth <= innerWidth`), '320px Playground source view with jump bar has no horizontal overflow');
+  await until(`document.querySelector('main').dataset.view === 'source' && !document.getElementById('source-jump-bar').hidden`, '390px diagnostic click switches to source with jump bar');
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), '390px Playground source view with jump bar has no horizontal overflow');
+  // Simulate user collapsing diagnostics while keeping selected problem, then returning via #sjb-back.
+  await js(`(() => {
+    document.getElementById('tab-rust').click();
+    document.getElementById('readiness-collapse').click();
+    document.getElementById('tab-source').click();
+  })()`);
+  await until(`document.querySelector('main').dataset.view === 'source' && document.querySelectorAll('#problems li').length === 0`, 'diagnostics collapsed before #sjb-back');
   await js(`document.getElementById('sjb-back').click()`);
-  await until(`document.querySelector('main').dataset.view === 'rust'`, 'mobile Back to Diagnostics button returns to diagnostics view');
+  await until(`document.querySelector('main').dataset.view === 'rust' && document.querySelectorAll('#problems li.selected').length === 1`, 'mobile #sjb-back re-expands collapsed diagnostics');
+  check(await js(`document.activeElement === document.querySelector('#problems li.selected')`), '390px #sjb-back restores focus to selected diagnostic item');
+  // L2: Clicking Copy Report / Home Copy then switching language within 1.5s must not overwrite localized button label with stale language.
+  await js(`(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    document.getElementById('copy-report').click();
+  })()`);
+  await until(`document.getElementById('copy-report').classList.contains('copied')`, 'Playground copy-report flashes copied');
+  await js(`(() => {
+    const langSel = document.getElementById('lang');
+    langSel.value = 'en';
+    langSel.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(1450);
+  check(await js(`document.getElementById('copy-report').textContent === 'Copy report (.md)' && !document.getElementById('copy-report').classList.contains('copied')`), 'L2: Playground copy flash timer cleared on language switch (no stale zh-CN overwrite)');
+  // Also verify Home [data-copy] timer clears cleanly on rapid language switch.
+  await send('Page.navigate', { url: new URL('?lang=en', base).href });
+  await until(`document.querySelector('[data-copy="try-cmd"]') && document.querySelectorAll('#lang option').length === 8 && document.documentElement.lang === 'en'`, 'home for L2 copy-switch check');
+  await js(`(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    document.querySelector('[data-copy="try-cmd"]').click();
+  })()`);
+  await until(`document.querySelector('[data-copy="try-cmd"]').classList.contains('copied')`, 'Home copy button flashes copied');
+  await js(`(() => {
+    const langSel = document.getElementById('lang');
+    langSel.value = 'zh-CN';
+    langSel.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(1500);
+  check(await js(`document.querySelector('[data-copy="try-cmd"]').textContent === '复制' && !document.querySelector('[data-copy="try-cmd"]').classList.contains('copied')`), 'L2: Home copy flash timer cleared on language switch (no stale en overwrite)');
   // Multi-viewport (1440 / 1024 / 390 / 320) × light/dark × en/zh-CN layout & palette guard on Home and Playground.
   for (const vpLang of ['en', 'zh-CN']) {
     await send('Page.navigate', { url: new URL('?lang=' + vpLang, base).href });

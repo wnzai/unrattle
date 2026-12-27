@@ -1340,6 +1340,8 @@ fn migrate_source_tree<S: SourceTree>(
     let mut first_converted_dir: Option<String> = None;
     let mut summary_md = String::from("# UnRattle Batch Migration Summary\n\n");
     let mut stage_guard: Option<StageDirGuard> = None;
+    let mut json_crates: Vec<BatchCrateJson> = Vec::new();
+    let emit_text = !opts.quiet && !opts.json;
 
     for crate_dir in &crate_dirs {
         total += 1;
@@ -1353,6 +1355,10 @@ fn migrate_source_tree<S: SourceTree>(
         let data =
             build_crate_input_from_source(source, &all_paths, crate_dir, package, &crate_dirs)?;
         let migration = project::migrate(data, mode);
+
+        let mut record_status = "blocked";
+        let mut record_cargo_ok: Option<bool> = None;
+        let mut record_blocker: Option<String> = None;
 
         if migration.write {
             if stage_guard.is_none() {
@@ -1392,14 +1398,20 @@ fn migrate_source_tree<S: SourceTree>(
                     .map_err(|e| Failure(format!("cargo check failed for {label}: {e}")))?;
                 if status.status.success() {
                     checked_ok += 1;
+                    record_status = "ok";
+                    record_cargo_ok = Some(true);
                     let line = format!(
                         "ok       {label} ({} file(s), cargo check OK)",
                         migration.files.len()
                     );
-                    println!("{line}");
+                    if emit_text {
+                        println!("{line}");
+                    }
                     summary_md.push_str(&format!("- `{line}`\n"));
                 } else {
                     checked_fail += 1;
+                    record_status = "fail";
+                    record_cargo_ok = Some(false);
                     let err_snippet = String::from_utf8_lossy(&status.stderr)
                         .lines()
                         .find(|l| !l.trim().is_empty())
@@ -1407,7 +1419,10 @@ fn migrate_source_tree<S: SourceTree>(
                         .trim()
                         .to_owned();
                     let line = format!("fail     {label} — cargo check: {err_snippet}");
-                    println!("{line}");
+                    record_blocker = Some(err_snippet);
+                    if emit_text {
+                        println!("{line}");
+                    }
                     summary_md.push_str(&format!("- `{line}`\n"));
                 }
             } else if mode == Mode::Audit {
@@ -1416,24 +1431,46 @@ fn migrate_source_tree<S: SourceTree>(
                     && migration.counts[3] == 0
                 {
                     audit_ok += 1;
+                    record_status = "audit-ok";
                     format!("audit-ok {label} ({} file(s))", migration.counts[0])
                 } else {
                     audit_blocked += 1;
-                    format!("audit    {label} — {}", first_blocker_summary(&migration))
+                    record_status = "audit";
+                    let reason = first_blocker_summary(&migration);
+                    record_blocker = Some(reason.clone());
+                    format!("audit    {label} — {reason}")
                 };
-                println!("{status_str}");
+                if emit_text {
+                    println!("{status_str}");
+                }
                 summary_md.push_str(&format!("- `{status_str}`\n"));
             } else {
+                record_status = "ok";
                 let line = format!("ok       {label} ({} file(s))", migration.files.len());
-                println!("{line}");
+                if emit_text {
+                    println!("{line}");
+                }
                 summary_md.push_str(&format!("- `{line}`\n"));
             }
         } else {
             blocked += 1;
             let reason = first_blocker_summary(&migration);
+            record_blocker = Some(reason.clone());
             let line = format!("blocked  {label} — {reason}");
-            println!("{line}");
+            if emit_text {
+                println!("{line}");
+            }
             summary_md.push_str(&format!("- `{line}`\n"));
+        }
+
+        if opts.json {
+            json_crates.push(BatchCrateJson {
+                label: label.to_owned(),
+                status: record_status,
+                cargo_ok: record_cargo_ok,
+                first_blocker: record_blocker,
+                migration,
+            });
         }
     }
 
@@ -1455,13 +1492,36 @@ fn migrate_source_tree<S: SourceTree>(
         fs::write(stage.path().join("MIGRATION-SUMMARY.md"), &summary_md)
             .map_err(|e| out_io_failure(out, e))?;
         stage.commit().map_err(|e| out_io_failure(out, e))?;
-        println!("{footer} Wrote {}.", slash(out));
-    } else {
+        if emit_text {
+            println!("{footer} Wrote {}.", slash(out));
+        }
+    } else if emit_text {
         println!("{footer} No projects written.");
     }
 
-    if cargo_wanted && !cargo_available && out_created {
-        print_missing_cargo_hint(out, "check", first_converted_dir.as_deref());
+    let cargo_missing = cargo_wanted && !cargo_available && out_created;
+    if opts.json {
+        let json = format_batch_json(
+            mode,
+            out_created.then_some(out),
+            total,
+            converted,
+            blocked,
+            audit_ok,
+            audit_blocked,
+            checked_ok,
+            checked_fail,
+            cargo_missing,
+            &footer,
+            &json_crates,
+        );
+        println!("{json}");
+    }
+
+    if cargo_missing {
+        if !opts.json {
+            print_missing_cargo_hint(out, "check", first_converted_dir.as_deref());
+        }
         return Ok(false);
     }
 
@@ -1470,6 +1530,83 @@ fn migrate_source_tree<S: SourceTree>(
     } else {
         Ok(converted > 0 && checked_fail == 0)
     }
+}
+
+struct BatchCrateJson {
+    label: String,
+    status: &'static str,
+    cargo_ok: Option<bool>,
+    first_blocker: Option<String>,
+    migration: project::Migration,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_batch_json(
+    mode: Mode,
+    out: Option<&Path>,
+    total: usize,
+    converted: usize,
+    blocked: usize,
+    audit_ok: usize,
+    audit_blocked: usize,
+    checked_ok: usize,
+    checked_fail: usize,
+    cargo_missing: bool,
+    summary: &str,
+    crates: &[BatchCrateJson],
+) -> String {
+    use std::fmt::Write as _;
+    let mode_name = match mode {
+        Mode::Strict => "strict",
+        Mode::Checked => "checked",
+        Mode::Audit => "audit",
+    };
+    let mut json = String::with_capacity(512 + crates.len() * 512);
+    json.push_str("{\"batch\":true,\"mode\":");
+    push_json_quoted(&mut json, mode_name);
+    json.push_str(",\"out\":");
+    match out {
+        Some(dir) => push_json_quoted(&mut json, &slash(dir)),
+        None => json.push_str("null"),
+    }
+    let _ = write!(
+        json,
+        ",\"total_crates\":{total},\"converted_crates\":{converted},\"blocked_crates\":{blocked},\"audit_ok_crates\":{audit_ok},\"audit_blocked_crates\":{audit_blocked},\"cargo_checked_ok\":{checked_ok},\"cargo_checked_failed\":{checked_fail},\"cargo_missing\":{cargo_missing},\"summary\":"
+    );
+    push_json_quoted(&mut json, summary);
+    json.push_str(",\"crates\":[");
+    for (idx, item) in crates.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        json.push_str("{\"crate\":");
+        push_json_quoted(&mut json, &item.label);
+        json.push_str(",\"status\":");
+        push_json_quoted(&mut json, item.status);
+        let _ = write!(json, ",\"write\":{},\"cargo_ok\":", item.migration.write);
+        match item.cargo_ok {
+            Some(ok) => {
+                let _ = write!(json, "{ok}");
+            }
+            None => json.push_str("null"),
+        }
+        json.push_str(",\"first_blocker\":");
+        match &item.first_blocker {
+            Some(reason) => push_json_quoted(&mut json, reason),
+            None => json.push_str("null"),
+        }
+        let _ = write!(
+            json,
+            ",\"counts\":{:?},\"readiness\":",
+            item.migration.counts
+        );
+        push_migration_readiness_json(&mut json, &item.migration);
+        json.push_str(",\"entries\":");
+        push_entries_json(&mut json, &item.migration.entries);
+        json.push('}');
+    }
+    json.push_str("]}");
+    json
 }
 
 /// Converting a tree into a directory inside it would feed earlier output back
@@ -1972,5 +2109,127 @@ mod archive_tests {
         );
         assert!(!stage_path.exists(), "staging directory must be cleaned up");
         assert_eq!(fs::read(&keep).unwrap(), b"winner data");
+    }
+
+    #[test]
+    fn batch_multi_crate_supports_quiet_and_structured_json_output() {
+        let tmp = TempDirGuard::new("unrattle-batch-json-test").unwrap();
+        let mut files = BTreeMap::new();
+        files.insert(
+            "crates/alpha/src/main.rt".into(),
+            b"#![dialect(Rust)]\nfn main() { println!(\"alpha\"); }\n".to_vec(),
+        );
+        files.insert(
+            "crates/beta/src/main.rt".into(),
+            b"#![dialect(Rust)]\nfn main() { let _ = unsafe { 1u8 }; }\n".to_vec(),
+        );
+
+        let out_quiet = tmp.0.join("out-quiet");
+        let ok_quiet = migrate_fetched_tree_with_opts(
+            github::FetchedTree {
+                files: files.clone(),
+            },
+            "batch_demo",
+            &out_quiet,
+            Mode::Strict,
+            None,
+            ConvertOpts {
+                json: false,
+                quiet: true,
+                offline: false,
+            },
+        )
+        .unwrap();
+        assert!(ok_quiet);
+        assert!(out_quiet.join("crates/alpha/Cargo.toml").is_file());
+        assert!(out_quiet.join("MIGRATION-SUMMARY.md").is_file());
+
+        let out_json = tmp.0.join("out-json");
+        let ok_json = migrate_fetched_tree_with_opts(
+            github::FetchedTree {
+                files: files.clone(),
+            },
+            "batch_demo",
+            &out_json,
+            Mode::Audit,
+            None,
+            ConvertOpts {
+                json: true,
+                quiet: false,
+                offline: false,
+            },
+        )
+        .unwrap();
+        assert!(ok_json);
+        assert!(out_json.join("crates/alpha/MIGRATION.md").is_file());
+        assert!(out_json.join("crates/beta/MIGRATION.md").is_file());
+
+        // Verify structured batch JSON payload fields directly via format_batch_json.
+        let m_alpha = project::migrate(
+            Input {
+                directory: true,
+                files: vec![SourceFile {
+                    path: PathBuf::from("src/main.rt"),
+                    text: Ok("#![dialect(Rust)]\nfn main() {}\n".into()),
+                }],
+                build_bazel: None,
+                package: "alpha".into(),
+            },
+            Mode::Strict,
+        );
+        let m_beta = project::migrate(
+            Input {
+                directory: true,
+                files: vec![SourceFile {
+                    path: PathBuf::from("src/main.rt"),
+                    text: Ok("#![dialect(Rust)]\nfn main() { let _ = unsafe { 1u8 }; }\n".into()),
+                }],
+                build_bazel: None,
+                package: "beta".into(),
+            },
+            Mode::Strict,
+        );
+        let first_beta = first_blocker_summary(&m_beta);
+        let json = format_batch_json(
+            Mode::Strict,
+            Some(&out_json),
+            2,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            false,
+            "Summary: 1/2 crate(s) converted (1 blocked).",
+            &[
+                BatchCrateJson {
+                    label: "crates/alpha".into(),
+                    status: "ok",
+                    cargo_ok: None,
+                    first_blocker: None,
+                    migration: m_alpha,
+                },
+                BatchCrateJson {
+                    label: "crates/beta".into(),
+                    status: "blocked",
+                    cargo_ok: None,
+                    first_blocker: Some(first_beta),
+                    migration: m_beta,
+                },
+            ],
+        );
+        assert!(
+            json.contains("\"batch\":true")
+                && json.contains("\"total_crates\":2")
+                && json.contains("\"converted_crates\":1")
+                && json.contains("\"blocked_crates\":1")
+                && json.contains("\"crate\":\"crates/alpha\",\"status\":\"ok\"")
+                && json.contains("\"crate\":\"crates/beta\",\"status\":\"blocked\"")
+                && json.contains("\"severity\":\"blocker\"")
+                && json.contains("\"ready_to_compile\":true")
+                && json.contains("\"ready_to_compile\":false"),
+            "{json}"
+        );
     }
 }

@@ -423,13 +423,16 @@ impl Migration {
         let mut review_items = 0;
         let mut blocker_items = 0;
         for entry in &self.entries {
-            let counts = by_file.entry(entry.file.as_str()).or_insert((0, 0));
             if entry.label == "rejected" {
                 blocker_items += 1;
-                counts.0 += 1;
+                if let Some(counts) = by_file.get_mut(entry.file.as_str()) {
+                    counts.0 += 1;
+                }
             } else if matches!(entry.label, "lowered" | "retained") {
                 review_items += 1;
-                counts.1 += 1;
+                if let Some(counts) = by_file.get_mut(entry.file.as_str()) {
+                    counts.1 += 1;
+                }
             }
         }
         let mut compatible_files = 0;
@@ -634,6 +637,40 @@ struct MdItem<'a> {
     suggestion: Option<&'a str>,
 }
 
+/// Appends `text` as a CommonMark/GFM-safe inline code span using a backtick
+/// fence strictly longer than any contiguous backtick run inside `text`.
+fn push_md_code_span(out: &mut String, text: &str) {
+    let mut max_run = 0usize;
+    let mut run = 0usize;
+    for &b in text.as_bytes() {
+        if b == b'`' {
+            run += 1;
+            if run > max_run {
+                max_run = run;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    let fence_len = max_run + 1;
+    let needs_pad = text.starts_with('`')
+        || text.ends_with('`')
+        || (text.starts_with(' ') && text.ends_with(' ') && text.bytes().any(|b| b != b' '));
+    for _ in 0..fence_len {
+        out.push('`');
+    }
+    if needs_pad {
+        out.push(' ');
+    }
+    out.push_str(text);
+    if needs_pad {
+        out.push(' ');
+    }
+    for _ in 0..fence_len {
+        out.push('`');
+    }
+}
+
 fn format_readiness_markdown(
     r: ReadinessCounts,
     blockers_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
@@ -675,26 +712,32 @@ fn format_readiness_markdown(
         let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
     }
 
-    let write_loc = |md: &mut String, file: &str, line: Option<usize>, col: Option<usize>| {
-        md.push_str(file);
+    let format_loc = |file: &str, line: Option<usize>, col: Option<usize>| {
+        let mut loc = String::from(file);
         if let Some(n) = line {
-            let _ = write!(md, ":{n}");
+            let _ = write!(loc, ":{n}");
             if let Some(c) = col {
-                let _ = write!(md, ":{c}");
+                let _ = write!(loc, ":{c}");
             }
         }
+        loc
     };
 
     if !blockers_by_file.is_empty() {
         md.push_str("\n## Blockers (grouped by file:line)\n");
         for (file, items) in blockers_by_file {
-            let _ = writeln!(md, "\n### `{file}`");
+            md.push_str("\n### ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
             for item in items {
-                md.push_str("- `");
-                write_loc(&mut md, file, item.line, item.col);
-                let _ = writeln!(md, "` — {}", item.message);
+                md.push_str("- ");
+                let loc = format_loc(file, item.line, item.col);
+                push_md_code_span(&mut md, &loc);
+                let _ = writeln!(md, " — {}", item.message);
                 if let Some(snippet) = item.snippet {
-                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                    md.push_str("  - Code: ");
+                    push_md_code_span(&mut md, snippet);
+                    md.push('\n');
                 }
                 if let Some(fix) = item.suggestion {
                     let _ = writeln!(md, "  - Fix: {fix}");
@@ -706,13 +749,18 @@ fn format_readiness_markdown(
     if !reviews_by_file.is_empty() {
         md.push_str("\n## Automated rewrites & review items\n");
         for (file, items) in reviews_by_file {
-            let _ = writeln!(md, "\n### `{file}`");
+            md.push_str("\n### ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
             for item in items {
-                md.push_str("- `");
-                write_loc(&mut md, file, item.line, item.col);
-                let _ = writeln!(md, "` (`{}`) — {}", item.label, item.message);
+                md.push_str("- ");
+                let loc = format_loc(file, item.line, item.col);
+                push_md_code_span(&mut md, &loc);
+                let _ = writeln!(md, " (`{}`) — {}", item.label, item.message);
                 if let Some(snippet) = item.snippet {
-                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                    md.push_str("  - Code: ");
+                    push_md_code_span(&mut md, snippet);
+                    md.push('\n');
                 }
                 if let Some(fix) = item.suggestion {
                     let _ = writeln!(md, "  - Next: {fix}");
@@ -724,7 +772,9 @@ fn format_readiness_markdown(
     if !compatible_files.is_empty() {
         md.push_str("\n## Compatible files (no edits needed)\n\n");
         for file in compatible_files {
-            let _ = writeln!(md, "- `{file}`");
+            md.push_str("- ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
         }
     }
 
@@ -2392,8 +2442,27 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 depth + 1,
             );
             let sub_prefix = slash(sub_root);
+            let sub_clean = sub_migration.counts[1] == 0
+                && sub_migration.counts[2] == 0
+                && sub_migration.counts[3] == 0
+                && sub_migration
+                    .files
+                    .iter()
+                    .any(|(p, _)| p == Path::new("lib.rs"));
+            let sub_blocked_sources: BTreeSet<String> = if sub_clean {
+                BTreeSet::new()
+            } else {
+                sub_migration
+                    .entries
+                    .iter()
+                    .filter(|e| e.label == "rejected")
+                    .map(|e| e.file.clone())
+                    .collect()
+            };
             for sub_src in &sub_migration.source_files {
-                source_files_seen.insert(format!("{sub_prefix}/{sub_src}"));
+                if sub_clean || sub_blocked_sources.contains(sub_src) {
+                    source_files_seen.insert(format!("{sub_prefix}/{sub_src}"));
+                }
             }
             for mut entry in sub_migration.entries {
                 // Skip duplicate .antt entries already reported at root.
@@ -2410,13 +2479,6 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
                 located.push(entry);
             }
-            let sub_clean = sub_migration.counts[1] == 0
-                && sub_migration.counts[2] == 0
-                && sub_migration.counts[3] == 0
-                && sub_migration
-                    .files
-                    .iter()
-                    .any(|(p, _)| p == Path::new("lib.rs"));
             if sub_clean {
                 migrated += sub_migration.counts[0];
                 let crate_dir = PathBuf::from("crates").join(&name);
@@ -2557,24 +2619,77 @@ struct BuildAnalysis {
     findings: Vec<(usize, Option<usize>, Disposition, String, String)>,
 }
 
-fn bazel_clause_col(raw_line: &str, name: &str) -> Option<usize> {
-    let code = raw_line.split('#').next().unwrap_or("");
-    let mut search_from = 0;
-    while let Some(rel) = code[search_from..].find(name) {
-        let idx = search_from + rel;
-        let before_ok = idx == 0
-            || (!code.as_bytes()[idx - 1].is_ascii_alphanumeric()
-                && code.as_bytes()[idx - 1] != b'_');
-        let after = &code[idx + name.len()..];
-        if before_ok && after.trim_start().starts_with('=') {
-            let prefix = &code[..idx];
-            return Some(if prefix.is_ascii() {
-                prefix.len() + 1
-            } else {
-                prefix.chars().count() + 1
-            });
+/// Strips a `#` comment outside single- or double-quoted Bazel string literals.
+fn bazel_strip_comment(raw_line: &str) -> &str {
+    let bytes = raw_line.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    for (i, &b) in bytes.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            continue;
         }
-        search_from = idx + name.len();
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'#' => return &raw_line[..i],
+            _ => {}
+        }
+    }
+    raw_line
+}
+
+/// Finds the one-based Unicode character column of keyword argument `name = ...`
+/// outside string literals and `#` comments on a Bazel line.
+fn bazel_clause_col(raw_line: &str, name: &str) -> Option<usize> {
+    let code = bazel_strip_comment(raw_line);
+    let bytes = code.as_bytes();
+    let name_bytes = name.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if matches!(b, b'"' | b'\'') {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(name_bytes) {
+            let before_ok =
+                i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_');
+            let after_start = i + name_bytes.len();
+            let after_ident_ok = after_start == bytes.len()
+                || (!bytes[after_start].is_ascii_alphanumeric() && bytes[after_start] != b'_');
+            if before_ok && after_ident_ok {
+                let after = code[after_start..].trim_start();
+                if after.starts_with('=') && !after.starts_with("==") {
+                    let prefix = &code[..i];
+                    return Some(if prefix.is_ascii() {
+                        prefix.len() + 1
+                    } else {
+                        prefix.chars().count() + 1
+                    });
+                }
+            }
+        }
+        i += 1;
     }
     None
 }
@@ -2620,7 +2735,7 @@ fn analyze_build_bazel(
     let mut index = 0;
     while index < lines.len() {
         let raw_line = lines[index];
-        let code = raw_line.split('#').next().unwrap_or("");
+        let code = bazel_strip_comment(raw_line);
         let trimmed = code.trim_start();
 
         // Update rule context before inspecting attributes on this line if the
@@ -2649,7 +2764,7 @@ fn analyze_build_bazel(
                         consumed_multiline = true;
                         while index + 1 < lines.len() {
                             index += 1;
-                            let next_code = lines[index].split('#').next().unwrap_or("");
+                            let next_code = bazel_strip_comment(lines[index]);
                             update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
                             let next = next_code.trim();
                             list.push(' ');
@@ -3029,6 +3144,28 @@ errors_test(
             &none,
         );
         assert_eq!(single_line.findings[0].1, Some(32));
+        // Quoted strings containing attribute-like text or `#` must not confuse column lookup or comment stripping (M3).
+        let quoted_attr = super::analyze_build_bazel(
+            Some("rattle_library(name = \"debug_assertions = False\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(quoted_attr.findings.len(), 1);
+        assert_eq!(quoted_attr.findings[0].1, Some(51));
+        let quoted_hash = super::analyze_build_bazel(
+            Some("rattle_library(name = \"foo#bar\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(quoted_hash.findings.len(), 1);
+        assert_eq!(quoted_hash.findings[0].1, Some(34));
+        let escaped_quote_hash = super::analyze_build_bazel(
+            Some("rattle_library(name = \"a\\\"#b\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(escaped_quote_hash.findings.len(), 1);
+        assert_eq!(escaped_quote_hash.findings[0].1, Some(32));
     }
 
     #[test]
@@ -3315,5 +3452,154 @@ errors_test(
                 .iter()
                 .any(|f| f.file == "src/b.rs" && f.status == "blocked")
         );
+        assert_eq!(
+            readiness.compatible_files + readiness.review_files,
+            readiness.convertible_files
+        );
+        assert_eq!(
+            readiness.convertible_files + readiness.blocked_files,
+            readiness.total_source_files
+        );
+        assert_eq!(readiness.files.len(), readiness.total_source_files);
+    }
+
+    #[test]
+    fn readiness_invariants_exclude_config_files_blocked_subcrates_and_escape_backticks() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        // M1-1: 1-file .rs crate + BUILD.bazel crate_edition = "2021" must keep
+        // compatible_files + review_files == convertible_files == 1 (never counting BUILD.bazel).
+        let rs_with_bazel = migrate(
+            Input {
+                directory: true,
+                files: vec![SourceFile {
+                    path: PathBuf::from("src/main.rs"),
+                    text: Ok("fn main() {}\n".into()),
+                }],
+                build_bazel: Some(
+                    "program_test(name = \"ed\", crate_edition = \"2021\", deps = [\"//library/std\"])\n"
+                        .into(),
+                ),
+                package: "ed_demo".into(),
+            },
+            Mode::Strict,
+        );
+        let r1 = rs_with_bazel.readiness();
+        assert!(r1.ready_to_compile);
+        assert_eq!(r1.total_source_files, 1);
+        assert_eq!(r1.convertible_files, 1);
+        assert_eq!(r1.compatible_files, 1);
+        assert_eq!(r1.review_files, 0);
+        assert_eq!(r1.compatible_files + r1.review_files, r1.convertible_files);
+        assert_eq!(r1.files.len(), 1);
+        assert_eq!(r1.files[0].file, "src/main.rs");
+        assert_eq!(r1.review_items, 1);
+        assert!(r1.reviews_by_file.contains_key("BUILD.bazel"));
+
+        // M1-2: Blocked nested library crate (below/BUILD.bazel rejects while below/src/lib.rs is clean)
+        // must NOT count below/src/lib.rs as compatible or convertible.
+        let blocked_sub_bazel = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok("fn main() { below::here(); }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("below/src/lib.rs"),
+                        text: Ok("pub fn here() {}\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("below/BUILD.bazel"),
+                        text: Ok(
+                            "rattle_library(name = \"foo#bar\", debug_assertions = False)\n".into(),
+                        ),
+                    },
+                ],
+                build_bazel: None,
+                package: "sub_blocked_bazel".into(),
+            },
+            Mode::Audit,
+        );
+        let r2 = blocked_sub_bazel.readiness();
+        assert_eq!(r2.total_source_files, 1);
+        assert_eq!(r2.convertible_files, 1);
+        assert_eq!(r2.compatible_files, 1);
+        assert_eq!(r2.review_files, 0);
+        assert_eq!(r2.compatible_files + r2.review_files, r2.convertible_files);
+        assert_eq!(r2.files.len(), 1);
+        assert!(!r2.files.iter().any(|f| f.file == "below/src/lib.rs"));
+        let md2 = blocked_sub_bazel.readiness_markdown();
+        assert!(!md2.contains("below/src/lib.rs"), "{md2}");
+        assert!(md2.contains("below/BUILD.bazel:1:34"), "{md2}");
+
+        // M1-3: Blocked nested crate with one blocked file and one clean helper must only
+        // include the blocked file in readiness.files, preserving compatible+review==convertible.
+        let blocked_sub_src = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok("fn main() { sub::here(); }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("sub/src/lib.rt"),
+                        text: Ok("#![dialect(Rust)]\nmod ok;\npub fn here() { let _ = unsafe { ok::v() }; }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("sub/src/ok.rs"),
+                        text: Ok("pub fn v() -> u8 { 1 }\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "sub_blocked_src".into(),
+            },
+            Mode::Audit,
+        );
+        let r3 = blocked_sub_src.readiness();
+        assert_eq!(r3.convertible_files, 1);
+        assert_eq!(r3.blocked_files, 1);
+        assert_eq!(r3.total_source_files, 2);
+        assert_eq!(r3.compatible_files, 1);
+        assert_eq!(r3.review_files, 0);
+        assert_eq!(r3.compatible_files + r3.review_files, r3.convertible_files);
+        assert_eq!(r3.files.len(), 2);
+        assert!(
+            r3.files
+                .iter()
+                .any(|f| f.file == "sub/src/lib.rt" && f.status == "blocked")
+        );
+        assert!(!r3.files.iter().any(|f| f.file == "sub/src/ok.rs"));
+
+        // L1: CommonMark backtick fence escaping for filenames and code snippets containing backticks.
+        let backtick_case = migrate(
+            Input {
+                directory: false,
+                files: vec![SourceFile {
+                    path: PathBuf::from("a`b.rt"),
+                    text: Ok(
+                        "#![dialect(Rust)]\nfn main() { /* ``` */ let _ = unsafe { 1 }; }\n".into(),
+                    ),
+                }],
+                build_bazel: None,
+                package: "bt".into(),
+            },
+            Mode::Audit,
+        );
+        let md_bt = backtick_case.readiness_markdown();
+        assert!(md_bt.contains("### ``a`b.rt``"), "{md_bt}");
+        assert!(md_bt.contains("- ``a`b.rt:2:31``"), "{md_bt}");
+        assert!(
+            md_bt.contains("Code: ````fn main() { /* ``` */ let _ = unsafe { 1 }; }````"),
+            "{md_bt}"
+        );
+        // Backticks at start/end get space padding per CommonMark §6.1.
+        let mut padded = String::new();
+        super::push_md_code_span(&mut padded, "```");
+        assert_eq!(padded, "```` ``` ````");
     }
 }

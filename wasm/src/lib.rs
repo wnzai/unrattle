@@ -708,5 +708,32 @@ mod tests {
                 && fwd.contains("\"file\":\"BUILD.bazel\",\"line\":1,\"col\":30"),
             "{fwd}"
         );
+
+        // M1 + M3 + L1 regression in WASM: non-source BUILD.bazel with quoted `#` & attribute text
+        // must not inflate source file counts, and backtick snippets stay CommonMark-escaped.
+        let bazel_edge = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "fn main() { below::here(); }\n".into(),
+                "below/src/lib.rs".into(),
+                "pub fn here() {}\n".into(),
+                "below/BUILD.bazel".into(),
+                "rattle_library(name = \"foo#bar\", debug_assertions = False)\n".into(),
+            ],
+            true,
+            "bazel_edge",
+            Some("program_test(name = \"debug_assertions = False\", crate_edition = \"2021\", deps = [\"//library/std\"])\n".into()),
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            bazel_edge.contains("\"total_source_files\":1")
+                && bazel_edge.contains("\"convertible_files\":1")
+                && bazel_edge.contains("\"compatible_files\":1")
+                && bazel_edge.contains("\"review_files\":0")
+                && bazel_edge.contains("\"file\":\"below/BUILD.bazel\",\"line\":1,\"col\":34")
+                && !bazel_edge.contains("\"file\":\"below/src/lib.rs\",\"status\":\"compatible\""),
+            "{bazel_edge}"
+        );
     }
 }

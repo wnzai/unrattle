@@ -264,6 +264,12 @@ try {
     'src/bad.rt': '#[total]\npub fn run() { let _ = unsafe { 1u8 }; }\n',
     'specs/spec.antt': 'theorem t : True\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addDir('bazel_quotes_and_blocked_subcrate', {
+    'BUILD.bazel': 'program_test(name = "debug_assertions = False", crate_edition = "2021", deps = ["//library/std"])\n',
+    'src/main.rs': 'fn main() { below::here(); }\n',
+    'below/src/lib.rs': 'pub fn here() {}\n',
+    'below/BUILD.bazel': 'rattle_library(name = "foo#bar", debug_assertions = False)\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;

@@ -854,7 +854,10 @@ function decodeHash() {
 }
 
 // ---------- UI ----------
+let langEpoch = 0;
 function applyLanguage() {
+  langEpoch++;
+  clearFlashButtons();
   document.title = 'UnRattle · ' + t().title;
   $('file').setAttribute('aria-label', t().file);
   $('input').setAttribute('aria-label', t().source);
@@ -1015,16 +1018,33 @@ function announce(message) {
   toast.textContent = '';
   requestAnimationFrame(() => { toast.textContent = message; });
 }
-function flashButton(btn, message, ok = true) {
+const activeFlashButtons = new Set();
+function clearFlashButtons() {
+  for (const btn of activeFlashButtons) {
+    clearTimeout(Number(btn.dataset.flashTimer || 0));
+    if (btn.dataset.i18n) btn.textContent = t()[btn.dataset.i18n] ?? btn.dataset.origLabel ?? btn.textContent;
+    else if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+    delete btn.dataset.origLabel;
+    delete btn.dataset.flashTimer;
+    btn.classList.remove('copied');
+  }
+  activeFlashButtons.clear();
+}
+function flashButton(btn, message, ok = true, epoch = langEpoch) {
   if (message) announce(message);
-  if (!btn) return;
+  if (!btn || epoch !== langEpoch) return;
   if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
   clearTimeout(Number(btn.dataset.flashTimer || 0));
+  activeFlashButtons.add(btn);
   btn.textContent = ok ? '✓' : '×';
   btn.classList.toggle('copied', ok);
   btn.dataset.flashTimer = String(setTimeout(() => {
-    if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+    activeFlashButtons.delete(btn);
+    if (epoch !== langEpoch) return;
+    if (btn.dataset.i18n) btn.textContent = t()[btn.dataset.i18n] ?? btn.dataset.origLabel ?? btn.textContent;
+    else if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
     delete btn.dataset.origLabel;
+    delete btn.dataset.flashTimer;
     btn.classList.remove('copied');
   }, 1300));
 }
@@ -1557,27 +1577,50 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-back')) {
+      const sel = state.selectedProblem;
+      if (sel) {
+        const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';
+        if (state.problemView !== wantView) {
+          state.problemView = wantView;
+          renderProblemsAndReadiness();
+        }
+      } else if (state.problemView === 'collapsed' || state.problemView === 'none') {
+        const entries = state.result?.entries ?? [];
+        const hasBlockers = entries.some((x) => x.label === 'rejected');
+        const hasReviews = entries.some((x) => x.label === 'lowered' || x.label === 'retained');
+        state.problemView = hasBlockers ? 'blockers' : hasReviews ? 'reviews' : 'none';
+        renderProblemsAndReadiness();
+      }
       if (matchMedia('(max-width: 860px)').matches) $('tab-rust').click();
-      document.querySelector('#problems li.selected')?.scrollIntoView({ block: 'nearest' });
+      const target = document.querySelector('#problems li.selected')
+        || (!$('readiness-blockers')?.disabled ? $('readiness-blockers') : null)
+        || (!$('readiness-reviews')?.disabled ? $('readiness-reviews') : null)
+        || $('tab-rust');
+      if (target) {
+        target.scrollIntoView({ block: 'nearest' });
+        target.focus({ preventScroll: false });
+      }
       return;
     }
     const copyBtn = e.target.closest('#sjb-copy-fix');
     if (copyBtn && state.selectedProblem?.suggestion) {
+      const epoch = langEpoch;
       try {
         await navigator.clipboard.writeText(state.selectedProblem.suggestion);
-        flashButton(copyBtn, t().copiedFix || t().copied, true);
+        flashButton(copyBtn, t().copiedFix || t().copied, true, epoch);
       } catch {
-        flashButton(copyBtn, t().copyError, false);
+        flashButton(copyBtn, t().copyError, false, epoch);
       }
     }
   });
   $('copy-source')?.addEventListener('click', async () => {
+    const epoch = langEpoch;
     const text = state.files[state.current] ?? '';
     try {
       await navigator.clipboard.writeText(text);
-      flashButton($('copy-source'), t().copiedSource || t().copied, true);
+      flashButton($('copy-source'), t().copiedSource || t().copied, true, epoch);
     } catch {
-      flashButton($('copy-source'), t().copyError, false);
+      flashButton($('copy-source'), t().copyError, false, epoch);
     }
   });
   $('problems').addEventListener('click', async (e) => {
@@ -1586,11 +1629,12 @@ async function main() {
       e.stopPropagation();
       const fixText = problemSuggestions.get(copyBtn.dataset.fixIdx);
       if (!fixText) return;
+      const epoch = langEpoch;
       try {
         await navigator.clipboard.writeText(fixText);
-        flashButton(copyBtn, t().copiedFix || t().copied, true);
+        flashButton(copyBtn, t().copiedFix || t().copied, true, epoch);
       } catch {
-        flashButton(copyBtn, t().copyError, false);
+        flashButton(copyBtn, t().copyError, false, epoch);
       }
       return;
     }
@@ -1617,12 +1661,13 @@ async function main() {
   });
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
+    const epoch = langEpoch;
     const md = computeReadiness(state.result).markdown || state.result.report;
     try {
       await navigator.clipboard.writeText(md);
-      flashButton($('copy-report'), t().copiedReport, true);
+      flashButton($('copy-report'), t().copiedReport, true, epoch);
     } catch {
-      flashButton($('copy-report'), t().copyError, false);
+      flashButton($('copy-report'), t().copyError, false, epoch);
     }
   });
   $('export-report')?.addEventListener('click', () => {
@@ -1633,12 +1678,13 @@ async function main() {
     flashButton($('export-report'), `${t().exportedReport || t().downloaded} ${filename}`, true);
   });
   $('copy').addEventListener('click', async () => {
+    const epoch = langEpoch;
     const text = $('out').textContent;
     try {
       await navigator.clipboard.writeText(text);
-      flashButton($('copy'), t().copied, true);
+      flashButton($('copy'), t().copied, true, epoch);
     } catch {
-      flashButton($('copy'), t().copyError, false);
+      flashButton($('copy'), t().copyError, false, epoch);
     }
   });
   $('download').addEventListener('click', () => {
@@ -1667,12 +1713,13 @@ async function main() {
     announce(`${t().downloaded} ${root}.zip`);
   });
   $('share').addEventListener('click', async () => {
+    const epoch = langEpoch;
     history.replaceState(null, '', encodeState());
     try {
       await navigator.clipboard.writeText(location.href);
-      flashButton($('share'), t().shared, true);
+      flashButton($('share'), t().shared, true, epoch);
     } catch {
-      flashButton($('share'), t().shareFallback, false);
+      flashButton($('share'), t().shareFallback, false, epoch);
     }
   });
   window.addEventListener('hashchange', () => {
