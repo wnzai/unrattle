@@ -428,6 +428,7 @@ enum ExprTailKind {
     ClosureOrJump,
     Range,
     Assign,
+    AtPat,
 }
 
 #[derive(Clone, Copy)]
@@ -643,13 +644,11 @@ impl DepthTracker {
                 } else if !s.in_closure_params {
                     s.or_started_after_expr = true;
                     s.prefix_chain = 0;
-                    // Single `|` after an expression/pattern (e.g. `0..=1 | 2..=3`) closes
-                    // any open range tail at the current delimiter depth.
-                    while self
-                        .expr_tail_stack
-                        .last()
-                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::Range)
-                    {
+                    // Single `|` after an expression/pattern (e.g. `0..=1 | 2..=3` or `a @ 1 | b @ 2`)
+                    // closes any open range or `@` subpattern tail at the current delimiter depth.
+                    while self.expr_tail_stack.last().is_some_and(|&(d, k)| {
+                        d >= s.delim_depth && matches!(k, ExprTailKind::Range | ExprTailKind::AtPat)
+                    }) {
                         self.expr_tail_stack.pop();
                     }
                 }
@@ -901,6 +900,10 @@ impl DepthTracker {
                             if is_qself_or_prefix_angle {
                                 s.in_type_context = true;
                             }
+                        } else if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                            // `<` comparison after an `as Type` cast (e.g. `p as *const Vec<u8> < q`).
+                            s.in_as_type = false;
+                            s.in_type_context = false;
                         }
                     }
                 }
@@ -939,6 +942,10 @@ impl DepthTracker {
                     s.in_type_context = entry.saved_in_type_context;
                     s.in_as_type = entry.saved_in_as_type;
                     s.as_delim = entry.saved_as_delim;
+                    // Closing a generic argument list (`Alias<u8>`, `*const Vec<u8>`, `foo::<T>`)
+                    // completes an operand/type so a following `*`, `&`, `|`, or `<` is parsed as
+                    // a binary operator rather than a prefix/type/closure opener.
+                    next_expr_end = true;
                 } else if s.in_as_type && s.delim_depth <= s.as_delim {
                     // `>` / `>=` / `>>` comparison or shift ends an `as Type` cast.
                     s.in_as_type = false;
@@ -956,6 +963,12 @@ impl DepthTracker {
                 } else {
                     s.dot_started_after_expr = s.prev_was_expr_end;
                 }
+            }
+            TokenKind::At => {
+                // Track chained `@` subpatterns (`a @ b @ c`), which `syn::Pat::parse_single`
+                // parses right-recursively.
+                self.expr_tail_stack
+                    .push((s.delim_depth, ExprTailKind::AtPat));
             }
             TokenKind::Eq => {
                 let next_byte = source.as_bytes().get(end).copied();
@@ -975,6 +988,16 @@ impl DepthTracker {
                     .last()
                     .is_some_and(|e| e.delim == s.delim_depth);
                 let is_let_binding_eq = s.in_let_decl && s.delim_depth == s.let_delim;
+                if !is_non_assign_eq && !in_open_angle {
+                    // `=` ends the LHS pattern of `let pat = expr` / `if let pat = expr`.
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::AtPat)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
+                }
                 if !is_non_assign_eq && !in_open_angle && !s.in_type_alias && !is_let_binding_eq {
                     self.expr_tail_stack
                         .push((s.delim_depth, ExprTailKind::Assign));
@@ -1041,6 +1064,16 @@ impl DepthTracker {
             }
             TokenKind::Colon => {
                 let is_double_colon = s.prev_kind == TokenKind::Colon && s.prev_end == start;
+                if !is_double_colon {
+                    // `:` ends a typed pattern (`let a @ _: T` or `fn f(a @ _: T)`).
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::AtPat)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
+                }
                 if !is_double_colon
                     && (in_type_def_brace
                         || s.in_let_decl
@@ -1063,6 +1096,15 @@ impl DepthTracker {
                 "struct" | "enum" | "union" => {
                     s.pending_type_def = true;
                     s.in_type_context = true;
+                }
+                "in" => {
+                    while self
+                        .expr_tail_stack
+                        .last()
+                        .is_some_and(|&(d, k)| d >= s.delim_depth && k == ExprTailKind::AtPat)
+                    {
+                        self.expr_tail_stack.pop();
+                    }
                 }
                 "let" | "const" | "static" => {
                     s.in_let_decl = true;
@@ -2714,10 +2756,15 @@ fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
 fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Result<String, ()>>) {
     if let Some(res) = parse_path_meta(meta) {
         out.push(res);
-    } else if depth < 8
-        && meta.path().is_ident("cfg_attr")
+    } else if meta.path().is_ident("cfg_attr")
         && let syn::Meta::List(list) = meta
     {
+        if depth >= 8 {
+            if list.tokens.to_string().contains("path") {
+                out.push(Err(()));
+            }
+            return;
+        }
         if let Ok(inner) = list.parse_args_with(
             syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
         ) {
@@ -3538,6 +3585,28 @@ fn closure_body_start(
     None
 }
 
+/// Scans to the end of an expression-bodied closure (`async [move] |...| expr`),
+/// stopping at a top-level `,`, `;`, or enclosing closing delimiter.
+fn find_expr_closure_end(source: &str, tokens: &[Token], body_start: usize, end: usize) -> usize {
+    let mut expr_depth = 0usize;
+    let mut m = body_start;
+    while m < end {
+        match tokens[m].text(source) {
+            "(" | "[" | "{" => expr_depth += 1,
+            ")" | "]" | "}" => {
+                if expr_depth == 0 {
+                    return m;
+                }
+                expr_depth -= 1;
+            }
+            "," | ";" if expr_depth == 0 => return m,
+            _ => {}
+        }
+        m += 1;
+    }
+    end
+}
+
 /// Detects Rattle-vs-rustc async `Send` mismatches where a `mut` local holding a
 /// `!Send` value (such as `Rc` or a raw pointer) is reassigned after an `.await`.
 /// Rattle uses precise liveness and allows this when moved out before `.await`,
@@ -3556,12 +3625,20 @@ fn async_send_reassignments(
             i += 1;
             continue;
         }
-        let body_open = if token_at(i + 1) == Some("fn") {
-            find_fn_body_open(source, tokens, i + 2, tokens.len(), matcher)
+        let body_span = if token_at(i + 1) == Some("fn") {
+            find_fn_body_open(source, tokens, i + 2, tokens.len(), matcher).and_then(|open| {
+                matcher
+                    .find_close(source, tokens, open, "{", "}")
+                    .map(|close| (open + 1, close))
+            })
         } else if token_at(i + 1) == Some("{") {
-            Some(i + 1)
+            matcher
+                .find_close(source, tokens, i + 1, "{", "}")
+                .map(|close| (i + 2, close))
         } else if token_at(i + 1) == Some("move") && token_at(i + 2) == Some("{") {
-            Some(i + 2)
+            matcher
+                .find_close(source, tokens, i + 2, "{", "}")
+                .map(|close| (i + 3, close))
         } else {
             let mut k = i + 1;
             if token_at(k) == Some("move") {
@@ -3569,10 +3646,20 @@ fn async_send_reassignments(
             }
             if let Some(body_start) = closure_body_start(source, tokens, k, tokens.len()) {
                 if token_at(body_start) == Some("{") {
-                    Some(body_start)
+                    matcher
+                        .find_close(source, tokens, body_start, "{", "}")
+                        .map(|close| (body_start + 1, close))
                 } else if token_at(body_start) == Some("-") && token_at(body_start + 1) == Some(">")
                 {
                     find_fn_body_open(source, tokens, body_start + 2, tokens.len(), matcher)
+                        .and_then(|open| {
+                            matcher
+                                .find_close(source, tokens, open, "{", "}")
+                                .map(|close| (open + 1, close))
+                        })
+                } else if body_start < tokens.len() {
+                    let expr_end = find_expr_closure_end(source, tokens, body_start, tokens.len());
+                    Some((body_start, expr_end))
                 } else {
                     None
                 }
@@ -3580,16 +3667,20 @@ fn async_send_reassignments(
                 None
             }
         };
-        let Some(open) = body_open else {
+        let Some((body_start, body_end)) = body_span else {
             i += 1;
             continue;
         };
-        let Some(close) = matcher.find_close(source, tokens, open, "{", "}") else {
-            i += 1;
-            continue;
-        };
-        scan_async_body(source, lines, tokens, open + 1, close, matcher, &mut issues);
-        i = open + 1;
+        scan_async_body(
+            source,
+            lines,
+            tokens,
+            body_start,
+            body_end,
+            matcher,
+            &mut issues,
+        );
+        i = body_start;
     }
     issues
 }
@@ -3641,23 +3732,7 @@ fn skip_nested_async_or_fn(
                     .map(|close| (close + 1).min(end));
             }
             // Expression-bodied `async [move] |...| expr`: scan to `,`, `;`, or enclosing closer.
-            let mut expr_depth = 0usize;
-            let mut m = body_start;
-            while m < end {
-                match tokens[m].text(source) {
-                    "(" | "[" | "{" => expr_depth += 1,
-                    ")" | "]" | "}" => {
-                        if expr_depth == 0 {
-                            return Some(m);
-                        }
-                        expr_depth -= 1;
-                    }
-                    "," | ";" if expr_depth == 0 => return Some(m),
-                    _ => {}
-                }
-                m += 1;
-            }
-            return Some(end);
+            return Some(find_expr_closure_end(source, tokens, body_start, end));
         }
     } else if text == "fn"
         && tokens.get(j + 1).is_some_and(|t| is_ident(t.text(source)))
@@ -4744,6 +4819,168 @@ fn main() -> u8 {
                 .any(|r| matches!(r, ModuleRef::Standard { name, .. } if name == "child")),
             "{:?}",
             cfg_res.module_refs
+        );
+    }
+
+    #[test]
+    fn worker_b_regressions_cfg_attr_depth_at_chains_as_generic_and_expr_async_closure() {
+        // 1. Deeply nested cfg_attr (>= 8 levels) mentioning `path` must reject, never bypass.
+        let deep_escape = format!(
+            "#{}path = \"../../outside.rs\"{}\nmod escaped {{}}\n",
+            "[cfg_attr(all(), ".repeat(9),
+            ")".repeat(9) + "]"
+        );
+        let deep_escape_res = convert(&deep_escape, false, true, Mode::Strict);
+        assert!(
+            deep_escape_res
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "9-level cfg_attr path escape must reject"
+        );
+        let deep_win = format!(
+            "#[cfg(unix)]\n#{}path = r\"C:\\evil.rs\"{}\nmod evil;\n",
+            "[cfg_attr(all(), ".repeat(9),
+            ")".repeat(9) + "]"
+        );
+        let deep_win_res = convert(&deep_win, false, true, Mode::Strict);
+        assert!(
+            deep_win_res
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "#[cfg(unix)] + 9-level cfg_attr Windows path must reject"
+        );
+
+        // 2. Chained `@` subpatterns reject at stack-safety limit while 140 flat `@` patterns pass.
+        let at_chain_2k = format!(
+            "#![dialect(Rust)]\nfn main() {{ let {}b = 1; let _ = b; }}\n",
+            "a @ ".repeat(2000)
+        );
+        let at_rej = convert(&at_chain_2k, true, true, Mode::Strict);
+        assert!(
+            at_rej.findings.iter().any(|f| {
+                f.disposition == Disposition::Rejected && f.message.contains("stack-safety limit")
+            }),
+            "2000x chained @ must hit stack-safety limit"
+        );
+        for (label, src) in [
+            (
+                "flat_let_at_140",
+                format!(
+                    "#![dialect(Rust)]\nfn main() {{ {} }}\n",
+                    (0..140)
+                        .map(|i| format!("let a{i} @ _ = {i}; let _ = a{i};"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ),
+            (
+                "flat_match_at_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> u32 {{ match x {{ {} _ => 0 }} }}\n",
+                    (0..140)
+                        .map(|i| format!("a @ {i} => a,"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ),
+            (
+                "flat_or_at_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: u32) -> bool {{ matches!(x, {}) }}\n",
+                    (0..140)
+                        .map(|i| format!("_a @ {i}"))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
+            (
+                "flat_if_let_at_140",
+                format!(
+                    "#![dialect(Rust)]\nfn f(x: Option<u8>) -> bool {{ if {} {{ a.is_some() }} else {{ false }} }}\n",
+                    vec!["let a @ Some(_) = x"; 140].join(" && ")
+                ),
+            ),
+        ] {
+            let r = convert(&src, true, true, Mode::Strict);
+            assert!(
+                !r.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: unexpected rejection: {:?}",
+                r.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+        }
+
+        // 3. Flat `as <GenericType>` followed by *, &, |, or < passes (140x), while nested still rejects.
+        for (label, src) in [
+            (
+                "as_generic_mul",
+                format!(
+                    "#![dialect(Rust)]\ntype Alias<T> = T;\nfn f(x: u8, y: u8) -> [bool; 140] {{ [{}] }}\n",
+                    vec!["x as Alias<u8> * y < 100"; 140].join(", ")
+                ),
+            ),
+            (
+                "as_generic_bitand",
+                format!(
+                    "#![dialect(Rust)]\ntype Alias<T> = T;\nfn f(x: u8, y: u8) -> [bool; 140] {{ [{}] }}\n",
+                    vec!["x as Alias<u8> & y < 100"; 140].join(", ")
+                ),
+            ),
+            (
+                "as_generic_bitor",
+                format!(
+                    "#![dialect(Rust)]\ntype Alias<T> = T;\nfn f(x: u8, y: u8) -> [bool; 140] {{ [{}] }}\n",
+                    vec!["x as Alias<u8> | y < 100"; 140].join(", ")
+                ),
+            ),
+            (
+                "as_ptr_generic_lt",
+                format!(
+                    "#![dialect(Rust)]\nfn f(p: *const Vec<u8>, q: *const Vec<u8>) -> [bool; 140] {{ [{}] }}\n",
+                    vec!["p as *const Vec<u8> < q"; 140].join(", ")
+                ),
+            ),
+        ] {
+            let r = convert(&src, true, false, Mode::Strict);
+            assert!(
+                !r.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: unexpected rejection: {:?}",
+                r.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+        }
+        let nested_as_generic = format!(
+            "#![dialect(Rust)]\ntype Alias<T> = T;\nfn f(x: u8) {{ let _ = x as {}u8{}; }}\n",
+            "Alias<".repeat(140),
+            ">".repeat(140)
+        );
+        assert!(
+            convert(&nested_as_generic, true, false, Mode::Strict)
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected
+                    && f.message.contains("stack-safety limit"))
+        );
+
+        // 5. Expression-bodied `async || expr` detects Send violations and accepts scoped valid forms.
+        let expr_async_bad = "use std::rc::Rc;\nasync fn ready() {}\nfn f() {\n    let _c = async || if true {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n}\n";
+        let bad_issues = convert(expr_async_bad, false, false, Mode::Strict)
+            .traits
+            .async_send_issues;
+        assert_eq!(bad_issues.len(), 1);
+        assert_eq!(bad_issues[0].await_line, 7);
+        assert_eq!(bad_issues[0].name, "x");
+
+        let expr_async_ok = "use std::rc::Rc;\nasync fn ready() {}\nfn f() {\n    let _c = async || if true {\n        { let mut x = Rc::new(1u8); drop(x); }\n        ready().await;\n        let mut x = Rc::new(2u8);\n        let _ = x;\n    };\n}\n";
+        assert!(
+            convert(expr_async_ok, false, false, Mode::Strict)
+                .traits
+                .async_send_issues
+                .is_empty()
         );
     }
 }

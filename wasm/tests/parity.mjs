@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { discoverPathTargets } from '../../site/playground/archive.js';
 
 const [pkg, cli, ...inputs] = process.argv.slice(2);
 const bindings = await import(path.resolve(pkg, 'unrattle_wasm.js'));
@@ -27,28 +28,17 @@ function walk(dir, base = dir, out = [], all = false) {
 function discoverPathExtras(rootDir, relFiles) {
   const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
   const queue = [...seen];
-  const pathRe = /\bpath\s*=\s*(?:r(#*)"([^"]+)"\1|"([^"]+)")/g;
   while (queue.length) {
     const rel = queue.shift();
     if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
     const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
-    const dir = path.posix.dirname(rel);
-    const stem = path.posix.basename(rel, path.posix.extname(rel));
-    const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
-    for (const m of text.matchAll(pathRe)) {
-      const raw = m[2] ?? m[3];
-      if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
-      for (const b of bases) {
-        const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);
-        if (joined.startsWith('..') || joined === '.' || joined.endsWith('.rt')) continue;
-        if (joined.split('/').some((seg) => seg.startsWith('.') || seg === 'target')) continue;
-        if (seen.has(joined)) continue;
-        const full = path.join(rootDir, joined);
-        if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-          seen.add(joined);
-          relFiles.push(joined);
-          queue.push(joined);
-        }
+    for (const joined of discoverPathTargets(rel, text)) {
+      if (seen.has(joined)) continue;
+      const full = path.join(rootDir, joined);
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+        seen.add(joined);
+        relFiles.push(joined);
+        queue.push(joined);
       }
     }
   }

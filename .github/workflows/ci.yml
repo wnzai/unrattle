@@ -40,7 +40,7 @@ jobs:
           node-version: 22
       - name: Install Rust 1.88 with the wasm32 target
         run: |
-          rustup toolchain install 1.88 --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install 1.88 --profile minimal --component clippy --target wasm32-unknown-unknown
           rustup default 1.88
       - name: Install wasm-bindgen-cli 0.2.130
         run: cargo install --locked wasm-bindgen-cli --version 0.2.130

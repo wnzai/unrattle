@@ -456,6 +456,17 @@ try {
   await js(`(async () => {
     const { zip } = await import('./zip.js');
     const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['demo2/src/main.rs', 'mod inline_box {\\n    #[path = r#"nested.in"#]\\n    pub mod table;\\n}\\nfn main() { println!("{}", inline_box::table::N); }\\n'],
+      ['demo2/src/inline_box/nested.in', 'pub const N: u8 = 9;\\n'],
+    ])], 'inline-path.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until("document.querySelector('#status.ok') && document.querySelector('#out').textContent.includes('inline_box/nested.in')", 'ZIP with non-.rs #[path] inside inline mod converts cleanly');
+  check(true, 'Playground discovers and converts non-.rs #[path] inside inline mod identically to CLI');
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
     transfer.items.add(new File([zip([['demo/src/main.rs', 'fn main(){println!("archive");}']])], 'demo.zip'));
     document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
   })()`);

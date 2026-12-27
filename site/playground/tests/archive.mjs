@@ -190,3 +190,38 @@ globalThis.fetch = async (url) => {
 const ghPath = await github('https://github.com/a/b');
 assert.equal(ghPath.files['src/parts/table.in'], tableIn);
 assert.equal(ghPath.files['README.md'], undefined);
+
+// Non-.rs #[path] inside inline modules (including nested inline mods and #[path] on inline mods)
+// must be discovered identically to CLI while ignoring fake mod/path tokens in comments and strings.
+const inlineModMain = `
+/* mod fake { #[path = "fake.in"] mod bad; } */
+const S: &str = r#"mod fake2 { #[path = "fake2.in"] mod bad2; }"#;
+mod inline_box {
+    #[path = r#"nested.in"#]
+    pub mod table;
+    pub mod deeper {
+        #[path = "leaf.in"]
+        pub mod leaf;
+    }
+}
+#[path = "alt_dir"]
+mod mapped_box {
+    #[path = "mapped.in"]
+    pub mod mapped;
+}
+fn main() { let _ = (S, inline_box::table::N, inline_box::deeper::leaf::L, mapped_box::mapped::M); }
+`;
+const inlineZip = zip([
+  ['demo2/src/main.rs', inlineModMain],
+  ['demo2/src/inline_box/nested.in', 'pub const N: u8 = 1;\n'],
+  ['demo2/src/inline_box/deeper/leaf.in', 'pub const L: u8 = 2;\n'],
+  ['demo2/src/alt_dir/mapped.in', 'pub const M: u8 = 3;\n'],
+  ['demo2/src/fake/fake.in', 'ignored\n'],
+  ['demo2/src/fake2/fake2.in', 'ignored\n'],
+]);
+const parsedInline = await read(inlineZip);
+assert.equal(parsedInline.files['src/inline_box/nested.in'], 'pub const N: u8 = 1;\n');
+assert.equal(parsedInline.files['src/inline_box/deeper/leaf.in'], 'pub const L: u8 = 2;\n');
+assert.equal(parsedInline.files['src/alt_dir/mapped.in'], 'pub const M: u8 = 3;\n');
+assert.equal(parsedInline.files['src/fake/fake.in'], undefined);
+assert.equal(parsedInline.files['src/fake2/fake2.in'], undefined);

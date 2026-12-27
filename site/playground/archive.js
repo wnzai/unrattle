@@ -14,7 +14,8 @@ export const safePath = path => path.length <= 512 && path.split('/').every(part
   part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f]/.test(part)
   && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part));
 
-function normalizePosix(base, raw) {
+function normalizePosix(base, raw, allowDir = false) {
+  if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
   const parts = base ? base.split('/').filter(Boolean) : [];
   for (const seg of raw.split('/')) {
     if (!seg || seg === '.') continue;
@@ -27,25 +28,242 @@ function normalizePosix(base, raw) {
     }
   }
   const joined = parts.join('/');
-  if (!joined || joined.endsWith('.rt') || !safePath(joined)) return null;
+  if (!joined || (!allowDir && joined.endsWith('.rt')) || !safePath(joined)) return null;
   return joined;
+}
+
+function unescapeRustStr(raw) {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== '\\' || i + 1 >= raw.length) { out += raw[i]; continue; }
+    const n = raw[++i];
+    if (n === 'n') out += '\n';
+    else if (n === 'r') out += '\r';
+    else if (n === 't') out += '\t';
+    else if (n === '\\') out += '\\';
+    else if (n === '"') out += '"';
+    else if (n === '\'') out += '\'';
+    else out += '\\' + n;
+  }
+  return out;
+}
+
+function tokenizeRustForPaths(text) {
+  const tokens = [];
+  let i = 0;
+  const n = text.length;
+  if (text.charCodeAt(0) === 0xfeff) i = 1;
+  if (text.startsWith('#!', i) && !text.startsWith('#![', i)) {
+    const nl = text.indexOf('\n', i);
+    i = nl === -1 ? n : nl + 1;
+  }
+  const isIdentStart = c => /[A-Za-z_\u0080-\uffff]/.test(c);
+  const isIdentCont = c => /[A-Za-z0-9_\u0080-\uffff]/.test(c);
+  while (i < n) {
+    const c = text[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === '/' && text[i + 1] === '/') {
+      const nl = text.indexOf('\n', i + 2);
+      i = nl === -1 ? n : nl + 1;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      i += 2;
+      let depth = 1;
+      while (i < n && depth > 0) {
+        if (text[i] === '/' && text[i + 1] === '*') { depth++; i += 2; }
+        else if (text[i] === '*' && text[i + 1] === '/') { depth--; i += 2; }
+        else i++;
+      }
+      continue;
+    }
+    // Raw string: r#*"..."#*, br#*"..."#*, cr#*"..."#*
+    const rawPrefix = (c === 'r' ? 1 : ((c === 'b' || c === 'c') && text[i + 1] === 'r') ? 2 : 0);
+    if (rawPrefix) {
+      let j = i + rawPrefix;
+      while (j < n && text[j] === '#') j++;
+      if (text[j] === '"') {
+        const hashes = j - (i + rawPrefix);
+        const start = j + 1;
+        const close = '"' + '#'.repeat(hashes);
+        const end = text.indexOf(close, start);
+        const value = end === -1 ? text.slice(start) : text.slice(start, end);
+        tokens.push({ kind: 'str', value });
+        i = end === -1 ? n : end + close.length;
+        continue;
+      }
+    }
+    // Regular / byte / C string: "...", b"...", c"..."
+    const strOffset = (c === '"') ? 0 : ((c === 'b' || c === 'c') && text[i + 1] === '"') ? 1 : -1;
+    if (strOffset !== -1) {
+      let j = i + strOffset + 1;
+      const start = j;
+      while (j < n) {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (text[j] === '"') break;
+        j++;
+      }
+      tokens.push({ kind: 'str', value: unescapeRustStr(text.slice(start, j)) });
+      i = j < n ? j + 1 : n;
+      continue;
+    }
+    // Char literal or lifetime
+    if (c === '\'' || (c === 'b' && text[i + 1] === '\'')) {
+      const start = c === 'b' ? i + 2 : i + 1;
+      if (c === '\'' && text.startsWith('r#', start) && start + 2 < n && isIdentStart(text[start + 2])) {
+        let j = start + 3;
+        while (j < n && isIdentCont(text[j])) j++;
+        tokens.push({ kind: 'other', value: text.slice(i, j) });
+        i = j;
+        continue;
+      }
+      if (c === '\'' && start < n && isIdentStart(text[start]) && text[start + 1] !== '\'') {
+        let j = start + 1;
+        while (j < n && isIdentCont(text[j])) j++;
+        if (text[j] === '\'') j++;
+        tokens.push({ kind: 'other', value: text.slice(i, j) });
+        i = j;
+        continue;
+      }
+      let j = start;
+      while (j < n && text[j] !== '\n') {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (text[j] === '\'') { j++; break; }
+        j++;
+      }
+      tokens.push({ kind: 'other', value: text.slice(i, j) });
+      i = j;
+      continue;
+    }
+    // Raw identifier r#ident
+    if (c === 'r' && text[i + 1] === '#' && i + 2 < n && isIdentStart(text[i + 2])) {
+      let j = i + 3;
+      while (j < n && isIdentCont(text[j])) j++;
+      tokens.push({ kind: 'ident', value: text.slice(i + 2, j) });
+      i = j;
+      continue;
+    }
+    if (isIdentStart(c)) {
+      let j = i + 1;
+      while (j < n && isIdentCont(text[j])) j++;
+      tokens.push({ kind: 'ident', value: text.slice(i, j) });
+      i = j;
+      continue;
+    }
+    tokens.push({ kind: 'punct', value: c });
+    i++;
+  }
+  return tokens;
+}
+
+function resolveInlineBases(fileDir, submodDir, modStack) {
+  if (!modStack.length) return [fileDir];
+  let dirs = modStack[0].paths
+    ? modStack[0].paths.map(p => normalizePosix(fileDir, p, true)).filter(Boolean)
+    : [normalizePosix(submodDir, modStack[0].modName, true)].filter(Boolean);
+  for (let s = 1; s < modStack.length && dirs.length; s++) {
+    const step = modStack[s];
+    const next = new Set();
+    for (const cur of dirs) {
+      if (step.paths) {
+        for (const p of step.paths) {
+          const resolved = normalizePosix(cur, p, true);
+          if (resolved) next.add(resolved);
+        }
+      } else {
+        const resolved = normalizePosix(cur, step.modName, true);
+        if (resolved) next.add(resolved);
+      }
+    }
+    dirs = [...next];
+  }
+  return dirs;
 }
 
 export function discoverPathTargets(sourcePath, text) {
   if (sourcePath.endsWith('.rt') || sourcePath.endsWith('.antt')) return [];
+  if (!text.includes('#') || !text.includes('path') || !text.includes('"')) return [];
   const slash = sourcePath.lastIndexOf('/');
   const dir = slash === -1 ? '' : sourcePath.slice(0, slash);
   const file = slash === -1 ? sourcePath : sourcePath.slice(slash + 1);
   const dot = file.lastIndexOf('.');
   const stem = dot > 0 ? file.slice(0, dot) : file;
-  const bases = [dir, dir ? `${dir}/${stem}` : stem];
+  const submodDirs = (stem === 'main' || stem === 'lib' || stem === 'mod')
+    ? [dir]
+    : [dir, dir ? `${dir}/${stem}` : stem];
+  const tokens = tokenizeRustForPaths(text);
   const out = new Set();
-  for (const m of text.matchAll(/\bpath\s*=\s*(?:r(#*)"([^"]+)"\1|"([^"]+)")/g)) {
-    const raw = m[2] ?? m[3];
-    if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
-    for (const base of bases) {
-      const joined = normalizePosix(base, raw);
-      if (joined) out.add(joined);
+  const modStack = [];
+  let pendingPaths = [];
+  let braceDepth = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    // Outer attribute `#[...]` (skip inner `#![...]`)
+    if (tok.kind === 'punct' && tok.value === '#') {
+      if (tokens[i + 1]?.kind === 'punct' && tokens[i + 1].value === '[') {
+        let depth = 1;
+        let j = i + 2;
+        const inner = [];
+        while (j < tokens.length && depth > 0) {
+          if (tokens[j].kind === 'punct' && tokens[j].value === '[') depth++;
+          else if (tokens[j].kind === 'punct' && tokens[j].value === ']') {
+            depth--;
+            if (depth === 0) break;
+          }
+          inner.push(tokens[j]);
+          j++;
+        }
+        for (let k = 0; k + 2 < inner.length; k++) {
+          if (inner[k].kind === 'ident' && inner[k].value === 'path'
+            && inner[k + 1].kind === 'punct' && inner[k + 1].value === '='
+            && inner[k + 2].kind === 'str') {
+            pendingPaths.push(inner[k + 2].value);
+          }
+        }
+        i = j;
+        continue;
+      }
+    }
+    if (tok.kind === 'ident' && tok.value === 'mod' && tokens[i + 1]?.kind === 'ident') {
+      const modName = tokens[i + 1].value;
+      const after = tokens[i + 2];
+      if (after?.kind === 'punct' && after.value === '{') {
+        braceDepth++;
+        if (pendingPaths.length) {
+          modStack.push({ braceDepth, paths: pendingPaths });
+        } else {
+          modStack.push({ braceDepth, modName });
+        }
+        pendingPaths = [];
+        i += 2;
+        continue;
+      }
+      if (after?.kind === 'punct' && after.value === ';') {
+        for (const raw of pendingPaths) {
+          for (const submodDir of submodDirs) {
+            for (const base of resolveInlineBases(dir, submodDir, modStack)) {
+              const joined = normalizePosix(base, raw, false);
+              if (joined) out.add(joined);
+            }
+          }
+        }
+        pendingPaths = [];
+        i += 2;
+        continue;
+      }
+    }
+    if (tok.kind === 'punct' && tok.value === '{') {
+      braceDepth++;
+      pendingPaths = [];
+    } else if (tok.kind === 'punct' && tok.value === '}') {
+      while (modStack.length && modStack[modStack.length - 1].braceDepth >= braceDepth) {
+        modStack.pop();
+      }
+      braceDepth = Math.max(0, braceDepth - 1);
+      pendingPaths = [];
+    } else if (tok.kind === 'punct' && tok.value === ';') {
+      pendingPaths = [];
     }
   }
   return [...out];

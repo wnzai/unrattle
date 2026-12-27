@@ -2761,6 +2761,32 @@ fn bazel_clause_col(raw_line: &str, name: &str) -> Option<usize> {
     None
 }
 
+/// Finds the byte index of the first `]` outside single- or double-quoted
+/// Bazel string literals in a comment-stripped line.
+fn bazel_find_bracket_close(code: &str) -> Option<usize> {
+    let bytes = code.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    for (i, &b) in bytes.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b']' => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Bazel rule settings that affect crate semantics. Supported `crate_edition`
 /// values are carried over to `Cargo.toml` when compatible; auxiliary
 /// `errors_test(...)` rules (which test separate negative files outside `src/`)
@@ -2820,62 +2846,110 @@ fn analyze_build_bazel(
                 .is_some_and(|(name, _)| name == "errors_test");
 
         if !in_errors_test {
-            let clauses = bazel_line_clauses(trimmed);
-            let mut consumed_multiline = false;
-            for clause in clauses {
-                if !consumed_multiline
-                    && let Some(value) = clause
-                        .strip_prefix("deps")
-                        .and_then(|s| s.trim_start().strip_prefix('='))
+            let mut pending_clauses: VecDeque<(&str, usize, &str)> = bazel_line_clauses(trimmed)
+                .into_iter()
+                .map(|c| (c, index + 1, raw_line))
+                .collect();
+            while let Some((clause, clause_line, clause_raw)) = pending_clauses.pop_front() {
+                if let Some(value) = clause
+                    .strip_prefix("deps")
+                    .and_then(|s| s.trim_start().strip_prefix('='))
                 {
-                    let start_line = index + 1;
                     let mut list = value.trim().to_owned();
-                    while list.is_empty() && index + 1 < lines.len() {
-                        consumed_multiline = true;
-                        index += 1;
-                        let next_code = bazel_strip_comment(lines[index]);
-                        update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
-                        list = next_code.trim().to_owned();
+                    let mut trailing: Option<(&str, usize, &str)> = None;
+                    if list.is_empty() {
+                        while list.is_empty() && index + 1 < lines.len() {
+                            index += 1;
+                            let next_code = bazel_strip_comment(lines[index]);
+                            update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
+                            let next_trimmed = next_code.trim();
+                            if next_trimmed.is_empty() {
+                                continue;
+                            }
+                            if let Some(close_pos) = bazel_find_bracket_close(next_code) {
+                                list = next_code[..=close_pos].trim().to_owned();
+                                let after = next_code[close_pos + 1..].trim_start();
+                                let after = after.strip_prefix(',').unwrap_or(after).trim();
+                                if !after.is_empty() && after != ")" {
+                                    trailing = Some((after, index + 1, lines[index]));
+                                }
+                            } else {
+                                list = next_trimmed.to_owned();
+                            }
+                        }
+                    } else if list.starts_with('[')
+                        && let Some(close_pos) = bazel_find_bracket_close(&list)
+                    {
+                        list.truncate(close_pos + 1);
                     }
-                    if list.starts_with('[') && !list.contains(']') {
-                        consumed_multiline = true;
+                    if list.starts_with('[') && bazel_find_bracket_close(&list).is_none() {
                         while index + 1 < lines.len() {
                             index += 1;
                             let next_code = bazel_strip_comment(lines[index]);
                             update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
-                            let next = next_code.trim();
-                            list.push(' ');
-                            list.push_str(next);
-                            if next.contains(']') {
+                            if let Some(close_pos) = bazel_find_bracket_close(next_code) {
+                                let head = next_code[..=close_pos].trim();
+                                if !head.is_empty() {
+                                    list.push(' ');
+                                    list.push_str(head);
+                                }
+                                let after = next_code[close_pos + 1..].trim_start();
+                                let after = after.strip_prefix(',').unwrap_or(after).trim();
+                                if !after.is_empty() && after != ")" {
+                                    trailing = Some((after, index + 1, lines[index]));
+                                }
                                 break;
+                            }
+                            let next = next_code.trim();
+                            if !next.is_empty() {
+                                list.push(' ');
+                                list.push_str(next);
                             }
                         }
                     }
                     match resolve_bazel_deps(&list, local_crates) {
                         Some(matched_local) => analysis.local_deps.extend(matched_local),
                         None => analysis.findings.push((
-                            start_line,
-                            bazel_clause_col(raw_line, "deps"),
+                            clause_line,
+                            bazel_clause_col(clause_raw, "deps"),
                             Disposition::Rejected,
                             "Bazel deps require manual Cargo dependency resolution; convert external crates separately and add them under [dependencies] in Cargo.toml.".into(),
                             "Convert each external crate separately and add `<crate> = { path = \"../<crate>-rs\" }` under `[dependencies]` in `Cargo.toml`.".into(),
                         )),
                     }
+                    if let Some((rest, rest_line, rest_raw)) = trailing {
+                        for next_clause in bazel_line_clauses(rest) {
+                            pending_clauses.push_back((next_clause, rest_line, rest_raw));
+                        }
+                    }
+                    continue;
                 }
                 if let Some(value) = clause
                     .strip_prefix("crate_edition")
                     .and_then(|s| s.trim_start().strip_prefix('='))
                 {
-                    let line_no = index + 1;
-                    let col_no = bazel_clause_col(raw_line, "crate_edition");
+                    let line_no = clause_line;
+                    let col_no = bazel_clause_col(clause_raw, "crate_edition");
                     let mut ed_val = value.trim().to_owned();
-                    if !consumed_multiline && ed_val.is_empty() {
-                        consumed_multiline = true;
+                    if ed_val.is_empty() {
                         while ed_val.is_empty() && index + 1 < lines.len() {
                             index += 1;
                             let next_code = bazel_strip_comment(lines[index]);
                             update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
-                            ed_val = next_code.trim().to_owned();
+                            let next_trimmed = next_code.trim();
+                            if !next_trimmed.is_empty() {
+                                let mut parts = bazel_line_clauses(next_trimmed).into_iter();
+                                if let Some(first) = parts.next() {
+                                    ed_val = first.to_owned();
+                                    for rest_clause in parts {
+                                        pending_clauses.push_back((
+                                            rest_clause,
+                                            index + 1,
+                                            lines[index],
+                                        ));
+                                    }
+                                }
+                            }
                         }
                     }
                     match parse_cargo_edition(&ed_val) {
@@ -2928,6 +3002,7 @@ fn analyze_build_bazel(
                             ));
                         }
                     }
+                    continue;
                 }
                 for (name, message, suggestion) in settings {
                     if clause
@@ -2935,8 +3010,8 @@ fn analyze_build_bazel(
                         .is_some_and(|rest| rest.trim_start().starts_with('='))
                     {
                         analysis.findings.push((
-                            index + 1,
-                            bazel_clause_col(raw_line, name),
+                            clause_line,
+                            bazel_clause_col(clause_raw, name),
                             Disposition::Rejected,
                             message.into(),
                             suggestion.into(),
@@ -3802,6 +3877,42 @@ rattle_library(
             "{:?}",
             analyzed2.findings
         );
+
+        // Closing `]` line of multi-line `deps` followed by another attribute must keep valid
+        // `deps` and analyze the trailing attribute at its exact line & column.
+        let trailing_dbg = concat!(
+            "rattle_library(\n",
+            "    name = \"f2\",\n",
+            "    deps = [\n",
+            "        \"//library/std\",\n",
+            "    ], debug_assertions = False,\n",
+            ")\n",
+        );
+        let analyzed3 = super::analyze_build_bazel(Some(trailing_dbg), false, &none);
+        assert_eq!(analyzed3.findings.len(), 1, "{:?}", analyzed3.findings);
+        assert_eq!(analyzed3.findings[0].0, 5);
+        assert_eq!(analyzed3.findings[0].1, Some(8));
+        assert_eq!(analyzed3.findings[0].2, Disposition::Rejected);
+        assert!(
+            analyzed3.findings[0].3.contains("debug_assertions"),
+            "{}",
+            analyzed3.findings[0].3
+        );
+
+        let trailing_ed = concat!(
+            "rattle_library(\n",
+            "    name = \"f3\",\n",
+            "    deps = [\n",
+            "        \"//library/std\",\n",
+            "    ], crate_edition = \"2021\",\n",
+            ")\n",
+        );
+        let analyzed4 = super::analyze_build_bazel(Some(trailing_ed), false, &none);
+        assert_eq!(analyzed4.edition, "2021");
+        assert_eq!(analyzed4.findings.len(), 1, "{:?}", analyzed4.findings);
+        assert_eq!(analyzed4.findings[0].0, 5);
+        assert_eq!(analyzed4.findings[0].1, Some(8));
+        assert_eq!(analyzed4.findings[0].2, Disposition::Lowered);
     }
 
     #[test]
