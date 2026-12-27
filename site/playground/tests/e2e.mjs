@@ -199,6 +199,12 @@ try {
   await js(`document.querySelector('#problems li[data-file="src/report.rt"]').click()`);
   await until(`document.getElementById('file').value === 'src/report.rt' && document.getElementById('generated').value === 'report.rs' && document.querySelector('#out .out-ln.out-jump-target')?.dataset.line === '1'`, 'clicking diagnostic syncs source and linked generated output file + line');
   check(await js(`document.querySelector('#out-gutter .g-ln.jump-target')?.dataset.line === '1'`), 'linked output gutter highlights matching target line');
+  // Quick-stepper in #source-jump-bar navigates across multi-file diagnostics and syncs source+Rust panes.
+  check(await js(`document.querySelector('#source-jump-bar .sjb-pos')?.textContent === '3/3'`), 'source jump bar displays 3/3 diagnostic stepper position');
+  await js(`document.getElementById('sjb-prev').click()`);
+  await until(`document.getElementById('file').value === 'src/main.rt' && document.getElementById('generated').value === 'main.rs' && document.querySelector('#source-jump-bar .sjb-pos')?.textContent === '2/3'`, 'stepper Prev jumps cleanly across files to src/main.rt and syncs output');
+  await js(`document.getElementById('sjb-next').click()`);
+  await until(`document.getElementById('file').value === 'src/report.rt' && document.querySelector('#source-jump-bar .sjb-pos')?.textContent === '3/3'`, 'stepper Next advances back to src/report.rt');
   await js(`document.getElementById('readiness-collapse').click()`);
 
   // 3. Mode switch: contract example is rejected in strict, still rejected in checked (non-equality), reported in audit.
@@ -215,7 +221,7 @@ try {
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
   check(await js(`document.querySelector('#highlight .ln.jump-target .col-target')?.dataset.col === '5'`), 'clicking blocker highlights exact column token (col 5) in source editor');
   check(await js(`!document.getElementById('source-jump-bar').hidden && document.getElementById('source-jump-bar').textContent.includes('contract.rt:5:5') && document.getElementById('source-jump-bar').textContent.includes('assert!')`), 'active source jump bar shows file:line:col and actionable fix guidance');
-  await checkContrast(['#source-jump-bar .sjb-loc', '#source-jump-bar .sjb-msg', '#source-jump-bar .sjb-fix'], 'active source jump bar');
+  await checkContrast(['#source-jump-bar .sjb-loc', '#source-jump-bar .sjb-msg', '#source-jump-bar .sjb-fix', '#source-jump-bar .sjb-pos', '#sjb-prev', '#sjb-next'], 'active source jump bar and stepper');
   // Non-destructive Copy Source / Copy Report / Export .md keep blocked status intact.
   await js(`(() => {
     window.__copiedAction = '';
@@ -1074,6 +1080,12 @@ try {
   for (const [file, message] of [
     ["new File(['\\n'.repeat(67), new Uint8Array([255])], 'bad.rt')", 'bad.rt:68 has invalid UTF-8. Re-save'],
     ["new File([zip([['src/main.rt', 'a'], ['src/main.rt', 'b']])], 'dup.zip')", 'src/main.rt occurs more than once. Remove or rename'],
+    ["new File([zip([['src/main.rt', 'a'], ['src/Main.rt', 'b']])], 'case.zip')", 'src/Main.rt collides with src/main.rt'],
+    ["new File([zip([['../escape.rt', 'fn main() {}']])], 'trav.zip')", '../escape.rt uses an unsafe path'],
+    ["new File([zip([['C:\\\\evil.rt', 'fn main() {}']])], 'drive.zip')", 'C:\\evil.rt uses an unsafe path'],
+    ["new File([zip([['d/'.repeat(32) + 'main.rt', 'fn main() {}']])], 'deep.zip')", 'exceeds the maximum folder nesting depth (32 levels)'],
+    ["new File([zip([])], 'empty.zip')", 'empty.zip is empty'],
+    ["new File([zip([['README.md', '# hi'], ['logo.png', 'PNG']])], 'nosrc.zip')", 'No .rt or .rs source files found in nosrc.zip (2 non-source'],
     ["new File([new Uint8Array(16779383)], 'huge.zip')", 'huge.zip exceeds the ZIP limit (16 MiB). Remove files or split'],
     ["new File([new TextEncoder().encode('not a valid zip')], 'broken.zip')", 'Could not read broken.zip: the ZIP archive is corrupted, unsafe, or unsupported.'],
   ]) {
@@ -1082,13 +1094,13 @@ try {
     check(await js(kept), 'failed import preserves the current editor');
   }
 
-  // Item 184 i18n guard: corrupted/invalid ZIP errors stay strictly localized across zh-CN, ja, en,
-  // and all 8 languages without leaking trailing English text.
+  // Item 184 i18n guard: corrupted/invalid/boundary ZIP errors stay strictly localized across all 8 languages.
   check(await js(`(async () => {
     const { TEXT } = await import('./messages.js');
     const langs = Object.keys(TEXT);
-    return langs.length === 8 && langs.every((l) => typeof TEXT[l].badZip === 'string' && TEXT[l].badZip.includes('{0}') && (l === 'en' || !TEXT[l].badZip.includes('Unsafe, oversized')));
-  })()`), 'all 8 languages define localized badZip message');
+    const keys = ['badZip', 'unsafePath', 'pathDepth', 'caseCollision', 'zipBomb', 'emptyZip', 'noSourceFiles', 'importCancelled', 'importSummary', 'importSummarySkipped', 'importRootStripped', 'prevDiagnostic', 'nextDiagnostic'];
+    return langs.length === 8 && langs.every((l) => keys.every((k) => typeof TEXT[l][k] === 'string' && TEXT[l][k].length > 0) && (l === 'en' || !TEXT[l].badZip.includes('Unsafe, oversized')));
+  })()`), 'all 8 languages define localized import boundary & stepper messages');
   for (const [lang, expected] of [
     ['zh-CN', '无法读取 broken.zip：ZIP 压缩包已损坏'],
     ['ja', 'broken.zip を読み込めませんでした。ZIP アーカイブが破損'],
@@ -1109,6 +1121,22 @@ try {
   await until("!document.querySelector('#draft-banner')?.hidden && " + kept, 'draft restored after cancelled and failed imports');
   await same('replacement');
   await until("document.querySelector('#input').value.includes('// replacement')", 'confirmed replacement succeeds');
+
+  // Windows-backslash ZIP with skipped non-source files + __MACOSX strips wrapper folder and shows #import-banner.
+  await js(`window.confirm = () => true;`);
+  await pick(`new File([zip([
+    ['win_app\\\\src\\\\main.rt', '#![dialect(Rust)]\\nmod util;\\nfn main() { println!("{}", util::v()); }\\n'],
+    ['win_app\\\\src\\\\util.rt', 'pub fn v() -> u8 { 7 }\\n'],
+    ['win_app\\\\README.md', '# notes\\n'],
+    ['__MACOSX/win_app/src/._main.rt', 'appledouble'],
+  ])], 'win_app.zip')`);
+  await until("document.querySelector('#status.ok') && !document.getElementById('import-banner').hidden", 'Windows-backslash ZIP converts and shows import summary banner');
+  check(await js(`(() => {
+    const text = document.getElementById('import-banner-message').textContent;
+    return text.includes('2') && text.includes('win_app.zip') && text.includes('win_app/') && document.getElementById('file').value === 'src/main.rt' && document.documentElement.scrollWidth <= innerWidth;
+  })()`), 'import summary banner reports imported/skipped counts and stripped wrapper without 320px overflow');
+  await js("document.getElementById('import-banner-dismiss').click()");
+  check(await js("document.getElementById('import-banner').hidden"), 'dismissing import banner hides it cleanly');
 
   // Imported project draft slot: switching #example mid-conversion keeps unsaved imported edits,
   // persists across reload, confirms before overwriting on re-import, and offers a switch-back entry.

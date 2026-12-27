@@ -21,9 +21,12 @@ impl Default for Limits {
     }
 }
 
+pub const MAX_PATH_DEPTH: usize = 32;
+
 #[derive(Debug, Clone)]
 pub struct ZipEntry {
     pub name: String,
+    raw_name: Vec<u8>,
     pub is_dir: bool,
     pub is_symlink: bool,
     method: u16,
@@ -158,10 +161,9 @@ impl<R: Read + Seek> ZipArchive<R> {
             let is_symlink = ((external_attr >> 16) & 0o170000) == 0o120000;
 
             let raw_name = &cd[pos + 46..pos + 46 + name_len];
-            let name = std::str::from_utf8(raw_name)
-                .map_err(|_| "ZIP entry path is not valid UTF-8".to_string())?
-                .to_owned();
-            validate_entry_path(&name)?;
+            let raw_str = std::str::from_utf8(raw_name)
+                .map_err(|_| "ZIP entry path is not valid UTF-8".to_string())?;
+            let name = normalize_entry_path(raw_str)?;
 
             // Parse ZIP64 extended information extra field (0x0001) when needed.
             let extra = &cd[pos + 46 + name_len..pos + 46 + name_len + extra_len];
@@ -180,6 +182,7 @@ impl<R: Read + Seek> ZipArchive<R> {
 
             entries.push(ZipEntry {
                 name,
+                raw_name: raw_name.to_vec(),
                 is_dir,
                 is_symlink,
                 method,
@@ -287,7 +290,7 @@ impl<R: Read + Seek> ZipArchive<R> {
         self.reader
             .read_exact(&mut lfh_name)
             .map_err(|e| format!("cannot read ZIP local filename: {e}"))?;
-        if lfh_name != entry.name.as_bytes() {
+        if lfh_name != entry.raw_name.as_slice() {
             return Err(format!("ZIP local filename mismatch for '{}'", entry.name));
         }
 
@@ -462,26 +465,40 @@ fn apply_zip64_extra(
     Err("missing ZIP64 extra field for oversized entry".into())
 }
 
-pub fn validate_entry_path(name: &str) -> Result<(), String> {
-    if name.is_empty() || name.len() > 512 {
-        return Err(format!("unsafe ZIP entry path length: '{name}'"));
+/// Normalizes Windows backslash (`\`) path separators to `/` and rejects unsafe
+/// ZIP entry paths (path traversal, absolute/UNC paths, drive letters, control
+/// characters, empty segments, and excessive nesting depth).
+pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
+    if raw.is_empty() || raw.len() > 512 {
+        return Err(format!("unsafe ZIP entry path length: '{raw}'"));
     }
-    if name.starts_with('/') || name.contains('\\') || name.contains(':') {
-        return Err(format!("unsafe ZIP entry path: '{name}'"));
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return Err(format!("control character in ZIP entry path: '{raw}'"));
     }
-    if name.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return Err(format!("control character in ZIP entry path: '{name}'"));
+    if raw.contains(':') {
+        return Err(format!("unsafe ZIP entry path (drive or colon): '{raw}'"));
     }
-    let trimmed = name.trim_end_matches('/');
-    if trimmed.is_empty() {
-        return Err("empty ZIP entry path".into());
+    let normalized = raw.replace('\\', "/");
+    if normalized.starts_with('/') {
+        return Err(format!("unsafe absolute ZIP entry path: '{raw}'"));
     }
+    let trimmed = normalized.strip_suffix('/').unwrap_or(&normalized);
+    if trimmed.is_empty() || trimmed.ends_with('/') {
+        return Err(format!("unsafe ZIP entry path: '{raw}'"));
+    }
+    let mut depth = 0usize;
     for part in trimmed.split('/') {
         if matches!(part, "" | "." | "..") {
-            return Err(format!("path traversal in ZIP entry: '{name}'"));
+            return Err(format!("path traversal in ZIP entry: '{raw}'"));
+        }
+        depth += 1;
+        if depth > MAX_PATH_DEPTH {
+            return Err(format!(
+                "ZIP entry path exceeds max nesting depth ({MAX_PATH_DEPTH}): '{raw}'"
+            ));
         }
     }
-    Ok(())
+    Ok(normalized)
 }
 
 fn u16_le(b: &[u8]) -> u16 {
@@ -865,14 +882,51 @@ mod tests {
             b"#![dialect(Rust)]\nfn main() {}\n"
         );
 
-        // Zip slip / path traversal rejected
-        for bad in ["../escape.rt", "a/../b.rt", "/abs.rt", "a\\b.rt", "C:/x.rt"] {
+        // Zip slip / path traversal, absolute/UNC, and drive-letter entries rejected
+        for bad in [
+            "../escape.rt",
+            "..\\escape.rt",
+            "a/../b.rt",
+            "a\\..\\b.rt",
+            "/abs.rt",
+            "\\abs.rt",
+            "\\\\server\\share\\x.rt",
+            "C:/x.rt",
+            "C:\\x.rt",
+            "a//b.rt",
+            "a\\\\b.rt",
+        ] {
             let z = make_stored_zip(&[(bad, b"x")]);
             assert!(
                 ZipArchive::open(Cursor::new(z), Limits::default()).is_err(),
                 "{bad}"
             );
         }
+
+        // Windows backslash separators normalize cleanly and read back identically
+        let win_zip = make_stored_zip(&[
+            (
+                "repo-main\\src\\main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+            ("repo-main\\src\\", b""),
+        ]);
+        let mut win_archive = ZipArchive::open(Cursor::new(win_zip), Limits::default()).unwrap();
+        assert_eq!(win_archive.entries()[0].name, "repo-main/src/main.rt");
+        assert!(win_archive.entries()[1].is_dir);
+        assert_eq!(
+            win_archive.read_entry(0).unwrap(),
+            b"#![dialect(Rust)]\nfn main() {}\n"
+        );
+
+        // Duplicate entries after backslash normalization are rejected
+        let dup_sep = make_stored_zip(&[("a\\b.rt", b"1"), ("a/b.rt", b"2")]);
+        assert!(ZipArchive::open(Cursor::new(dup_sep), Limits::default()).is_err());
+
+        // Deeply nested path exceeding MAX_PATH_DEPTH is rejected
+        let deep = format!("{}main.rt", "d/".repeat(MAX_PATH_DEPTH));
+        let deep_zip = make_stored_zip(&[(&deep, b"fn main() {}")]);
+        assert!(ZipArchive::open(Cursor::new(deep_zip), Limits::default()).is_err());
 
         // Entry count limit enforced
         let z = make_stored_zip(&[("a/1.rt", b"1"), ("a/2.rt", b"2")]);

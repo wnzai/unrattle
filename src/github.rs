@@ -80,7 +80,7 @@ fn is_safe_segment(s: &str) -> bool {
 
 pub fn has_hidden_or_target(rel: &str) -> bool {
     rel.split('/')
-        .any(|seg| seg.starts_with('.') || seg == "target")
+        .any(|seg| seg.starts_with('.') || seg == "target" || seg == "__MACOSX")
 }
 
 pub fn is_safe_tree_path(path: &str) -> bool {

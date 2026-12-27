@@ -1,6 +1,7 @@
 import { crc32 } from './zip.js';
 
 export const MiB = 1024 * 1024;
+export const MAX_PATH_DEPTH = 32;
 export class ImportError extends Error {
   constructor(key, ...args) {
     super(args.join(': '));
@@ -8,11 +9,37 @@ export class ImportError extends Error {
     this.args = args;
   }
 }
+export const isIgnoredPath = path => path.split('/').some(p => p.startsWith('.') || p === 'target' || p === '__MACOSX');
 export const relevant = path => /(?:\.(rt|rs|antt)|(?:^|\/)BUILD\.bazel)$/.test(path)
-  && !path.split('/').some(p => p.startsWith('.') || p === 'target');
-export const safePath = path => path.length <= 512 && path.split('/').every(part =>
-  part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f]/.test(part)
-  && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part));
+  && !isIgnoredPath(path);
+export const safePath = path => path.length > 0 && path.length <= 512
+  && path.split('/').length <= MAX_PATH_DEPTH
+  && path.split('/').every(part =>
+    part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f\x7f]/.test(part)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part));
+
+export function normalizeArchivePath(raw, allowTrailingSlash = true) {
+  if (typeof raw !== 'string' || !raw || raw.length > 513 || /[\x00-\x1f\x7f]/.test(raw) || raw.includes(':')) {
+    throw new ImportError('unsafePath', String(raw || '(empty)'));
+  }
+  const normalized = raw.replace(/\\/g, '/');
+  if (normalized.startsWith('/')) {
+    throw new ImportError('unsafePath', raw);
+  }
+  const isDir = allowTrailingSlash && normalized.endsWith('/');
+  const trimmed = isDir ? normalized.slice(0, -1) : normalized;
+  if (!trimmed || trimmed.endsWith('/')) {
+    throw new ImportError('unsafePath', raw);
+  }
+  const parts = trimmed.split('/');
+  if (parts.length > MAX_PATH_DEPTH) {
+    throw new ImportError('pathDepth', raw, String(MAX_PATH_DEPTH));
+  }
+  if (!safePath(trimmed)) {
+    throw new ImportError('unsafePath', raw);
+  }
+  return { path: trimmed, isDir };
+}
 
 function normalizePosix(base, raw, allowDir = false) {
   if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
@@ -271,15 +298,21 @@ export function discoverPathTargets(sourcePath, text) {
 
 export async function bounded(stream, max, signal) {
   const reader = stream.getReader();
-  const data = new Uint8Array(max);
+  const chunks = [];
   let n = 0;
   try {
     for (;;) {
       if (signal?.aborted) throw signal.reason;
       const { done, value } = await reader.read();
-      if (done) return data.subarray(0, n);
+      if (done) {
+        if (chunks.length === 1) return chunks[0];
+        const data = new Uint8Array(n);
+        let at = 0;
+        for (const chunk of chunks) { data.set(chunk, at); at += chunk.length; }
+        return data;
+      }
       if (n + value.length > max) throw Error('Size limit exceeded');
-      data.set(value, n);
+      chunks.push(value);
       n += value.length;
     }
   } finally { await reader.cancel(); }
@@ -291,21 +324,30 @@ export async function unzip(file, signal, filename = file.name) {
   if (file.size > 16 * MiB) throw new ImportError('zipLimit', archiveName, '16 MiB');
   try {
     const b = new Uint8Array(await file.arrayBuffer());
+    if (b.length < 22) throw new ImportError('badZip', archiveName);
     const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
     const u16 = i => view.getUint16(i, true);
     const u32 = i => view.getUint32(i, true);
     const name = (i, n) => new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(i, i + n));
     const check = ok => { if (!ok) throw new ImportError('badZip', archiveName); };
+    const minEnd = Math.max(0, b.length - (65535 + 22));
     let end = b.length - 22;
-    while (end >= 0 && u32(end) !== 0x06054b50) end--;
-    check(end >= 0 && end + 22 + u16(end + 20) === b.length && !u32(end + 4));
+    while (end >= minEnd && !(u32(end) === 0x06054b50 && end + 22 + u16(end + 20) === b.length)) end--;
+    check(end >= minEnd && !u32(end + 4));
     const count = u16(end + 10);
-    let pos = u32(end + 16), total = 0, sources = 0;
+    const cdSize = u32(end + 12);
+    const cdOffset = u32(end + 16);
+    // Reject ZIP64 sentinels as unsupported before checking the 4096-entry cap.
+    check(count !== 0xffff && u16(end + 8) !== 0xffff && cdSize !== 0xffffffff && cdOffset !== 0xffffffff);
     if (count > 4096) throw new ImportError('zipLimit', archiveName, '4096');
-    check(count === u16(end + 8) && pos + u32(end + 12) === end);
-    const items = [], seen = new Set();
+    check(count === u16(end + 8) && cdOffset + cdSize === end);
+    if (count === 0) throw new ImportError('emptyZip', archiveName);
+    let pos = cdOffset, total = 0, sources = 0, fileEntryCount = 0;
+    const items = [];
+    const seen = new Map();
     const entriesByPath = new Map();
     const loaded = new Set();
+    const skippedFiles = [];
     const rsQueue = [];
     const decoder = new TextDecoder('utf-8', { fatal: true });
     async function inflateEntry(entry) {
@@ -313,7 +355,13 @@ export async function unzip(file, signal, filename = file.name) {
       if (items.length >= 256) throw new ImportError('zipLimit', entry.path, '256');
       let bytes = b.subarray(entry.start, entry.start + entry.size);
       if (entry.method === 8) {
-        bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), entry.length, signal);
+        try {
+          bytes = await bounded(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')), entry.length, signal);
+        } catch (err) {
+          if (signal?.aborted || err?.name === 'AbortError') throw err;
+          if (err?.message === 'Size limit exceeded') throw new ImportError('zipBomb', entry.path);
+          throw err;
+        }
       }
       check(bytes.length === entry.length && crc32(bytes) === entry.crc);
       loaded.add(entry.path);
@@ -324,26 +372,43 @@ export async function unzip(file, signal, filename = file.name) {
     }
     for (let i = 0; i < count; i++) {
       if (signal?.aborted) throw signal.reason;
-      check(u32(pos) === 0x02014b50 && !(u16(pos + 8) & 1) && !u16(pos + 34));
+      check(pos + 46 <= end && u32(pos) === 0x02014b50 && !(u16(pos + 8) & 1) && !u16(pos + 34));
       const method = u16(pos + 10), crc = u32(pos + 16), size = u32(pos + 20), length = u32(pos + 24);
-      const path = name(pos + 46, u16(pos + 28)), offset = u32(pos + 42);
-      check(path.length <= 513);
-      const key = path.replace(/\/$/, '').normalize().toLowerCase();
-      check(safePath(key) && (u16(pos + 40) & 0xf000) !== 0xa000);
-      if (seen.has(key)) throw new ImportError('duplicatePath', path);
-      seen.add(key);
-      check(u32(offset) === 0x04034b50 && u16(offset + 8) === method && !(u16(offset + 6) & 1)
-        && name(offset + 30, u16(offset + 26)) === path);
+      const nameLen = u16(pos + 28), extraLen = u16(pos + 30), commentLen = u16(pos + 32);
+      const offset = u32(pos + 42);
+      check(pos + 46 + nameLen + extraLen + commentLen <= end);
+      check(size !== 0xffffffff && length !== 0xffffffff && offset !== 0xffffffff);
+      const rawPath = name(pos + 46, nameLen);
+      check((u16(pos + 40) & 0xf000) !== 0xa000);
+      const { path, isDir } = normalizeArchivePath(rawPath, true);
+      const key = path.normalize().toLowerCase();
+      const prev = seen.get(key);
+      if (prev) {
+        if (prev.isDir && isDir && prev.path === path) {
+          pos += 46 + nameLen + extraLen + commentLen;
+          continue;
+        }
+        if (prev.path === path) throw new ImportError('duplicatePath', path);
+        throw new ImportError('caseCollision', path, prev.path);
+      }
+      seen.set(key, { path, isDir });
+      check(offset + 30 <= cdOffset && u32(offset) === 0x04034b50 && u16(offset + 8) === method && !(u16(offset + 6) & 1)
+        && name(offset + 30, u16(offset + 26)) === rawPath);
       const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
-      check(start + size <= u32(end + 16) && (method === 0 || method === 8));
-      pos += 46 + u16(pos + 28) + u16(pos + 30) + u16(pos + 32);
+      check(start + size <= cdOffset && (method === 0 || method === 8));
+      pos += 46 + nameLen + extraLen + commentLen;
       check(pos <= end);
       if ((total += length) > 32 * MiB) throw new ImportError('zipLimit', path, '32 MiB');
-      if (path.endsWith('/')) continue;
+      if (isDir) continue;
+      fileEntryCount++;
+      if (isIgnoredPath(path)) {
+        skippedFiles.push(path);
+        continue;
+      }
       const entry = { path, method, crc, size, length, start };
       if (/\.(rt|rs|antt)$|(^|\/)BUILD\.bazel$/.test(path)) {
         await inflateEntry(entry);
-      } else if (!path.split('/').some(p => p.startsWith('.') || p === 'target')) {
+      } else {
         entriesByPath.set(path, entry);
       }
     }
@@ -356,6 +421,18 @@ export async function unzip(file, signal, filename = file.name) {
         if (entry) await inflateEntry(entry);
       }
     }
+    for (const candidatePath of entriesByPath.keys()) {
+      if (!loaded.has(candidatePath)) skippedFiles.push(candidatePath);
+    }
+    if (fileEntryCount === 0) throw new ImportError('emptyZip', archiveName);
+    if (items.length === 0) throw new ImportError('noSourceFiles', archiveName, String(skippedFiles.length));
+    Object.defineProperty(items, 'meta', {
+      value: {
+        source: archiveName,
+        skippedCount: skippedFiles.length,
+        skippedSample: skippedFiles.slice(0, 5),
+      },
+    });
     return items;
   } catch (err) {
     if (err instanceof ImportError || signal?.aborted || err?.name === 'AbortError') throw err;

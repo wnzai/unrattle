@@ -741,12 +741,17 @@ fn build_bazel_has_rattle_rule(text: &str) -> bool {
 }
 
 fn strip_archive_root(entries: &[zip_read::ZipEntry]) -> Option<String> {
-    let first = entries.first()?;
-    let prefix = first.name.split('/').next()?;
-    let with_slash = format!("{prefix}/");
-    if entries
+    let mut visible = entries
         .iter()
-        .all(|e| e.name == prefix || e.name.starts_with(&with_slash))
+        .filter(|e| !has_hidden_or_target(e.name.trim_end_matches('/')));
+    let first = visible.next()?;
+    let prefix = first.name.split('/').next()?;
+    if prefix == "src" {
+        return None;
+    }
+    let with_slash = format!("{prefix}/");
+    if (first.name == prefix || first.name.starts_with(&with_slash))
+        && visible.all(|e| e.name == prefix || e.name.starts_with(&with_slash))
     {
         Some(with_slash)
     } else {
@@ -2271,5 +2276,69 @@ mod archive_tests {
             "case-colliding ZIP archive must block strict conversion"
         );
         assert!(!out.exists(), "blocked archive must not write output dir");
+    }
+
+    #[test]
+    fn archive_normalizes_windows_backslashes_and_strips_wrapper_ignoring_macosx() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "my-project\\src\\main.rt",
+                b"#![dialect(Rust)]\nmod helper;\nfn main() { let _ = helper::v(); }\n",
+            ),
+            ("my-project\\src\\helper.rt", b"pub fn v() -> u8 { 7 }\n"),
+            ("my-project\\README.md", b"# ignored non-source\n"),
+            (
+                "__MACOSX/my-project/src/._main.rt",
+                b"\x00\x05\x16\x07\xff\xfe",
+            ),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let tmp = TempDirGuard::new("unrattle-zip-win-macosx").unwrap();
+        let out = tmp.0.join("out");
+        let ok = migrate_archive_with_opts(
+            &mut archive,
+            None,
+            "my-project",
+            &out,
+            Mode::Strict,
+            None,
+            ConvertOpts::default(),
+        )
+        .unwrap();
+        assert!(
+            ok,
+            "Windows-separator ZIP with __MACOSX metadata must convert cleanly"
+        );
+        assert!(out.join("src/main.rs").is_file());
+        assert!(out.join("src/helper.rs").is_file());
+        assert!(out.join("Cargo.toml").is_file());
+    }
+
+    #[test]
+    fn archive_without_wrapper_preserves_src_prefix() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "src/main.rt",
+                b"#![dialect(Rust)]\nmod util;\nfn main() { let _ = util::n(); }\n",
+            ),
+            ("src/util.rt", b"pub fn n() -> u8 { 1 }\n"),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        assert_eq!(strip_archive_root(archive.entries()), None);
+        let tmp = TempDirGuard::new("unrattle-zip-no-wrapper").unwrap();
+        let out = tmp.0.join("out");
+        let ok = migrate_archive_with_opts(
+            &mut archive,
+            None,
+            "plain_src",
+            &out,
+            Mode::Strict,
+            None,
+            ConvertOpts::default(),
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(out.join("src/main.rs").is_file());
+        assert!(out.join("src/util.rs").is_file());
     }
 }

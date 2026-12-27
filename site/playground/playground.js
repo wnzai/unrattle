@@ -19,7 +19,7 @@ const state = {
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
   mode: 'strict', tab: 'rust', result: null, problemView: 'blockers', selectedProblem: null,
-  fileFilter: 'all',
+  fileFilter: 'all', importSummary: null,
 };
 let problemSuggestions = new Map();
 const t = () => TEXT[state.lang];
@@ -57,6 +57,33 @@ function isReloadNavigation() {
     if (entry?.type) return entry.type === 'reload';
   } catch {}
   return false;
+}
+
+function renderImportBanner() {
+  const banner = $('import-banner');
+  const msg = $('import-banner-message');
+  if (!banner || !msg) return;
+  const info = state.importSummary;
+  if (!info || state.example !== null) {
+    banner.hidden = true;
+    msg.textContent = '';
+    return;
+  }
+  const parts = [
+    info.skippedCount > 0
+      ? format(t().importSummarySkipped || TEXT.en.importSummarySkipped, [info.importedCount, info.source, info.skippedCount])
+      : format(t().importSummary || TEXT.en.importSummary, [info.importedCount, info.source]),
+  ];
+  if (info.strippedRoot) {
+    parts.push(format(t().importRootStripped || TEXT.en.importRootStripped, [info.strippedRoot]));
+  }
+  if (info.skippedCount > 0 && info.skippedSample?.length) {
+    const extra = info.skippedCount > info.skippedSample.length ? ', …' : '';
+    parts.push(`[${info.skippedSample.join(', ')}${extra}]`);
+  }
+  msg.textContent = parts.join(' · ');
+  if ($('import-banner-dismiss')) $('import-banner-dismiss').setAttribute('aria-label', t().updateDismiss || 'Dismiss');
+  banner.hidden = false;
 }
 
 function renderDraftBanner() {
@@ -398,6 +425,12 @@ function highlightLine(line, colPin = null) {
       return out;
     });
 }
+function diagnosticSequenceFor(sel) {
+  const entries = state.result?.entries ?? [];
+  if (!sel) return [];
+  const isBlocker = sel.label === 'rejected';
+  return entries.filter((e) => (isBlocker ? e.label === 'rejected' : (e.label === 'lowered' || e.label === 'retained')));
+}
 function renderSourceJumpBar() {
   const bar = $('source-jump-bar');
   if (!bar) return;
@@ -423,8 +456,13 @@ function renderSourceJumpBar() {
   const copyFixBtn = hasFix
     ? `<button type="button" id="sjb-copy-fix" class="sjb-btn">${escape(t().copyFix || 'Copy fix')}</button>`
     : '';
+  const seq = diagnosticSequenceFor(sel);
+  const seqIdx = seq.indexOf(sel);
+  const navHtml = seq.length > 1 && seqIdx >= 0
+    ? `<span class="sjb-nav"><button type="button" id="sjb-prev" class="sjb-step" aria-label="${escape(t().prevDiagnostic || 'Previous diagnostic')}">‹</button><span class="sjb-pos">${seqIdx + 1}/${seq.length}</span><button type="button" id="sjb-next" class="sjb-step" aria-label="${escape(t().nextDiagnostic || 'Next diagnostic')}">›</button></span>`
+    : '';
   bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
-  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span><b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span><b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
   bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {
@@ -866,6 +904,7 @@ function applyLanguage() {
   document.querySelectorAll('[data-first]').forEach(el => { el.textContent = first()[el.dataset.first]; });
   if ($('draft-dismiss')) $('draft-dismiss').setAttribute('aria-label', t().updateDismiss);
   renderDraftBanner();
+  renderImportBanner();
   if (state.failed) conversionError();
   else if (!state.result) $('status').textContent = t().loading;
   fillExamples();
@@ -974,6 +1013,8 @@ function loadExample(id) {
   state.problemView = 'blockers';
   state.selectedProblem = null;
   state.fileFilter = 'all';
+  state.importSummary = null;
+  renderImportBanner();
   const draft = exampleDrafts.get(ex.id);
   const files = draft ? draft.files : ex.files;
   const names = Object.keys(files);
@@ -1067,7 +1108,10 @@ function enableImports() {
     controller = null;
     request++;
     $('progress').hidden = $('cancel').hidden = true;
-    if (showCancelled) $('status').textContent = '×';
+    if (showCancelled) {
+      $('status').className = 'status';
+      $('status').textContent = t().importCancelled || TEXT.en.importCancelled;
+    }
   }
   cancelActiveImport = () => cancelImport(false);
   $('cancel').onclick = () => cancelImport(true);
@@ -1099,11 +1143,20 @@ function enableImports() {
       cancelPendingConvert();
       clearTabDraft();
       history.replaceState(null, '', location.pathname + location.search);
-      Object.assign(state, data, { example: null, crateIndex: 0, batchSummary: '', problemView: 'blockers', selectedProblem: null, fileFilter: 'all' });
+      Object.assign(state, data, {
+        example: null,
+        crateIndex: 0,
+        batchSummary: '',
+        problemView: 'blockers',
+        selectedProblem: null,
+        fileFilter: 'all',
+        importSummary: data.importSummary ?? null,
+      });
       importedDraft = snapshotImportedProject(state, false);
       fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
+      renderImportBanner();
       $('generated').value = '';
       $('tab-rust').click();
       convert(state.crateResults?.[0] ?? null);
@@ -1114,9 +1167,12 @@ function enableImports() {
     } catch (cause) {
       if (id !== request) return;
       $('status').className = 'status bad';
-      $('status').textContent = cause instanceof ImportError
-        ? format(t()[cause.key], cause.args)
-        : t()[error] + (cause.message ? ' · ' + cause.message : '');
+      if (cause instanceof ImportError) {
+        const template = t()[cause.key] || TEXT.en[cause.key] || t()[error];
+        $('status').textContent = format(template, cause.args);
+      } else {
+        $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
+      }
     } finally {
       if (id === request) {
         controller = null;
@@ -1139,6 +1195,9 @@ function enableImports() {
   document.addEventListener('drop', e => {
     e.preventDefault();
     $('imports').classList.remove('over');
+    const hasFiles = e.dataTransfer?.files?.length > 0
+      || [...(e.dataTransfer?.items ?? [])].some(item => item.kind === 'file');
+    if (!hasFiles) return;
     open(signal => dropped(e.dataTransfer, signal), 'badLocal');
   });
   $('generated').onchange = () => showOutput();
@@ -1380,6 +1439,10 @@ async function main() {
     else draftBannerMode = null;
     renderDraftBanner();
   });
+  $('import-banner-dismiss')?.addEventListener('click', () => {
+    state.importSummary = null;
+    renderImportBanner();
+  });
   if (!android) {
     window.addEventListener('beforeunload', (e) => {
       if (tabDraftDirty && tabDraftUnsaved && !reloadingForUpdate) {
@@ -1533,19 +1596,25 @@ async function main() {
       showOutput(true);
     }
   }
-  function activateProblem(item) {
-    if (!item) return;
-    const file = item.dataset.file;
-    const lineNum = item.dataset.line;
-    const colNum = item.dataset.col;
-    state.selectedProblem = state.result.entries[Number(item.dataset.index)];
+  function selectDiagnosticEntry(entry) {
+    if (!entry || !state.result) return;
+    state.selectedProblem = entry;
+    const entryIndex = state.result.entries.indexOf(entry);
     document.querySelectorAll('#problems li.selected').forEach((el) => {
       el.classList.remove('selected');
       el.removeAttribute('aria-current');
     });
-    item.classList.add('selected');
-    item.setAttribute('aria-current', 'true');
+    const matchedLi = entryIndex >= 0
+      ? document.querySelector(`#problems li[data-index="${entryIndex}"]`)
+      : null;
+    if (matchedLi) {
+      matchedLi.classList.add('selected');
+      matchedLi.setAttribute('aria-current', 'true');
+      matchedLi.scrollIntoView({ block: 'nearest' });
+    }
+    const file = entry.file;
     if (state.files[file] === undefined) {
+      renderCurrentSource();
       if (file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
       else if (outputTarget()) focusOutputLine();
       else $('tab-report').click();
@@ -1561,11 +1630,24 @@ async function main() {
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
     requestAnimationFrame(() => {
-      focusSourceLine(lineNum, colNum);
+      focusSourceLine(entry.line ?? 1, entry.col);
       focusOutputLine();
     });
   }
+  function activateProblem(item) {
+    if (!item || !state.result) return;
+    selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)]);
+  }
   $('source-jump-bar')?.addEventListener('click', async (e) => {
+    if (e.target.closest('#sjb-prev') || e.target.closest('#sjb-next')) {
+      const seq = diagnosticSequenceFor(state.selectedProblem);
+      const curIdx = seq.indexOf(state.selectedProblem);
+      if (seq.length > 1 && curIdx >= 0) {
+        const delta = e.target.closest('#sjb-prev') ? -1 : 1;
+        selectDiagnosticEntry(seq[(curIdx + delta + seq.length) % seq.length]);
+      }
+      return;
+    }
     if (e.target.closest('#sjb-dismiss')) {
       state.selectedProblem = null;
       document.querySelectorAll('#problems li.selected').forEach((el) => {
@@ -1727,7 +1809,8 @@ async function main() {
     if (!s) return;
     cancelActiveImport();
     cancelPendingConvert();
-    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '' });
+    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '', importSummary: null });
+    renderImportBanner();
     fillCrates();
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
     syncModeLabels();

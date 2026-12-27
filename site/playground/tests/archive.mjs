@@ -15,9 +15,86 @@ with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
     z.writestr("src/main.rs","fn main() {}")
 sys.stdout.buffer.write(out.getvalue())`]);
 assert.equal((await read(deflated)).current, 'src/main.rs');
-for (const bad of ['../escape.rt', '/absolute.rt', 'C:/x.rt', 'a\\b.rt', 'a/CON.rt', 'demo/src/Main.rs']) {
-  await assert.rejects(read(zip([file, [bad, '']])));
+for (const bad of [
+  '../escape.rt', '..\\escape.rt', 'a/../b.rt', 'a\\..\\b.rt',
+  '/absolute.rt', '\\absolute.rt', '\\\\server\\share\\x.rt',
+  'C:/x.rt', 'C:\\x.rt', 'a/CON.rt', 'a/bad\x7f.rt',
+]) {
+  await assert.rejects(read(zip([file, [bad, '']])), { key: 'unsafePath' });
 }
+await assert.rejects(read(zip([file, ['demo/src/Main.rs', '']])), {
+  key: 'caseCollision', args: ['demo/src/Main.rs', 'demo/src/main.rs'],
+});
+await assert.rejects(local([
+  ['src/main.rt', new TextEncoder().encode('#![dialect(Rust)]\nfn main() {}\n')],
+  ['src/Main.rt', new TextEncoder().encode('pub fn x() {}\n')],
+]), { key: 'caseCollision', args: ['src/Main.rt', 'src/main.rt'] });
+
+// Windows backslash separators inside ZIP archives normalize cleanly to POSIX `/`,
+// strip single shared top-level wrapper folder, and resolve #[path] targets.
+const winZip = zip([
+  ['win-proj\\src\\main.rs', '#[path = "./parts/table.in"]\nmod table;\nfn main() { let _ = table::N; }\n'],
+  ['win-proj\\src\\parts\\table.in', 'pub const N: u8 = 9;\n'],
+  ['win-proj\\README.md', '# readme\n'],
+  ['__MACOSX/win-proj/src/._main.rs', 'not-valid-rs'],
+]);
+const parsedWin = await read(winZip);
+assert.equal(parsedWin.name, 'win-proj');
+assert.equal(parsedWin.current, 'src/main.rs');
+assert.equal(parsedWin.files['src/parts/table.in'], 'pub const N: u8 = 9;\n');
+assert.equal(parsedWin.importSummary.strippedRoot, 'win-proj');
+assert.equal(parsedWin.importSummary.importedCount, 2);
+assert.equal(parsedWin.importSummary.skippedCount, 2);
+
+// Duplicate paths after Windows backslash normalization are caught cleanly.
+await assert.rejects(read(zip([['a\\b.rt', 'x'], ['a/b.rt', 'y']])), {
+  key: 'duplicatePath', args: ['a/b.rt'],
+});
+
+// Deeply nested paths (> 32 segments) are rejected in both ZIP and local folder imports.
+const deepPath = 'd/'.repeat(32) + 'main.rt';
+await assert.rejects(read(zip([[deepPath, 'fn main() {}']])), {
+  key: 'pathDepth', args: [deepPath, '32'],
+});
+await assert.rejects(local([[deepPath, new TextEncoder().encode('fn main() {}')]]), {
+  key: 'pathDepth', args: [deepPath, '32'],
+});
+
+// Empty ZIP, directory-only ZIP, and zero-.rt/non-source-only ZIP give actionable diagnostics.
+await assert.rejects(read(zip([])), { key: 'emptyZip', args: ['sample.zip'] });
+await assert.rejects(read(zip([['only_dir/', '']])), { key: 'emptyZip', args: ['sample.zip'] });
+await assert.rejects(read(zip([
+  ['docs/README.md', '# hello'],
+  ['assets/logo.png', 'PNG'],
+  ['data.bin', '0101'],
+])), { key: 'noSourceFiles', args: ['sample.zip', '3'] });
+
+// Spoofed-header deflate zip bomb (declares 10 bytes, inflates to 64 KiB) is blocked cleanly.
+const spoofedBomb = execFileSync('python3', ['-c', `
+import io, struct, sys, zlib
+raw = b'A' * 65536
+comp = zlib.compressobj(level=9, wbits=-15)
+payload = comp.compress(raw) + comp.flush()
+name = b'bomb.rt'
+crc = zlib.crc32(raw) & 0xffffffff
+declared_len = 10
+lfh = struct.pack('<IHHHHHIIIHH', 0x04034b50, 20, 0, 8, 0, 0, crc, len(payload), declared_len, len(name), 0)
+cd = struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, 0x0314, 20, 0, 8, 0, 0, crc, len(payload), declared_len, len(name), 0, 0, 0, 0, 0o100644 << 16, 0)
+cd_off = len(lfh) + len(name) + len(payload)
+eocd = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, 1, 1, len(cd) + len(name), cd_off, 0)
+sys.stdout.buffer.write(lfh + name + payload + cd + name + eocd)
+`]);
+await assert.rejects(read(spoofedBomb), { key: 'zipBomb', args: ['bomb.rt'] });
+
+// Top-level src/ without wrapper folder preserves src/ prefix (strippedRoot = null).
+const plainSrc = await read(zip([
+  ['src/main.rt', '#![dialect(Rust)]\nmod util;\nfn main() {}\n'],
+  ['src/util.rt', 'pub fn f() {}\n'],
+]));
+assert.equal(plainSrc.current, 'src/main.rt');
+assert.equal(plainSrc.importSummary.strippedRoot, null);
+assert.equal(plainSrc.importSummary.importedCount, 2);
+assert.equal(plainSrc.importSummary.skippedCount, 0);
 for (const [mutate, expected] of [
   [b => b[30]++, { key: 'badZip', args: ['sample.zip'] }], // local name
   [b => b[30 + file[0].length]++, { key: 'badZip', args: ['sample.zip'] }], // CRC
