@@ -87,6 +87,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn severity(&self) -> &'static str {
+        match self.label {
+            "rejected" => "blocker",
+            "lowered" | "retained" => "review",
+            _ => "info",
+        }
+    }
+
     fn located(
         file: impl Into<String>,
         line: Option<usize>,
@@ -107,6 +115,24 @@ impl Entry {
             suggestion: suggestion.into(),
         }
     }
+}
+
+fn severity_rank(label: &str) -> u8 {
+    match label {
+        "rejected" => 0,
+        "lowered" => 1,
+        "retained" => 2,
+        _ => 3,
+    }
+}
+
+/// Per-file aggregated readiness status across compatible, review, and blocked files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileReadiness {
+    pub file: String,
+    pub status: &'static str,
+    pub blockers: usize,
+    pub reviews: usize,
 }
 
 /// Blocker diagnostic entry in a grouped readiness report.
@@ -132,6 +158,8 @@ pub type FileReviews = BTreeMap<String, Vec<ReadinessItem>>;
 pub struct Readiness {
     pub ready_to_compile: bool,
     pub convertible_files: usize,
+    pub compatible_files: usize,
+    pub review_files: usize,
     pub blocked_files: usize,
     pub total_source_files: usize,
     pub proof_files: usize,
@@ -139,6 +167,7 @@ pub struct Readiness {
     pub convertible_pct: u8,
     pub review_items: usize,
     pub blocker_items: usize,
+    pub files: Vec<FileReadiness>,
     pub blockers_by_file: FileBlockers,
     pub reviews_by_file: FileReviews,
 }
@@ -156,6 +185,8 @@ pub struct Migration {
     /// Additional generated project files relative to the project root (such as
     /// converted local path-dependency crates under `crates/<name>/`).
     pub extra_files: Vec<(PathBuf, String)>,
+    /// Input source files examined during migration, in deterministic sorted order.
+    pub source_files: Vec<String>,
     pub entries: Vec<Entry>,
 }
 
@@ -235,6 +266,8 @@ pub fn push_entries_json(out: &mut String, entries: &[Entry]) {
         }
         out.push_str(",\"label\":");
         push_json_quoted(out, entry.label);
+        out.push_str(",\"severity\":");
+        push_json_quoted(out, entry.severity());
         out.push_str(",\"message\":");
         push_json_quoted(out, &entry.message);
         out.push_str(",\"suggestion\":");
@@ -252,6 +285,8 @@ pub fn push_entries_json(out: &mut String, entries: &[Entry]) {
 pub struct ReadinessCounts {
     pub ready_to_compile: bool,
     pub convertible_files: usize,
+    pub compatible_files: usize,
+    pub review_files: usize,
     pub blocked_files: usize,
     pub total_source_files: usize,
     pub proof_files: usize,
@@ -267,6 +302,8 @@ pub fn push_readiness_json(out: &mut String, readiness: &Readiness, markdown: &s
     let counts = ReadinessCounts {
         ready_to_compile: readiness.ready_to_compile,
         convertible_files: readiness.convertible_files,
+        compatible_files: readiness.compatible_files,
+        review_files: readiness.review_files,
         blocked_files: readiness.blocked_files,
         total_source_files: readiness.total_source_files,
         proof_files: readiness.proof_files,
@@ -275,15 +312,27 @@ pub fn push_readiness_json(out: &mut String, readiness: &Readiness, markdown: &s
         review_items: readiness.review_items,
         blocker_items: readiness.blocker_items,
     };
-    push_readiness_counts_json(out, counts, markdown);
+    let files: Vec<(&str, &'static str, usize, usize)> = readiness
+        .files
+        .iter()
+        .map(|f| (f.file.as_str(), f.status, f.blockers, f.reviews))
+        .collect();
+    push_readiness_counts_json(out, counts, &files, markdown);
 }
 
-fn push_readiness_counts_json(out: &mut String, r: ReadinessCounts, markdown: &str) {
+fn push_readiness_counts_json(
+    out: &mut String,
+    r: ReadinessCounts,
+    files: &[(&str, &'static str, usize, usize)],
+    markdown: &str,
+) {
     let _ = write!(
         out,
-        "{{\"ready_to_compile\":{},\"convertible_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"markdown\":",
+        "{{\"ready_to_compile\":{},\"convertible_files\":{},\"compatible_files\":{},\"review_files\":{},\"blocked_files\":{},\"total_source_files\":{},\"proof_files\":{},\"project_issues\":{},\"convertible_pct\":{},\"review_items\":{},\"blocker_items\":{},\"files\":[",
         r.ready_to_compile,
         r.convertible_files,
+        r.compatible_files,
+        r.review_files,
         r.blocked_files,
         r.total_source_files,
         r.proof_files,
@@ -292,6 +341,17 @@ fn push_readiness_counts_json(out: &mut String, r: ReadinessCounts, markdown: &s
         r.review_items,
         r.blocker_items,
     );
+    for (idx, &(file, status, blockers, reviews)) in files.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"file\":");
+        push_json_quoted(out, file);
+        out.push_str(",\"status\":");
+        push_json_quoted(out, status);
+        let _ = write!(out, ",\"blockers\":{blockers},\"reviews\":{reviews}}}");
+    }
+    out.push_str("],\"markdown\":");
     push_json_quoted(out, markdown);
     out.push('}');
 }
@@ -299,9 +359,9 @@ fn push_readiness_counts_json(out: &mut String, r: ReadinessCounts, markdown: &s
 /// Serializes a `Migration`'s readiness JSON directly from borrowed `entries`,
 /// avoiding intermediate `ReadinessItem` string clones in CLI `--json` and WASM.
 pub fn push_migration_readiness_json(out: &mut String, migration: &Migration) {
-    let counts = migration.readiness_counts();
-    let md = migration.render_readiness_markdown_borrowed(counts);
-    push_readiness_counts_json(out, counts, &md);
+    let (counts, files) = migration.readiness_counts_and_files();
+    let md = migration.render_readiness_markdown_borrowed(counts, &files);
+    push_readiness_counts_json(out, counts, &files, &md);
 }
 
 fn push_report_entry(entries: &mut String, file: &str, entry: &Entry) {
@@ -334,8 +394,9 @@ fn push_report_entry(entries: &mut String, file: &str, entry: &Entry) {
 }
 
 impl Migration {
-    /// Computes readiness counts without allocating per-file diagnostic maps.
-    pub fn readiness_counts(&self) -> ReadinessCounts {
+    fn readiness_counts_and_files(
+        &self,
+    ) -> (ReadinessCounts, Vec<(&str, &'static str, usize, usize)>) {
         let [
             convertible_files,
             blocked_files,
@@ -355,29 +416,68 @@ impl Migration {
         } else {
             ((convertible_files * 100) / total_source_files) as u8
         };
+        let mut by_file: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for file in &self.source_files {
+            by_file.entry(file.as_str()).or_insert((0, 0));
+        }
         let mut review_items = 0;
         let mut blocker_items = 0;
         for entry in &self.entries {
             if entry.label == "rejected" {
                 blocker_items += 1;
+                if let Some(counts) = by_file.get_mut(entry.file.as_str()) {
+                    counts.0 += 1;
+                }
             } else if matches!(entry.label, "lowered" | "retained") {
                 review_items += 1;
+                if let Some(counts) = by_file.get_mut(entry.file.as_str()) {
+                    counts.1 += 1;
+                }
             }
         }
-        ReadinessCounts {
-            ready_to_compile,
-            convertible_files,
-            blocked_files,
-            total_source_files,
-            proof_files,
-            project_issues,
-            convertible_pct,
-            review_items,
-            blocker_items,
+        let mut compatible_files = 0;
+        let mut review_files = 0;
+        let mut files = Vec::with_capacity(by_file.len());
+        for (file, (blockers, reviews)) in by_file {
+            let status = if blockers > 0 {
+                "blocked"
+            } else if reviews > 0 {
+                review_files += 1;
+                "review"
+            } else {
+                compatible_files += 1;
+                "compatible"
+            };
+            files.push((file, status, blockers, reviews));
         }
+        (
+            ReadinessCounts {
+                ready_to_compile,
+                convertible_files,
+                compatible_files,
+                review_files,
+                blocked_files,
+                total_source_files,
+                proof_files,
+                project_issues,
+                convertible_pct,
+                review_items,
+                blocker_items,
+            },
+            files,
+        )
     }
 
-    fn render_readiness_markdown_borrowed(&self, r: ReadinessCounts) -> String {
+    /// Computes readiness counts without allocating per-file diagnostic maps.
+    pub fn readiness_counts(&self) -> ReadinessCounts {
+        self.readiness_counts_and_files().0
+    }
+
+    fn render_readiness_markdown_borrowed(
+        &self,
+        r: ReadinessCounts,
+        files: &[(&str, &'static str, usize, usize)],
+    ) -> String {
         let mut blockers_by_file: BTreeMap<&str, Vec<MdItem<'_>>> = BTreeMap::new();
         let mut reviews_by_file: BTreeMap<&str, Vec<MdItem<'_>>> = BTreeMap::new();
         for entry in &self.entries {
@@ -401,13 +501,17 @@ impl Migration {
                     .push(item);
             }
         }
-        format_readiness_markdown(r, &blockers_by_file, &reviews_by_file)
+        let compatible: Vec<&str> = files
+            .iter()
+            .filter_map(|&(file, status, _, _)| (status == "compatible").then_some(file))
+            .collect();
+        format_readiness_markdown(r, &blockers_by_file, &reviews_by_file, &compatible)
     }
 
     /// Computes readiness percentage, review item counts, and findings grouped
     /// by `file:line` for CLI summaries, JSON output, and the Playground UI.
     pub fn readiness(&self) -> Readiness {
-        let counts = self.readiness_counts();
+        let (counts, file_rows) = self.readiness_counts_and_files();
         let mut blockers_by_file: FileBlockers = BTreeMap::new();
         let mut reviews_by_file: FileReviews = BTreeMap::new();
 
@@ -439,9 +543,21 @@ impl Migration {
             }
         }
 
+        let files = file_rows
+            .into_iter()
+            .map(|(file, status, blockers, reviews)| FileReadiness {
+                file: file.to_owned(),
+                status,
+                blockers,
+                reviews,
+            })
+            .collect();
+
         Readiness {
             ready_to_compile: counts.ready_to_compile,
             convertible_files: counts.convertible_files,
+            compatible_files: counts.compatible_files,
+            review_files: counts.review_files,
             blocked_files: counts.blocked_files,
             total_source_files: counts.total_source_files,
             proof_files: counts.proof_files,
@@ -449,6 +565,7 @@ impl Migration {
             convertible_pct: counts.convertible_pct,
             review_items: counts.review_items,
             blocker_items: counts.blocker_items,
+            files,
             blockers_by_file,
             reviews_by_file,
         }
@@ -460,6 +577,8 @@ impl Migration {
         let counts = ReadinessCounts {
             ready_to_compile: r.ready_to_compile,
             convertible_files: r.convertible_files,
+            compatible_files: r.compatible_files,
+            review_files: r.review_files,
             blocked_files: r.blocked_files,
             total_source_files: r.total_source_files,
             proof_files: r.proof_files,
@@ -488,17 +607,24 @@ impl Migration {
                 })
                 .collect()
         }
+        let compatible: Vec<&str> = r
+            .files
+            .iter()
+            .filter_map(|f| (f.status == "compatible").then_some(f.file.as_str()))
+            .collect();
         format_readiness_markdown(
             counts,
             &to_md(&r.blockers_by_file),
             &to_md(&r.reviews_by_file),
+            &compatible,
         )
     }
 
     /// Renders a structured Markdown readiness report with blockers and review
     /// items grouped by `file:line`, suitable for PR descriptions or issues.
     pub fn readiness_markdown(&self) -> String {
-        self.render_readiness_markdown_borrowed(self.readiness_counts())
+        let (counts, files) = self.readiness_counts_and_files();
+        self.render_readiness_markdown_borrowed(counts, &files)
     }
 }
 
@@ -511,17 +637,54 @@ struct MdItem<'a> {
     suggestion: Option<&'a str>,
 }
 
+/// Appends `text` as a CommonMark/GFM-safe inline code span using a backtick
+/// fence strictly longer than any contiguous backtick run inside `text`.
+fn push_md_code_span(out: &mut String, text: &str) {
+    let mut max_run = 0usize;
+    let mut run = 0usize;
+    for &b in text.as_bytes() {
+        if b == b'`' {
+            run += 1;
+            if run > max_run {
+                max_run = run;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    let fence_len = max_run + 1;
+    let needs_pad = text.starts_with('`')
+        || text.ends_with('`')
+        || (text.starts_with(' ') && text.ends_with(' ') && text.bytes().any(|b| b != b' '));
+    for _ in 0..fence_len {
+        out.push('`');
+    }
+    if needs_pad {
+        out.push(' ');
+    }
+    out.push_str(text);
+    if needs_pad {
+        out.push(' ');
+    }
+    for _ in 0..fence_len {
+        out.push('`');
+    }
+}
+
 fn format_readiness_markdown(
     r: ReadinessCounts,
     blockers_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
     reviews_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
+    compatible_files: &[&str],
 ) -> String {
     let status = if r.ready_to_compile {
         "Ready to compile"
     } else {
         "Blocked — manual migration required"
     };
-    let mut md = String::with_capacity(256 + (r.blocker_items + r.review_items) * 96);
+    let mut md = String::with_capacity(
+        256 + (r.blocker_items + r.review_items) * 96 + compatible_files.len() * 32,
+    );
     md.push_str("# UnRattle Migration Readiness\n\n");
     let _ = writeln!(md, "- **Status:** {status}");
     let _ = writeln!(
@@ -529,6 +692,13 @@ fn format_readiness_markdown(
         "- **Directly convertible:** {}/{} source file(s) ({}%)",
         r.convertible_files, r.total_source_files, r.convertible_pct
     );
+    if r.compatible_files > 0 {
+        let _ = writeln!(
+            md,
+            "- **Clean compatible files (no edits needed):** {}",
+            r.compatible_files
+        );
+    }
     let _ = writeln!(
         md,
         "- **Items to confirm (lowered/retained):** {}",
@@ -542,26 +712,32 @@ fn format_readiness_markdown(
         let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
     }
 
-    let write_loc = |md: &mut String, file: &str, line: Option<usize>, col: Option<usize>| {
-        md.push_str(file);
+    let format_loc = |file: &str, line: Option<usize>, col: Option<usize>| {
+        let mut loc = String::from(file);
         if let Some(n) = line {
-            let _ = write!(md, ":{n}");
+            let _ = write!(loc, ":{n}");
             if let Some(c) = col {
-                let _ = write!(md, ":{c}");
+                let _ = write!(loc, ":{c}");
             }
         }
+        loc
     };
 
     if !blockers_by_file.is_empty() {
         md.push_str("\n## Blockers (grouped by file:line)\n");
         for (file, items) in blockers_by_file {
-            let _ = writeln!(md, "\n### `{file}`");
+            md.push_str("\n### ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
             for item in items {
-                md.push_str("- `");
-                write_loc(&mut md, file, item.line, item.col);
-                let _ = writeln!(md, "` — {}", item.message);
+                md.push_str("- ");
+                let loc = format_loc(file, item.line, item.col);
+                push_md_code_span(&mut md, &loc);
+                let _ = writeln!(md, " — {}", item.message);
                 if let Some(snippet) = item.snippet {
-                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                    md.push_str("  - Code: ");
+                    push_md_code_span(&mut md, snippet);
+                    md.push('\n');
                 }
                 if let Some(fix) = item.suggestion {
                     let _ = writeln!(md, "  - Fix: {fix}");
@@ -573,18 +749,32 @@ fn format_readiness_markdown(
     if !reviews_by_file.is_empty() {
         md.push_str("\n## Automated rewrites & review items\n");
         for (file, items) in reviews_by_file {
-            let _ = writeln!(md, "\n### `{file}`");
+            md.push_str("\n### ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
             for item in items {
-                md.push_str("- `");
-                write_loc(&mut md, file, item.line, item.col);
-                let _ = writeln!(md, "` (`{}`) — {}", item.label, item.message);
+                md.push_str("- ");
+                let loc = format_loc(file, item.line, item.col);
+                push_md_code_span(&mut md, &loc);
+                let _ = writeln!(md, " (`{}`) — {}", item.label, item.message);
                 if let Some(snippet) = item.snippet {
-                    let _ = writeln!(md, "  - Code: `{snippet}`");
+                    md.push_str("  - Code: ");
+                    push_md_code_span(&mut md, snippet);
+                    md.push('\n');
                 }
                 if let Some(fix) = item.suggestion {
                     let _ = writeln!(md, "  - Next: {fix}");
                 }
             }
+        }
+    }
+
+    if !compatible_files.is_empty() {
+        md.push_str("\n## Compatible files (no edits needed)\n\n");
+        for file in compatible_files {
+            md.push_str("- ");
+            push_md_code_span(&mut md, file);
+            md.push('\n');
         }
     }
 
@@ -1068,6 +1258,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     }
 
     let mut located = Vec::new();
+    let mut source_files_seen: BTreeSet<String> = BTreeSet::new();
     let mut output = Vec::with_capacity(files.len());
     let mut project_extra_files = Vec::new();
     let mut project_issues = 0;
@@ -1211,7 +1402,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             }
                             ModuleRef::InlinePathDir { .. } => false,
                         });
-                        if !local && let Some(line) = convert::path_root_line(src_for_idx, name) {
+                        if !local
+                            && let Some((line, col)) =
+                                convert::path_root_location(src_for_idx, name)
+                        {
                             if eligible_nested.contains_key(name) {
                                 local_nested.push(name.clone());
                             } else {
@@ -1222,7 +1416,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     Some(src_for_idx),
                                     Some(idx),
                                     line,
-                                    None,
+                                    Some(col),
                                     Disposition::Rejected,
                                     format!(
                                         "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
@@ -1409,8 +1603,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                         ModuleRef::InlinePathDir { .. } => false,
                                     });
                                     if !local
-                                        && let Some(line) =
-                                            convert::path_root_line(src_for_idx, name)
+                                        && let Some((line, col)) =
+                                            convert::path_root_location(src_for_idx, name)
                                     {
                                         if eligible_nested.contains_key(name) {
                                             referenced_nested.insert(name.clone());
@@ -1423,7 +1617,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                                 Some(src_for_idx),
                                                 Some(idx),
                                                 line,
-                                                None,
+                                                Some(col),
                                                 Disposition::Rejected,
                                                 format!(
                                                     "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
@@ -1497,7 +1691,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     // Detect circular module dependencies across `mod` / `#[path]` / `#[cfg_attr(..., path = ...)]`
     // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over dense
     // node indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
-    let mut cycle_errors: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
+    let mut cycle_errors: BTreeMap<PathBuf, Vec<(usize, usize, String)>> = BTreeMap::new();
     if kind_is_dir {
         let mut target_to_id: BTreeMap<PathBuf, usize> = BTreeMap::new();
         let mut id_to_target: Vec<PathBuf> = Vec::with_capacity(pending.len());
@@ -1514,7 +1708,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 roots.push(id);
             }
         }
-        let mut adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); id_to_target.len()];
+        let mut adj: Vec<Vec<(usize, usize, usize)>> = vec![Vec::new(); id_to_target.len()];
         for item in &pending {
             let Some(&node_id) = target_to_id.get(&item.target) else {
                 continue;
@@ -1528,7 +1722,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             for mref in &item.converted.module_refs {
                 match mref {
                     ModuleRef::Standard {
-                        line, steps, name, ..
+                        line,
+                        col,
+                        steps,
+                        name,
+                        ..
                     } => {
                         let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, false) else {
                             continue;
@@ -1548,11 +1746,12 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         if let Some(t) = target_mod
                             && let Some(&next_id) = target_to_id.get(&t)
                         {
-                            adj[node_id].push((next_id, *line));
+                            adj[node_id].push((next_id, *line, *col));
                         }
                     }
                     ModuleRef::ExplicitPath {
                         attr_line,
+                        attr_col,
                         steps,
                         raw_path,
                         ..
@@ -1562,19 +1761,19 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             && rs_relatives.contains(&norm)
                             && let Some(&next_id) = target_to_id.get(&norm)
                         {
-                            adj[node_id].push((next_id, *attr_line));
+                            adj[node_id].push((next_id, *attr_line, *attr_col));
                         }
                     }
                     ModuleRef::ConditionalPaths {
                         steps, raw_paths, ..
                     } => {
                         if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true) {
-                            for (attr_line, _, raw_path) in raw_paths {
+                            for (attr_line, attr_col, raw_path) in raw_paths {
                                 if let Ok(norm) = normalize_local_path(&dir, raw_path, false)
                                     && rs_relatives.contains(&norm)
                                     && let Some(&next_id) = target_to_id.get(&norm)
                                 {
-                                    adj[node_id].push((next_id, *attr_line));
+                                    adj[node_id].push((next_id, *attr_line, *attr_col));
                                 }
                             }
                         }
@@ -1596,7 +1795,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             while let Some((node, edge_idx)) = dfs_stack.last_mut() {
                 let node = *node;
                 if *edge_idx < adj[node].len() {
-                    let (next, line) = adj[node][*edge_idx];
+                    let (next, line, col) = adj[node][*edge_idx];
                     *edge_idx += 1;
                     match color[next] {
                         0 => {
@@ -1616,8 +1815,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 "circular module dependency detected ({cycle}); Rust forbids cyclic `mod` / `#[path]` graphs."
                             );
                             let list = cycle_errors.entry(id_to_target[node].clone()).or_default();
-                            if !list.iter().any(|(l, m)| *l == line && m == &msg) {
-                                list.push((line, msg));
+                            if !list
+                                .iter()
+                                .any(|(l, c, m)| *l == line && *c == col && m == &msg)
+                            {
+                                list.push((line, col, msg));
                             }
                         }
                         _ => {}
@@ -1676,11 +1878,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             ));
         };
         if let Some(cycles) = cycle_errors.remove(&target) {
-            for (line, message) in cycles {
+            for (line, col, message) in cycles {
                 push_finding(
                     &mut converted.findings,
                     line,
-                    None,
+                    Some(col),
                     Disposition::Rejected,
                     message,
                     Some("Break the cycle by extracting shared items into a third module and importing via `use crate::...`.".into()),
@@ -2000,6 +2202,21 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 );
             }
         }
+        let display_slash = slash(display);
+        let target_slash = slash(&target);
+        source_files_seen.insert(display_slash.clone());
+        if destinations.get(&target).is_some_and(|count| *count > 1) {
+            push_finding(
+                &mut converted.findings,
+                1,
+                Some(1),
+                Disposition::Rejected,
+                format!("multiple sources map to src/{target_slash}."),
+                Some(format!(
+                    "Rename or remove one of the colliding `.rt`/`.rs` inputs that both emit `src/{target_slash}`."
+                )),
+            );
+        }
         if !non_ascii_mod_paths.is_empty()
             && !converted.rust.is_empty()
             && !converted
@@ -2028,12 +2245,23 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
             }
         }
-        converted
-            .findings
-            .sort_by_key(|item| (item.line, item.col.unwrap_or(0)));
+        converted.findings.sort_by(|a, b| {
+            (
+                a.line,
+                a.col.unwrap_or(0),
+                severity_rank(a.disposition.label()),
+                a.disposition.label(),
+                a.message.as_str(),
+            )
+                .cmp(&(
+                    b.line,
+                    b.col.unwrap_or(0),
+                    severity_rank(b.disposition.label()),
+                    b.disposition.label(),
+                    b.message.as_str(),
+                ))
+        });
         let mut failed = false;
-        let display_slash = slash(display);
-        let target_slash = slash(&target);
         for finding in converted.findings {
             failed |= finding.disposition == Disposition::Rejected;
             let entry = Entry {
@@ -2055,32 +2283,21 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             push_report_entry(&mut entries, &display_slash, &entry);
             located.push(entry);
         }
-        if destinations.get(&target).is_some_and(|count| *count > 1) {
-            let entry = Entry::located(
-                display_slash.clone(),
-                Some(1),
-                Some(1),
-                None,
-                "rejected",
-                format!("multiple sources map to src/{target_slash}."),
-                Some(format!(
-                    "Rename or remove one of the colliding `.rt`/`.rs` inputs that both emit `src/{target_slash}`."
-                )),
-            );
-            push_report_entry(&mut entries, &display_slash, &entry);
-            located.push(entry);
-            failed = true;
-        }
         let binary = target == Path::new("main.rs") || (custom && converted.main);
         if !failed && (binary || custom || target == Path::new("lib.rs")) {
             if let Some(section) = cargo_target(&target, binary) {
                 manifest.push_str(&section.replace("PACKAGE", &package));
             } else {
+                let first_snippet = source_text
+                    .as_deref()
+                    .or_else(|| (!converted.rust.is_empty()).then_some(converted.rust.as_str()))
+                    .map(|s| s.strip_prefix('\u{feff}').unwrap_or(s))
+                    .and_then(|s| convert::LineIndex::new(s).snippet_at(s, 1));
                 let entry = Entry::located(
                     display_slash.clone(),
                     Some(1),
                     Some(1),
-                    None,
+                    first_snippet,
                     "rejected",
                     "Cargo target path needs UTF-8 without control characters.",
                     Some(
@@ -2146,15 +2363,16 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             );
         }
         let bazel_idx = build_bazel_src.map(convert::LineIndex::new);
-        for (line, disposition, message, suggestion) in build.findings {
+        for (line, explicit_col, disposition, message, suggestion) in build.findings {
             if disposition == Disposition::Rejected {
                 project_issues += 1;
             }
             let (col, snippet) = match (build_bazel_src, bazel_idx.as_ref()) {
-                (Some(src), Some(idx)) => {
-                    (idx.first_non_ws_col(src, line), idx.snippet_at(src, line))
-                }
-                _ => (None, None),
+                (Some(src), Some(idx)) => (
+                    explicit_col.or_else(|| idx.first_non_ws_col(src, line)),
+                    idx.snippet_at(src, line),
+                ),
+                _ => (explicit_col, None),
             };
             let entry = Entry::located(
                 "BUILD.bazel",
@@ -2176,7 +2394,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 continue;
             };
             let sub_files = nested_inputs.remove(&name).unwrap_or_default();
-            let sub_entry_rel = sub_files
+            let (sub_entry_rel, sub_entry_snippet) = sub_files
                 .iter()
                 .find_map(|f| {
                     let s = slash(&f.path);
@@ -2184,9 +2402,15 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         s.as_str(),
                         "src/lib.rt" | "src/lib.rs" | "lib.rt" | "lib.rs"
                     )
-                    .then_some(s)
+                    .then(|| {
+                        let snip = f.text.as_ref().ok().and_then(|src| {
+                            let clean = src.strip_prefix('\u{feff}').unwrap_or(src);
+                            convert::LineIndex::new(clean).snippet_at(clean, 1)
+                        });
+                        (s, snip)
+                    })
                 })
-                .unwrap_or_else(|| "src/lib.rs".to_owned());
+                .unwrap_or_else(|| ("src/lib.rs".to_owned(), None));
             let sub_bazel = match nested_bazels.get(sub_root) {
                 Some(Ok(text)) => Some(text.clone()),
                 Some(Err(err)) => {
@@ -2218,6 +2442,28 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 depth + 1,
             );
             let sub_prefix = slash(sub_root);
+            let sub_clean = sub_migration.counts[1] == 0
+                && sub_migration.counts[2] == 0
+                && sub_migration.counts[3] == 0
+                && sub_migration
+                    .files
+                    .iter()
+                    .any(|(p, _)| p == Path::new("lib.rs"));
+            let sub_blocked_sources: BTreeSet<String> = if sub_clean {
+                BTreeSet::new()
+            } else {
+                sub_migration
+                    .entries
+                    .iter()
+                    .filter(|e| e.label == "rejected")
+                    .map(|e| e.file.clone())
+                    .collect()
+            };
+            for sub_src in &sub_migration.source_files {
+                if sub_clean || sub_blocked_sources.contains(sub_src) {
+                    source_files_seen.insert(format!("{sub_prefix}/{sub_src}"));
+                }
+            }
             for mut entry in sub_migration.entries {
                 // Skip duplicate .antt entries already reported at root.
                 if entry.file.ends_with(".antt") {
@@ -2233,13 +2479,6 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
                 located.push(entry);
             }
-            let sub_clean = sub_migration.counts[1] == 0
-                && sub_migration.counts[2] == 0
-                && sub_migration.counts[3] == 0
-                && sub_migration
-                    .files
-                    .iter()
-                    .any(|(p, _)| p == Path::new("lib.rs"));
             if sub_clean {
                 migrated += sub_migration.counts[0];
                 let crate_dir = PathBuf::from("crates").join(&name);
@@ -2277,7 +2516,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     format!("{sub_prefix}/{sub_entry_rel}"),
                     Some(1),
                     Some(1),
-                    None,
+                    sub_entry_snippet,
                     "lowered",
                     msg,
                     Some(fix),
@@ -2341,6 +2580,26 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
          standard-library behavior, and target-specific assumptions in the generated project.\n\n\
          ## Files\n\n{entries}"
     );
+    // Canonical deterministic ordering across multi-file crates so CLI `--json`,
+    // WASM `entries`, `output_targets`, and grouped readiness reports match identically.
+    located.sort_by(|a, b| {
+        (
+            a.file.as_str(),
+            a.line.unwrap_or(0),
+            a.col.unwrap_or(0),
+            severity_rank(a.label),
+            a.label,
+            a.message.as_str(),
+        )
+            .cmp(&(
+                b.file.as_str(),
+                b.line.unwrap_or(0),
+                b.col.unwrap_or(0),
+                severity_rank(b.label),
+                b.label,
+                b.message.as_str(),
+            ))
+    });
     Migration {
         write,
         summary,
@@ -2349,6 +2608,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         manifest,
         files: output,
         extra_files: project_extra_files,
+        source_files: source_files_seen.into_iter().collect(),
         entries: located,
     }
 }
@@ -2356,7 +2616,82 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
 struct BuildAnalysis {
     edition: &'static str,
     local_deps: Vec<String>,
-    findings: Vec<(usize, Disposition, String, String)>,
+    findings: Vec<(usize, Option<usize>, Disposition, String, String)>,
+}
+
+/// Strips a `#` comment outside single- or double-quoted Bazel string literals.
+fn bazel_strip_comment(raw_line: &str) -> &str {
+    let bytes = raw_line.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    for (i, &b) in bytes.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'#' => return &raw_line[..i],
+            _ => {}
+        }
+    }
+    raw_line
+}
+
+/// Finds the one-based Unicode character column of keyword argument `name = ...`
+/// outside string literals and `#` comments on a Bazel line.
+fn bazel_clause_col(raw_line: &str, name: &str) -> Option<usize> {
+    let code = bazel_strip_comment(raw_line);
+    let bytes = code.as_bytes();
+    let name_bytes = name.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if matches!(b, b'"' | b'\'') {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(name_bytes) {
+            let before_ok =
+                i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_');
+            let after_start = i + name_bytes.len();
+            let after_ident_ok = after_start == bytes.len()
+                || (!bytes[after_start].is_ascii_alphanumeric() && bytes[after_start] != b'_');
+            if before_ok && after_ident_ok {
+                let after = code[after_start..].trim_start();
+                if after.starts_with('=') && !after.starts_with("==") {
+                    let prefix = &code[..i];
+                    return Some(if prefix.is_ascii() {
+                        prefix.len() + 1
+                    } else {
+                        prefix.chars().count() + 1
+                    });
+                }
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Bazel rule settings that affect crate semantics. Supported `crate_edition`
@@ -2400,7 +2735,7 @@ fn analyze_build_bazel(
     let mut index = 0;
     while index < lines.len() {
         let raw_line = lines[index];
-        let code = raw_line.split('#').next().unwrap_or("");
+        let code = bazel_strip_comment(raw_line);
         let trimmed = code.trim_start();
 
         // Update rule context before inspecting attributes on this line if the
@@ -2429,7 +2764,7 @@ fn analyze_build_bazel(
                         consumed_multiline = true;
                         while index + 1 < lines.len() {
                             index += 1;
-                            let next_code = lines[index].split('#').next().unwrap_or("");
+                            let next_code = bazel_strip_comment(lines[index]);
                             update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
                             let next = next_code.trim();
                             list.push(' ');
@@ -2443,6 +2778,7 @@ fn analyze_build_bazel(
                         Some(matched_local) => analysis.local_deps.extend(matched_local),
                         None => analysis.findings.push((
                             start_line,
+                            bazel_clause_col(raw_line, "deps"),
                             Disposition::Rejected,
                             "Bazel deps require manual Cargo dependency resolution; convert external crates separately and add them under [dependencies] in Cargo.toml.".into(),
                             "Convert each external crate separately and add `<crate> = { path = \"../<crate>-rs\" }` under `[dependencies]` in `Cargo.toml`.".into(),
@@ -2454,6 +2790,7 @@ fn analyze_build_bazel(
                     .and_then(|s| s.trim_start().strip_prefix('='))
                 {
                     let line_no = index + 1;
+                    let col_no = bazel_clause_col(raw_line, "crate_edition");
                     match parse_cargo_edition(value) {
                         Some(ed) => {
                             if let Some(prev) = saw_edition
@@ -2461,6 +2798,7 @@ fn analyze_build_bazel(
                             {
                                 analysis.findings.push((
                                     line_no,
+                                    col_no,
                                     Disposition::Rejected,
                                     format!(
                                         "conflicting crate_edition values ({prev:?} vs {ed:?}) in BUILD.bazel."
@@ -2470,6 +2808,7 @@ fn analyze_build_bazel(
                             } else if ed != "2024" && has_rt_source {
                                 analysis.findings.push((
                                     line_no,
+                                    col_no,
                                     Disposition::Rejected,
                                     format!(
                                         "crate_edition = {ed:?} applies only to .rs files in Rattle while .rt files keep edition 2024; Cargo uses one edition per crate."
@@ -2481,6 +2820,7 @@ fn analyze_build_bazel(
                                 analysis.edition = ed;
                                 analysis.findings.push((
                                     line_no,
+                                    col_no,
                                     Disposition::Lowered,
                                     format!(
                                         "crate_edition = {ed:?} carried over to Cargo.toml edition = {ed:?}."
@@ -2494,6 +2834,7 @@ fn analyze_build_bazel(
                         None => {
                             analysis.findings.push((
                                 line_no,
+                                col_no,
                                 Disposition::Rejected,
                                 "crate_edition selects an unsupported Rust edition; expected \"2015\", \"2018\", \"2021\", or \"2024\".".into(),
                                 "Set `crate_edition` to a supported Rust edition (`\"2015\"`, `\"2018\"`, `\"2021\"`, or `\"2024\"`).".into(),
@@ -2508,6 +2849,7 @@ fn analyze_build_bazel(
                     {
                         analysis.findings.push((
                             index + 1,
+                            bazel_clause_col(raw_line, name),
                             Disposition::Rejected,
                             message.into(),
                             suggestion.into(),
@@ -2789,11 +3131,41 @@ errors_test(
         // Edition 2021 lowers for .rs crates, rejects for .rt crates, and rejects unknown editions.
         let rs_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), false, &none);
         assert_eq!(rs_ed.edition, "2021");
-        assert_eq!(rs_ed.findings[0].1, Disposition::Lowered);
+        assert_eq!(rs_ed.findings[0].2, Disposition::Lowered);
+        assert_eq!(rs_ed.findings[0].1, Some(1));
         let rt_ed = super::analyze_build_bazel(Some("crate_edition = \"2021\","), true, &none);
-        assert_eq!(rt_ed.findings[0].1, Disposition::Rejected);
+        assert_eq!(rt_ed.findings[0].2, Disposition::Rejected);
         let bad_ed = super::analyze_build_bazel(Some("crate_edition = \"2026\","), false, &none);
-        assert_eq!(bad_ed.findings[0].1, Disposition::Rejected);
+        assert_eq!(bad_ed.findings[0].2, Disposition::Rejected);
+        // Single-line rule pins exact column of the offending attribute.
+        let single_line = super::analyze_build_bazel(
+            Some("rattle_library(name = \"below\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(single_line.findings[0].1, Some(32));
+        // Quoted strings containing attribute-like text or `#` must not confuse column lookup or comment stripping (M3).
+        let quoted_attr = super::analyze_build_bazel(
+            Some("rattle_library(name = \"debug_assertions = False\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(quoted_attr.findings.len(), 1);
+        assert_eq!(quoted_attr.findings[0].1, Some(51));
+        let quoted_hash = super::analyze_build_bazel(
+            Some("rattle_library(name = \"foo#bar\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(quoted_hash.findings.len(), 1);
+        assert_eq!(quoted_hash.findings[0].1, Some(34));
+        let escaped_quote_hash = super::analyze_build_bazel(
+            Some("rattle_library(name = \"a\\\"#b\", debug_assertions = False)"),
+            false,
+            &none,
+        );
+        assert_eq!(escaped_quote_hash.findings.len(), 1);
+        assert_eq!(escaped_quote_hash.findings[0].1, Some(32));
     }
 
     #[test]
@@ -2828,13 +3200,22 @@ errors_test(
         assert!(r.ready_to_compile);
         assert_eq!(r.convertible_pct, 100);
         assert_eq!(r.convertible_files, 2);
+        assert_eq!(r.compatible_files, 1);
+        assert_eq!(r.review_files, 1);
         assert_eq!(r.total_source_files, 2);
         assert_eq!(r.blocker_items, 0);
         assert!(r.review_items >= 2);
+        assert_eq!(r.files.len(), 2);
+        assert_eq!(r.files[0].file, "src/helper.rt");
+        assert_eq!(r.files[0].status, "compatible");
+        assert_eq!(r.files[1].file, "src/main.rt");
+        assert_eq!(r.files[1].status, "review");
         let md = clean.readiness_markdown();
         assert!(md.contains("Ready to compile"), "{md}");
         assert!(md.contains("2/2 source file(s) (100%)"), "{md}");
         assert!(md.contains("## Automated rewrites & review items"), "{md}");
+        assert!(md.contains("## Compatible files (no edits needed)"), "{md}");
+        assert!(md.contains("- `src/helper.rt`"), "{md}");
         assert!(!md.contains("## Blockers"), "{md}");
 
         // Mixed project (1 convertible, 1 blocked, 1 AnTT proof) -> 50%, grouped by file:line.
@@ -2950,5 +3331,275 @@ errors_test(
         let first_entry = run1.entries.first().expect("expected entries");
         assert_eq!(first_entry.col, Some(1));
         assert!(first_entry.snippet.is_some());
+    }
+
+    #[test]
+    fn multi_file_diagnostics_have_exact_cols_severity_and_input_order_determinism() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        let make_files = || {
+            vec![
+                SourceFile {
+                    path: PathBuf::from("specs/z_proof.antt"),
+                    text: Ok("  theorem ok : True\n".into()),
+                },
+                SourceFile {
+                    path: PathBuf::from("src/clean.rs"),
+                    text: Ok("pub fn ok() -> u8 { 1 }\n".into()),
+                },
+                SourceFile {
+                    path: PathBuf::from("src/a.rs"),
+                    text: Ok("  #[path = \"b.rs\"]\npub mod b;\n".into()),
+                },
+                SourceFile {
+                    path: PathBuf::from("src/b.rs"),
+                    text: Ok("    #[path = \"a.rs\"]\npub mod a;\n".into()),
+                },
+                SourceFile {
+                    path: PathBuf::from("src/main.rt"),
+                    text: Ok("#![dialect(Rust)]\nmod clean;\nmod a;\nfn main() { let _ = clean::ok(); }\n".into()),
+                },
+            ]
+        };
+        let bazel = Some("rattle_library(name = \"demo\", debug_assertions = False)\n".to_owned());
+
+        let fwd = migrate(
+            Input {
+                directory: true,
+                files: make_files(),
+                build_bazel: bazel.clone(),
+                package: "det_demo".into(),
+            },
+            Mode::Audit,
+        );
+        let mut rev_files = make_files();
+        rev_files.reverse();
+        let rev = migrate(
+            Input {
+                directory: true,
+                files: rev_files,
+                build_bazel: bazel,
+                package: "det_demo".into(),
+            },
+            Mode::Audit,
+        );
+
+        assert_eq!(fwd.report, rev.report);
+        assert_eq!(fwd.readiness(), rev.readiness());
+        assert_eq!(fwd.readiness_markdown(), rev.readiness_markdown());
+        let sig = |m: &super::Migration| {
+            m.entries
+                .iter()
+                .map(|e| {
+                    (
+                        e.file.clone(),
+                        e.line,
+                        e.col,
+                        e.label,
+                        e.severity(),
+                        e.snippet.clone(),
+                        e.message.clone(),
+                        e.suggestion.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sig(&fwd), sig(&rev));
+
+        // Canonical file ordering: BUILD.bazel < specs/z_proof.antt < src/a.rs < src/b.rs < src/main.rt.
+        let entry_files: Vec<&str> = fwd.entries.iter().map(|e| e.file.as_str()).collect();
+        let mut sorted_files = entry_files.clone();
+        sorted_files.sort();
+        assert_eq!(entry_files, sorted_files);
+
+        // Exact columns: BUILD.bazel debug_assertions at col 31, cyclic #[path] at col 5 in src/b.rs.
+        let bazel_entry = fwd
+            .entries
+            .iter()
+            .find(|e| e.file == "BUILD.bazel")
+            .expect("BUILD.bazel entry");
+        assert_eq!(bazel_entry.col, Some(31));
+        assert_eq!(bazel_entry.severity(), "blocker");
+        let cyc_entry = fwd
+            .entries
+            .iter()
+            .find(|e| e.file == "src/b.rs" && e.message.contains("circular module"))
+            .expect("cyclic entry");
+        assert_eq!(cyc_entry.col, Some(5));
+        assert_eq!(cyc_entry.severity(), "blocker");
+
+        // Per-file readiness distinguishes compatible, review, and blocked files cleanly.
+        let readiness = fwd.readiness();
+        assert_eq!(readiness.compatible_files, 1);
+        assert_eq!(readiness.review_files, 2);
+        assert!(
+            readiness
+                .files
+                .iter()
+                .any(|f| f.file == "src/clean.rs" && f.status == "compatible")
+        );
+        assert!(
+            readiness
+                .files
+                .iter()
+                .any(|f| f.file == "src/main.rt" && f.status == "review")
+        );
+        assert!(
+            readiness
+                .files
+                .iter()
+                .any(|f| f.file == "src/b.rs" && f.status == "blocked")
+        );
+        assert_eq!(
+            readiness.compatible_files + readiness.review_files,
+            readiness.convertible_files
+        );
+        assert_eq!(
+            readiness.convertible_files + readiness.blocked_files,
+            readiness.total_source_files
+        );
+        assert_eq!(readiness.files.len(), readiness.total_source_files);
+    }
+
+    #[test]
+    fn readiness_invariants_exclude_config_files_blocked_subcrates_and_escape_backticks() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        // M1-1: 1-file .rs crate + BUILD.bazel crate_edition = "2021" must keep
+        // compatible_files + review_files == convertible_files == 1 (never counting BUILD.bazel).
+        let rs_with_bazel = migrate(
+            Input {
+                directory: true,
+                files: vec![SourceFile {
+                    path: PathBuf::from("src/main.rs"),
+                    text: Ok("fn main() {}\n".into()),
+                }],
+                build_bazel: Some(
+                    "program_test(name = \"ed\", crate_edition = \"2021\", deps = [\"//library/std\"])\n"
+                        .into(),
+                ),
+                package: "ed_demo".into(),
+            },
+            Mode::Strict,
+        );
+        let r1 = rs_with_bazel.readiness();
+        assert!(r1.ready_to_compile);
+        assert_eq!(r1.total_source_files, 1);
+        assert_eq!(r1.convertible_files, 1);
+        assert_eq!(r1.compatible_files, 1);
+        assert_eq!(r1.review_files, 0);
+        assert_eq!(r1.compatible_files + r1.review_files, r1.convertible_files);
+        assert_eq!(r1.files.len(), 1);
+        assert_eq!(r1.files[0].file, "src/main.rs");
+        assert_eq!(r1.review_items, 1);
+        assert!(r1.reviews_by_file.contains_key("BUILD.bazel"));
+
+        // M1-2: Blocked nested library crate (below/BUILD.bazel rejects while below/src/lib.rs is clean)
+        // must NOT count below/src/lib.rs as compatible or convertible.
+        let blocked_sub_bazel = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok("fn main() { below::here(); }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("below/src/lib.rs"),
+                        text: Ok("pub fn here() {}\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("below/BUILD.bazel"),
+                        text: Ok(
+                            "rattle_library(name = \"foo#bar\", debug_assertions = False)\n".into(),
+                        ),
+                    },
+                ],
+                build_bazel: None,
+                package: "sub_blocked_bazel".into(),
+            },
+            Mode::Audit,
+        );
+        let r2 = blocked_sub_bazel.readiness();
+        assert_eq!(r2.total_source_files, 1);
+        assert_eq!(r2.convertible_files, 1);
+        assert_eq!(r2.compatible_files, 1);
+        assert_eq!(r2.review_files, 0);
+        assert_eq!(r2.compatible_files + r2.review_files, r2.convertible_files);
+        assert_eq!(r2.files.len(), 1);
+        assert!(!r2.files.iter().any(|f| f.file == "below/src/lib.rs"));
+        let md2 = blocked_sub_bazel.readiness_markdown();
+        assert!(!md2.contains("below/src/lib.rs"), "{md2}");
+        assert!(md2.contains("below/BUILD.bazel:1:34"), "{md2}");
+
+        // M1-3: Blocked nested crate with one blocked file and one clean helper must only
+        // include the blocked file in readiness.files, preserving compatible+review==convertible.
+        let blocked_sub_src = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok("fn main() { sub::here(); }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("sub/src/lib.rt"),
+                        text: Ok("#![dialect(Rust)]\nmod ok;\npub fn here() { let _ = unsafe { ok::v() }; }\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("sub/src/ok.rs"),
+                        text: Ok("pub fn v() -> u8 { 1 }\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "sub_blocked_src".into(),
+            },
+            Mode::Audit,
+        );
+        let r3 = blocked_sub_src.readiness();
+        assert_eq!(r3.convertible_files, 1);
+        assert_eq!(r3.blocked_files, 1);
+        assert_eq!(r3.total_source_files, 2);
+        assert_eq!(r3.compatible_files, 1);
+        assert_eq!(r3.review_files, 0);
+        assert_eq!(r3.compatible_files + r3.review_files, r3.convertible_files);
+        assert_eq!(r3.files.len(), 2);
+        assert!(
+            r3.files
+                .iter()
+                .any(|f| f.file == "sub/src/lib.rt" && f.status == "blocked")
+        );
+        assert!(!r3.files.iter().any(|f| f.file == "sub/src/ok.rs"));
+
+        // L1: CommonMark backtick fence escaping for filenames and code snippets containing backticks.
+        let backtick_case = migrate(
+            Input {
+                directory: false,
+                files: vec![SourceFile {
+                    path: PathBuf::from("a`b.rt"),
+                    text: Ok(
+                        "#![dialect(Rust)]\nfn main() { /* ``` */ let _ = unsafe { 1 }; }\n".into(),
+                    ),
+                }],
+                build_bazel: None,
+                package: "bt".into(),
+            },
+            Mode::Audit,
+        );
+        let md_bt = backtick_case.readiness_markdown();
+        assert!(md_bt.contains("### ``a`b.rt``"), "{md_bt}");
+        assert!(md_bt.contains("- ``a`b.rt:2:31``"), "{md_bt}");
+        assert!(
+            md_bt.contains("Code: ````fn main() { /* ``` */ let _ = unsafe { 1 }; }````"),
+            "{md_bt}"
+        );
+        // Backticks at start/end get space padding per CommonMark §6.1.
+        let mut padded = String::new();
+        super::push_md_code_span(&mut padded, "```");
+        assert_eq!(padded, "```` ``` ````");
     }
 }

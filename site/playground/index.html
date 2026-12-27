@@ -80,6 +80,7 @@
     <button id="download" type="button" data-first="cargo" disabled>Download Cargo ZIP</button>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
+  <span id="toast" class="sr-only" role="status" aria-live="polite"></span>
   <div id="recovery" hidden>
     <button type="button" id="retry" data-first="retry">Retry conversion</button>
     <a href="pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
@@ -88,11 +89,15 @@
   <section id="source-pane" class="pane source" aria-labelledby="source-title">
     <div class="pane-head">
       <h2 id="source-title" data-i18n="source">Rattle source</h2>
-      <div class="source-selects">
-        <select id="crate" aria-label="Crate" hidden></select>
-        <select id="file" aria-label="File"></select>
+      <div class="source-tools">
+        <div class="source-selects">
+          <select id="crate" aria-label="Crate" hidden></select>
+          <select id="file" aria-label="File"></select>
+        </div>
+        <button id="copy-source" type="button" class="pane-action" data-i18n="copy">Copy</button>
       </div>
     </div>
+    <div id="source-jump-bar" class="source-jump-bar" hidden></div>
     <div id="file-bar" class="file-bar" hidden>
       <div class="file-filters" id="file-filters" role="group" aria-label="Filter files by status">
         <button type="button" class="filter-chip" data-filter="all" aria-pressed="true"></button>
@@ -131,6 +136,7 @@
         <div class="readiness-actions">
           <button type="button" id="readiness-collapse" class="readiness-collapse" aria-label="Collapse list" hidden>×</button>
           <button type="button" id="copy-report" class="readiness-copy" data-i18n="copyReport">Copy report (.md)</button>
+          <button type="button" id="export-report" class="readiness-copy" data-i18n="exportReport">Export .md</button>
         </div>
       </div>
     </div>

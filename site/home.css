@@ -95,9 +95,10 @@ nav a:hover{color:var(--ink)}
 .install code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:none;color:var(--code-fg);padding-right:1.25rem;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent)}
 .install code::-webkit-scrollbar{display:none}
 .install .p{color:var(--acc);user-select:none;font-weight:700}
-.copy{flex:none;font:600 .72rem system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:999px;padding:.3rem .72rem;cursor:pointer;min-height:30px;transition:border-color .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
+.copy{flex:none;font:600 .72rem system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:999px;padding:.3rem .72rem;cursor:pointer;min-height:30px;transition:border-color .16s ease,color .16s ease,background-color .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
 .copy:hover{border-color:var(--acc);transform:translateY(-1px)}
 .copy:active{transform:translateY(0)}
+.copy.copied{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
 .hero-links{display:flex;flex-wrap:wrap;gap:0 1.1rem;font-size:.82rem}
 .hero-links a{color:var(--mut);min-height:30px;align-content:center;text-decoration:none;font-weight:500}
 .hero-links a:hover{color:var(--ink)}
@@ -286,7 +287,8 @@ section h2{color:var(--ink)}
 .cmd .p{color:var(--acc);user-select:none;font-weight:700}
 .note{font-size:.86rem;color:var(--mut)}
 .compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1.2rem}
-.pane{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;min-width:0}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;min-width:0;transition:border-color .16s ease}
+.pane:hover{border-color:var(--line-strong)}
 .pane h3{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:0;padding:.6rem .95rem;border-bottom:1px solid var(--line);font:500 .76rem/1.4 var(--mono);color:var(--mut)}
 .pane h3 b{color:var(--ink);font-weight:600}
 .pane pre{padding:.95rem;font-size:.76rem}
@@ -301,6 +303,7 @@ tbody tr:last-child>*{border-bottom:0}
 thead th{font:650 .7rem var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--mut);background:var(--canvas)}
 thead th:last-child{color:var(--acc)}
 tbody th{font-weight:620;color:var(--ink)}
+tbody tr:hover>*{background:var(--canvas)}
 td{color:var(--mut)}
 td:last-child{color:var(--ink);font-weight:600}
 caption{text-align:left;caption-side:bottom;padding:.7rem .95rem;color:var(--mut);font-size:.8rem;border-top:1px solid var(--line);background:var(--panel)}
@@ -326,7 +329,8 @@ caption{text-align:left;caption-side:bottom;padding:.7rem .95rem;color:var(--mut
 
 /* Three modes: hairline ledger */
 .mode-ledger{margin:1.2rem 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
-.mode-ledger li{display:grid;grid-template-columns:10.5rem minmax(0,1.25fr) minmax(0,1fr);gap:.9rem 1.4rem;align-items:center;padding:1.15rem 1.25rem;border-bottom:1px solid var(--line)}
+.mode-ledger li{display:grid;grid-template-columns:10.5rem minmax(0,1.25fr) minmax(0,1fr);gap:.9rem 1.4rem;align-items:center;padding:1.15rem 1.25rem;border-bottom:1px solid var(--line);transition:background-color .16s ease}
+.mode-ledger li:hover{background:var(--canvas)}
 .mode-ledger li:last-child{border-bottom:0}
 .mode-name{display:flex;flex-direction:column;gap:.2rem}
 .mode-name h3{margin:0;display:flex;align-items:center;gap:.45rem}

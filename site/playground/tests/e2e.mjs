@@ -210,10 +210,41 @@ try {
   check(await js(`[...document.querySelectorAll('#gutter .bad')].map(e => e.textContent).join()`) === '3,5', 'gutter marks lines 3 and 5');
   check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
   check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2') && document.getElementById('readiness-fill').style.width === '0%'`), 'blocked contract shows 0% ready, progress bar, and 2 blockers in readiness strip');
-  await checkContrast(['#readiness-pct', '#readiness-blockers'], 'readiness blocker pills');
+  await checkContrast(['#readiness-pct', '#readiness-blockers', '#readiness-reviews', '#export-report', '#problems .entry-jump'], 'readiness pills and diagnostic jump indicators');
   await js(`document.querySelectorAll('#problems li')[1].click()`);
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
+  check(await js(`document.querySelector('#highlight .ln.jump-target .col-target')?.dataset.col === '5'`), 'clicking blocker highlights exact column token (col 5) in source editor');
+  check(await js(`!document.getElementById('source-jump-bar').hidden && document.getElementById('source-jump-bar').textContent.includes('contract.rt:5:5') && document.getElementById('source-jump-bar').textContent.includes('assert!')`), 'active source jump bar shows file:line:col and actionable fix guidance');
+  await checkContrast(['#source-jump-bar .sjb-loc', '#source-jump-bar .sjb-msg', '#source-jump-bar .sjb-fix'], 'active source jump bar');
+  // Non-destructive Copy Source / Copy Report / Export .md keep blocked status intact.
+  await js(`(() => {
+    window.__copiedAction = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => { window.__copiedAction = text; } },
+    });
+  })()`);
+  await js(`document.getElementById('copy-source').click()`);
+  await until(`window.__copiedAction.includes('only_seven') || window.__copiedAction.includes('ensures')`, 'copy source button copies Rattle source');
+  check(await js(`document.getElementById('status').classList.contains('bad') && document.getElementById('status').textContent.includes('Blocked (2)')`), 'copying source preserves blocked status verdict');
+  const exportedMd = path.join(download, 'contract-readiness.md');
+  fs.rmSync(exportedMd, { force: true });
+  await js(`document.getElementById('export-report').click()`);
+  for (let t = 0; t < 50 && !fs.existsSync(exportedMd); t++) await sleep(100);
+  check(fs.existsSync(exportedMd), 'one-click Export .md downloads contract-readiness.md');
+  const exportedMdText = fs.readFileSync(exportedMd, 'utf8');
+  check(exportedMdText.includes('# UnRattle Migration Readiness') && exportedMdText.includes('contract.rt:5:5') && exportedMdText.includes('## Blockers'), 'exported readiness Markdown contains exact file:line:col blockers');
+  fs.rmSync(exportedMd, { force: true });
   check(await js(`document.getElementById('problems').querySelector('li.selected')?.dataset.line === '5' && document.querySelector('#problems li.selected .entry-snippet')?.textContent.includes('ensures')`), 'clicking blocker highlights line 5 with snippet preview');
+  // Keyboard ArrowRight switches tabs seamlessly between Rust -> MIGRATION.md -> Cargo.toml.
+  await js(`document.getElementById('tab-rust').focus()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  check(await js(`document.getElementById('tab-report').getAttribute('aria-pressed') === 'true'`), 'ArrowRight switches tab from Rust to MIGRATION.md');
+  await js(`document.getElementById('tab-rust').click()`);
+  // Dismissing active source jump bar clears jump highlight cleanly.
+  await js(`document.getElementById('sjb-dismiss').click()`);
+  check(await js(`document.getElementById('source-jump-bar').hidden && !document.querySelector('#highlight .col-target')`), 'dismissing source jump bar clears column highlight');
   // Clicking a quoted diagnostic (#[total]) must preserve selection across full re-renders (no quote breakout in data-key).
   await js(`document.querySelectorAll('#problems li')[0].click()`);
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '3'`, 'jump to quoted blocker line 3');
@@ -243,6 +274,85 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
   await sleep(150);
   check(await js(`document.documentElement.scrollWidth <= innerWidth`), '320px Playground has no horizontal overflow');
+  // M2: At 390px, clicking diagnostic -> collapsing diagnostics -> switching to source -> clicking #sjb-back
+  // must re-expand #problems and restore keyboard focus to #problems li.selected (never hidden #sjb-back or body).
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(60);
+  await js(`document.querySelector('#problems li').click()`);
+  await until(`document.querySelector('main').dataset.view === 'source' && !document.getElementById('source-jump-bar').hidden`, '390px diagnostic click switches to source with jump bar');
+  check(await js(`document.documentElement.scrollWidth <= innerWidth`), '390px Playground source view with jump bar has no horizontal overflow');
+  // Simulate user collapsing diagnostics while keeping selected problem, then returning via #sjb-back.
+  await js(`(() => {
+    document.getElementById('tab-rust').click();
+    document.getElementById('readiness-collapse').click();
+    document.getElementById('tab-source').click();
+  })()`);
+  await until(`document.querySelector('main').dataset.view === 'source' && document.querySelectorAll('#problems li').length === 0`, 'diagnostics collapsed before #sjb-back');
+  await js(`document.getElementById('sjb-back').click()`);
+  await until(`document.querySelector('main').dataset.view === 'rust' && document.querySelectorAll('#problems li.selected').length === 1`, 'mobile #sjb-back re-expands collapsed diagnostics');
+  check(await js(`document.activeElement === document.querySelector('#problems li.selected')`), '390px #sjb-back restores focus to selected diagnostic item');
+  // L2: Clicking Copy Report / Home Copy then switching language within 1.5s must not overwrite localized button label with stale language.
+  await js(`(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    document.getElementById('copy-report').click();
+  })()`);
+  await until(`document.getElementById('copy-report').classList.contains('copied')`, 'Playground copy-report flashes copied');
+  await js(`(() => {
+    const langSel = document.getElementById('lang');
+    langSel.value = 'en';
+    langSel.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(1450);
+  check(await js(`document.getElementById('copy-report').textContent === 'Copy report (.md)' && !document.getElementById('copy-report').classList.contains('copied')`), 'L2: Playground copy flash timer cleared on language switch (no stale zh-CN overwrite)');
+  // Also verify Home [data-copy] timer clears cleanly on rapid language switch.
+  await send('Page.navigate', { url: new URL('?lang=en', base).href });
+  await until(`document.querySelector('[data-copy="try-cmd"]') && document.querySelectorAll('#lang option').length === 8 && document.documentElement.lang === 'en'`, 'home for L2 copy-switch check');
+  await js(`(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    document.querySelector('[data-copy="try-cmd"]').click();
+  })()`);
+  await until(`document.querySelector('[data-copy="try-cmd"]').classList.contains('copied')`, 'Home copy button flashes copied');
+  await js(`(() => {
+    const langSel = document.getElementById('lang');
+    langSel.value = 'zh-CN';
+    langSel.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(1500);
+  check(await js(`document.querySelector('[data-copy="try-cmd"]').textContent === '复制' && !document.querySelector('[data-copy="try-cmd"]').classList.contains('copied')`), 'L2: Home copy flash timer cleared on language switch (no stale en overwrite)');
+  // Multi-viewport (1440 / 1024 / 390 / 320) × light/dark × en/zh-CN layout & palette guard on Home and Playground.
+  for (const vpLang of ['en', 'zh-CN']) {
+    await send('Page.navigate', { url: new URL('?lang=' + vpLang, base).href });
+    await until(`document.querySelector('#hero-title') && document.documentElement.lang === '${vpLang}'`, 'home ' + vpLang);
+    for (const [w, h] of [[1440, 900], [1024, 768], [390, 844], [320, 640]]) {
+      for (const scheme of ['light', 'dark']) {
+        await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 });
+        await sleep(60);
+        const homeState = await js(`({ overflow: document.documentElement.scrollWidth - innerWidth, bg: getComputedStyle(document.body).backgroundColor })`);
+        const expectedBg = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(11, 11, 14)';
+        check(homeState.overflow <= 0 && homeState.bg === expectedBg, `home ${w}px ${scheme} ${vpLang} zero overflow and Apple/Obsidian palette (${homeState.bg})`);
+      }
+    }
+    await send('Page.navigate', { url: url + '?lang=' + vpLang + '&example=rejected/contract' });
+    await until(`document.getElementById('status').classList.contains('bad') && document.documentElement.lang === '${vpLang}'`, 'playground blocked ' + vpLang);
+    for (const [w, h] of [[1440, 900], [1024, 768], [390, 844], [320, 640]]) {
+      for (const scheme of ['light', 'dark']) {
+        await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 });
+        await sleep(60);
+        const pgState = await js(`({ overflow: document.documentElement.scrollWidth - innerWidth, bg: getComputedStyle(document.body).backgroundColor })`);
+        const expectedBg = scheme === 'light' ? 'rgb(248, 250, 252)' : 'rgb(11, 11, 14)';
+        check(pgState.overflow <= 0 && pgState.bg === expectedBg, `playground ${w}px ${scheme} ${vpLang} zero overflow and cool-gray/Obsidian palette (${pgState.bg})`);
+      }
+    }
+  }
+  await send('Emulation.setEmulatedMedia', { features: [] });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: url + '?lang=en' });
   await until(`document.getElementById('status').classList.contains('ok')`, 'return to English Playground');

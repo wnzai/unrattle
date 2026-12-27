@@ -2944,8 +2944,8 @@ fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
     .then_some((name, ident.span()))
 }
 
-/// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
-pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
+/// First one-based `(line, col)` where `name::` starts a path, as in `use name::item` or `name::call()`.
+pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
     if !source.contains(name) {
         return None;
     }
@@ -2958,8 +2958,27 @@ pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
             && text(i + 1) == Some(":")
             && text(i + 2) == Some(":")
             && !matches!(previous, Some(":" | "." | "$")))
-        .then(|| line_at(source, token.start()))
+        .then(|| {
+            let start = token.start();
+            let line = line_at(source, start);
+            let line_start = source.as_bytes()[..start]
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |pos| pos + 1);
+            let prefix = &source[line_start..start];
+            let col = if prefix.is_ascii() {
+                prefix.len() + 1
+            } else {
+                prefix.chars().count() + 1
+            };
+            (line, col)
+        })
     })
+}
+
+/// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
+pub fn path_root_line(source: &str, name: &str) -> Option<usize> {
+    path_root_location(source, name).map(|(line, _)| line)
 }
 
 fn primitive(ty: &syn::Type) -> Option<String> {

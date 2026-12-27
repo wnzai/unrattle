@@ -684,11 +684,30 @@ const translations = {
   }
 };
 
+let homeLangEpoch = 0;
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
-    const label = button.innerHTML;
-    try { await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent); button.textContent = '✓'; } catch { button.textContent = '×'; }
-    setTimeout(() => { button.innerHTML = label; }, 1400);
+    const epoch = homeLangEpoch;
+    if (!button.dataset.origLabel) button.dataset.origLabel = button.textContent;
+    clearTimeout(Number(button.dataset.copyTimer || 0));
+    let ok = true;
+    try {
+      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+    } catch {
+      ok = false;
+    }
+    if (epoch !== homeLangEpoch) return;
+    button.textContent = ok ? '✓' : '×';
+    button.classList.toggle('copied', ok);
+    button.dataset.copyTimer = String(setTimeout(() => {
+      if (epoch !== homeLangEpoch) return;
+      const lang = document.documentElement.lang;
+      const localized = button.dataset.text ? translations[lang]?.[button.dataset.text] : null;
+      button.textContent = localized ?? (lang === 'en' ? 'Copy' : button.dataset.origLabel) ?? button.textContent;
+      delete button.dataset.origLabel;
+      delete button.dataset.copyTimer;
+      button.classList.remove('copied');
+    }, 1400));
   });
 }
 
@@ -812,7 +831,14 @@ syncAllTables();
 const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
 languageMenu(lang => {
+  homeLangEpoch++;
   const text = translations[lang];
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    clearTimeout(Number(button.dataset.copyTimer || 0));
+    delete button.dataset.origLabel;
+    delete button.dataset.copyTimer;
+    button.classList.remove('copied');
+  }
   document.querySelectorAll('[data-first]').forEach(el => {
     const value = FIRST[lang][el.dataset.first];
     if (el.id === 'hero-title') {
