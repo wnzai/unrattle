@@ -1294,6 +1294,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     files.sort();
 
     let mut destinations: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut destinations_ci: BTreeMap<String, usize> = BTreeMap::new();
     let mut rs_relatives: BTreeSet<PathBuf> = BTreeSet::new();
     let mut has_rt_source = false;
     if kind_is_dir {
@@ -1306,9 +1307,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 } else {
                     rs_relatives.insert(relative.to_path_buf());
                 }
-                *destinations
-                    .entry(relative.with_extension("rs"))
+                let dest = relative.with_extension("rs");
+                *destinations_ci
+                    .entry(slash(&dest).to_lowercase())
                     .or_insert(0) += 1;
+                *destinations.entry(dest).or_insert(0) += 1;
             }
         }
     }
@@ -1652,6 +1655,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             for norm in newly_referenced {
                 if let Some((display, source)) = extra_files.remove(&norm) {
                     rs_relatives.insert(norm.clone());
+                    *destinations_ci
+                        .entry(slash(&norm).to_lowercase())
+                        .or_insert(0) += 1;
                     *destinations.entry(norm.clone()).or_insert(0) += 1;
                     path_loaded.insert(norm.clone());
                     let (mut converted, source_text) = match source {
@@ -2275,6 +2281,23 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 format!("multiple sources map to src/{target_slash}."),
                 Some(format!(
                     "Rename or remove one of the colliding `.rt`/`.rs` inputs that both emit `src/{target_slash}`."
+                )),
+            );
+        } else if destinations_ci
+            .get(&target_slash.to_lowercase())
+            .is_some_and(|count| *count > 1)
+        {
+            let target_code = md_code_span(&format!("src/{target_slash}"));
+            push_finding(
+                &mut converted.findings,
+                1,
+                Some(1),
+                Disposition::Rejected,
+                format!(
+                    "case-colliding sources map to src/{target_slash}; files differing only by letter case overwrite each other on macOS and Windows."
+                ),
+                Some(format!(
+                    "Rename or remove one of the case-colliding inputs targeting {target_code} so every output path is unique regardless of letter case."
                 )),
             );
         }
@@ -4075,5 +4098,52 @@ fn main() {
             2,
             "{rejected_msgs:?}"
         );
+    }
+
+    #[test]
+    fn case_colliding_sources_are_rejected_with_location_and_fix() {
+        use super::*;
+        let collision = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rt"),
+                        text: Ok("#![dialect(Rust)]\nfn main() {}\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/Main.rt"),
+                        text: Ok("#![dialect(Rust)]\npub fn helper() {}\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "case_collision".into(),
+            },
+            Mode::Strict,
+        );
+        assert!(!collision.write, "case collision must block strict output");
+        let rejected: Vec<_> = collision
+            .entries
+            .iter()
+            .filter(|e| e.label == "rejected")
+            .collect();
+        assert_eq!(rejected.len(), 2, "{}", collision.report);
+        for entry in rejected {
+            assert_eq!(entry.line, Some(1));
+            assert_eq!(entry.col, Some(1));
+            assert!(
+                entry.message.contains("case-colliding sources"),
+                "{}",
+                entry.message
+            );
+            assert!(
+                entry
+                    .suggestion
+                    .as_deref()
+                    .is_some_and(|s| s.contains("Rename or remove")),
+                "{:?}",
+                entry.suggestion
+            );
+        }
     }
 }
