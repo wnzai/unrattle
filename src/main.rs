@@ -2367,4 +2367,55 @@ mod archive_tests {
             "'/tmp/it'\\''s/c'\\''1-rs/MIGRATION.md'"
         );
     }
+
+    #[test]
+    fn remote_rate_limit_failure_leaves_no_output_directory() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf);
+            let body = br#"{"message":"API rate limit exceeded"}"#;
+            let resp = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes());
+            let _ = socket.write_all(body);
+        });
+
+        let tmp = TempDirGuard::new("unrattle-gh-429-no-dir").unwrap();
+        let out = tmp.0.join("never-created-out");
+        ensure_empty_or_new_out(&out).unwrap();
+        let base = format!("http://{addr}");
+        let err = github::fetch_tree(
+            &base,
+            &base,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "sub",
+            None,
+            github::TreeLimits::default(),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+
+        assert!(
+            err.0.contains("HTTP 429")
+                && err.0.contains("retry after 60s")
+                && err.0.contains("GITHUB_TOKEN"),
+            "{}",
+            err.0
+        );
+        assert!(
+            !out.exists(),
+            "output directory must not be created when GitHub fetch fails with 429"
+        );
+    }
 }

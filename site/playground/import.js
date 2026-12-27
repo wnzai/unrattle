@@ -105,6 +105,34 @@ function discoverCrates(files, rootBuild) {
   return crates.length ? crates : null;
 }
 
+export function formatRateLimitWait(retryAfter, resetHeader, nowMs = Date.now()) {
+  const retry = typeof retryAfter === 'string' ? retryAfter.trim() : '';
+  if (retry) {
+    if (/^\d+$/.test(retry)) {
+      const secs = Number.parseInt(retry, 10);
+      if (secs > 0) return secs <= 120 ? `${secs}s` : `~${Math.ceil(secs / 60)} min`;
+    } else {
+      const parsedMs = Date.parse(retry);
+      if (Number.isFinite(parsedMs) && parsedMs > nowMs) {
+        const secs = Math.max(1, Math.ceil((parsedMs - nowMs) / 1000));
+        return secs <= 120 ? `${secs}s` : `~${Math.ceil(secs / 60)} min`;
+      }
+      const safe = retry.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 64);
+      if (safe) return safe;
+    }
+  }
+  const reset = typeof resetHeader === 'string' ? resetHeader.trim() : '';
+  if (/^\d+$/.test(reset)) {
+    const resetEpoch = Number.parseInt(reset, 10);
+    const nowSecs = Math.floor(nowMs / 1000);
+    if (resetEpoch > nowSecs) {
+      const delta = resetEpoch - nowSecs;
+      return delta <= 120 ? `${delta}s` : `~${Math.ceil(delta / 60)} min`;
+    }
+  }
+  return '';
+}
+
 export async function github(value, signal, progress = () => {}) {
   const url = value.trim().split('#')[0].replace(/\/$/, '');
   const match = /^https:\/\/(github\.com|raw\.githubusercontent\.com)\/([\w./-]+)$/.exec(url);
@@ -121,10 +149,26 @@ export async function github(value, signal, progress = () => {}) {
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
-    if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
-      throw Error('GitHub API rate limit exceeded (60/hr anonymous); wait for reset or use the CLI with GITHUB_TOKEN');
+    if (response.status === 429 || response.status === 403) {
+      const remaining = response.headers.get('x-ratelimit-remaining')?.trim();
+      const retryAfter = response.headers.get('retry-after');
+      const resetHeader = response.headers.get('x-ratelimit-reset');
+      let bodyMentionsLimit = false;
+      if (response.status === 403 && remaining !== '0' && !retryAfter) {
+        try {
+          const snippetBytes = response.body ? await bounded(response.body, 4096, signal) : new Uint8Array(0);
+          const snippet = new TextDecoder().decode(snippetBytes).toLowerCase();
+          bodyMentionsLimit = snippet.includes('rate limit') || snippet.includes('secondary rate') || snippet.includes('abuse');
+        } catch {}
+      }
+      const isRateLimit = response.status === 429 || remaining === '0' || Boolean(retryAfter?.trim()) || bodyMentionsLimit;
+      if (isRateLimit) {
+        const wait = formatRateLimitWait(retryAfter, resetHeader);
+        if (wait) throw new ImportError('githubRateLimitWait', String(response.status), wait);
+        throw new ImportError('githubRateLimit', String(response.status));
+      }
+      throw new ImportError('githubAccessDenied', String(response.status));
     }
-    if (response.status === 403) throw Error('GitHub API rate limit or access denied (HTTP 403); retry later or use the CLI with GITHUB_TOKEN');
     if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
     return bounded(response.body, max, signal);
   }
