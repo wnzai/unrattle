@@ -173,29 +173,49 @@ function saveTabDraft() {
   return false;
 }
 
+function parseCrates(rawCrates) {
+  if (!Array.isArray(rawCrates) || rawCrates.length <= 1) return null;
+  const out = [];
+  for (const c of rawCrates) {
+    if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || !c.files || typeof c.files !== 'object') {
+      return null;
+    }
+    const files = Object.fromEntries(
+      Object.entries(c.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'),
+    );
+    const names = Object.keys(files);
+    if (!names.length || !names.every(safePath)) return null;
+    out.push({
+      id: c.id,
+      name: c.name,
+      directory: c.directory !== false,
+      build: typeof c.build === 'string' ? c.build : null,
+      files,
+      current: Object.hasOwn(files, c.current) ? c.current : names[0],
+    });
+  }
+  return out;
+}
+
 function loadTabDraft() {
   try {
     const raw = sessionStorage.getItem(TAB_DRAFT_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || data.v !== 1 || typeof data.files !== 'object') return null;
+    if (!data || data.v !== 1 || !data.files || typeof data.files !== 'object') return null;
     const files = Object.fromEntries(Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
     if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
     const drafts = [];
     if (Array.isArray(data.drafts)) {
       for (const item of data.drafts) {
-        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
+        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || !item[1].files || typeof item[1].files !== 'object') continue;
         const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
         if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
         const dc = Object.hasOwn(df, item[1].current) ? item[1].current : Object.keys(df)[0];
         drafts.push([item[0], { files: df, current: dc }]);
       }
     }
-    let crates = null;
-    if (Array.isArray(data.crates) && data.crates.length > 1) {
-      const validCrates = data.crates.every((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object' && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath));
-      if (validCrates) crates = data.crates;
-    }
+    const crates = parseCrates(data.crates);
     const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length ? data.crateIndex : 0;
     return {
       example: typeof data.example === 'string' ? data.example : null,
@@ -236,29 +256,12 @@ function snapshotImportedProject(src = state, dirty = importedDraft?.dirty ?? fa
 }
 
 function parseImportedProject(data) {
-  if (!data || typeof data !== 'object' || typeof data.files !== 'object') return null;
+  if (!data || typeof data !== 'object' || !data.files || typeof data.files !== 'object') return null;
   const files = Object.fromEntries(
     Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'),
   );
   if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
-  let crates = null;
-  if (Array.isArray(data.crates) && data.crates.length > 1) {
-    const validCrates = data.crates.every(
-      (c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object'
-        && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath)
-        && Object.values(c.files).every((v) => typeof v === 'string'),
-    );
-    if (validCrates) {
-      crates = data.crates.map((c) => ({
-        id: c.id,
-        name: c.name,
-        directory: c.directory !== false,
-        build: typeof c.build === 'string' ? c.build : null,
-        files: { ...c.files },
-        current: Object.hasOwn(c.files, c.current) ? c.current : Object.keys(c.files)[0],
-      }));
-    }
-  }
+  const crates = parseCrates(data.crates);
   const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length
     ? data.crateIndex
     : 0;
@@ -986,15 +989,17 @@ function selectCrate(index) {
   cancelPendingConvert();
   state.crateIndex = index;
   const c = state.crates[index];
+  const current = Object.hasOwn(c.files, c.current) ? c.current : Object.keys(c.files)[0];
+  c.current = current;
   state.files = { ...c.files };
-  state.current = c.current;
+  state.current = current;
   state.directory = c.directory;
   state.build = c.build;
   state.name = c.name;
   state.problemView = 'blockers';
   state.selectedProblem = null;
   state.fileFilter = 'all';
-  loadFiles(c.files, c.current);
+  loadFiles(c.files, current);
   $('generated').value = '';
   convert(state.crateResults?.[index] ?? null);
 }
@@ -1280,24 +1285,20 @@ function consumePendingReloadState() {
     if (!raw) return null;
     sessionStorage.removeItem(PENDING_RELOAD_KEY);
     const data = JSON.parse(raw);
-    if (!data || typeof data.files !== 'object') return null;
+    if (!data || !data.files || typeof data.files !== 'object') return null;
     const files = Object.fromEntries(Object.entries(data.files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
     if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
     const drafts = [];
     if (Array.isArray(data.drafts)) {
       for (const item of data.drafts) {
-        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
+        if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || !item[1].files || typeof item[1].files !== 'object') continue;
         const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
         if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
         const dc = Object.hasOwn(df, item[1].current) ? item[1].current : Object.keys(df)[0];
         drafts.push([item[0], { files: df, current: dc }]);
       }
     }
-    let crates = null;
-    if (Array.isArray(data.crates) && data.crates.length > 1) {
-      const validCrates = data.crates.every((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.files === 'object' && Object.keys(c.files).length > 0 && Object.keys(c.files).every(safePath));
-      if (validCrates) crates = data.crates;
-    }
+    const crates = parseCrates(data.crates);
     const crateIndex = crates && Number.isInteger(data.crateIndex) && data.crateIndex >= 0 && data.crateIndex < crates.length ? data.crateIndex : 0;
     return {
       example: typeof data.example === 'string' ? data.example : null,

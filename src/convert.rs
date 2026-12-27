@@ -1668,7 +1668,7 @@ fn leading_ws_bytes(text: &str) -> usize {
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
-        if matches!(b, b' ' | b'\t' | b'\r') {
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\x0b' | b'\x0c') {
             i += 1;
         } else if b < 0x80 {
             return i;
@@ -2457,8 +2457,8 @@ fn analyze_source(
                         && clause_cursor < clauses.len()
                         && clauses[clause_cursor].range.start < item_end;
                     let need_main_ref = check_main_ref && !tmp_refs_main;
-                    let skip_visit_item =
-                        matches!(item, syn::Item::Use(_) | syn::Item::ExternCrate(_));
+                    let skip_visit_item = matches!(&item, syn::Item::Use(u) if u.attrs.is_empty())
+                        || matches!(&item, syn::Item::ExternCrate(e) if e.attrs.is_empty());
                     if !skip_visit_item
                         && (item_has_clause || collect_traits || collect_objects || need_main_ref)
                     {
@@ -5344,5 +5344,78 @@ fn main() -> u8 {
                 .iter()
                 .any(|f| f.disposition == Disposition::Rejected)
         );
+    }
+
+    #[test]
+    fn attributed_use_extern_crate_and_vt_ff_leading_ws_line_mapping() {
+        // Attributed `use` and `extern crate` items must still be visited for
+        // `main` references and `dyn AsyncTrait` objects inside attribute values.
+        let use_main_ref =
+            "#![dialect(Rust)]\n#[doc = main]\nuse core::fmt;\nfn main() -> u8 { 0 }\n";
+        let res_use_main = convert(use_main_ref, true, true, Mode::Strict);
+        assert!(
+            res_use_main
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected
+                    && f.message.contains("numeric main exit status")),
+            "{:?}",
+            res_use_main
+                .findings
+                .iter()
+                .map(|f| (&f.disposition, &f.message))
+                .collect::<Vec<_>>()
+        );
+
+        let extern_main_ref =
+            "#![dialect(Rust)]\n#[doc = main]\nextern crate core;\nfn main() -> u8 { 0 }\n";
+        let res_ext_main = convert(extern_main_ref, true, true, Mode::Strict);
+        assert!(
+            res_ext_main
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected
+                    && f.message.contains("numeric main exit status")),
+            "{:?}",
+            res_ext_main
+                .findings
+                .iter()
+                .map(|f| (&f.disposition, &f.message))
+                .collect::<Vec<_>>()
+        );
+
+        let use_dyn_async = "#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nuse core::fmt;\nfn main() {}\n";
+        let res_use_dyn = convert(use_dyn_async, true, true, Mode::Strict);
+        assert_eq!(res_use_dyn.traits.definitions, vec!["AsyncT".to_owned()]);
+        assert_eq!(res_use_dyn.traits.objects.len(), 1);
+        assert_eq!(res_use_dyn.traits.objects[0].2, "AsyncT");
+
+        let extern_dyn_async = "#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n";
+        let res_ext_dyn = convert(extern_dyn_async, true, true, Mode::Strict);
+        assert_eq!(res_ext_dyn.traits.objects.len(), 1);
+        assert_eq!(res_ext_dyn.traits.objects[0].2, "AsyncT");
+
+        // Leading ASCII FF (`\x0c`) and VT (`\x0b`) whitespace must match `str::trim_start()`
+        // when anchoring output lines after multiline `--checked` insertions.
+        for ws in ['\x0c', '\x0b'] {
+            let src = format!(
+                "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires {{ x ≡ 7 }} {{\n    //! inner\n{ws}#[allow(dead_code)]\n    fn h() {{}}\n    x\n}}\n"
+            );
+            let res = convert(&src, true, false, Mode::Checked);
+            assert!(
+                !res.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{:?}",
+                res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+            let actual_attr_line = res
+                .rust
+                .lines()
+                .position(|l| l.contains("#[allow(dead_code)]"))
+                .unwrap()
+                + 1;
+            assert_eq!(res.output_lines[3], actual_attr_line);
+        }
     }
 }

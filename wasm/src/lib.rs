@@ -949,5 +949,66 @@ mod tests {
                 && digit_sep.contains("ExitCode::from"),
             "{digit_sep}"
         );
+
+        // Attributed `use` / `extern crate` items must still be visited for `main` references
+        // and `dyn AsyncT` trait objects inside attribute expressions.
+        for item in ["use core::fmt;", "extern crate core;"] {
+            let main_ref = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!("#![dialect(Rust)]\n#[doc = main]\n{item}\nfn main() -> u8 {{ 0 }}\n"),
+                ],
+                true,
+                "attr_main_ref",
+                None,
+                "strict",
+            )
+            .unwrap();
+            assert!(
+                main_ref.contains("\"write\":false")
+                    && main_ref.contains("numeric main exit status"),
+                "{item}: {main_ref}"
+            );
+
+            let dyn_async = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!(
+                        "#![dialect(Rust)]\ntrait AsyncT {{ async fn go(&self); }}\n#[doc = |x: &dyn AsyncT| x]\n{item}\nfn main() {{}}\n"
+                    ),
+                ],
+                true,
+                "attr_dyn_async",
+                None,
+                "strict",
+            )
+            .unwrap();
+            assert!(
+                dyn_async.contains("\"write\":false")
+                    && dyn_async.contains("dyn AsyncT is not dyn-compatible"),
+                "{item}: {dyn_async}"
+            );
+        }
+
+        // Leading FF (`\x0c`) / VT (`\x0b`) whitespace preserves exact `output_targets` line mapping.
+        for ws in ['\x0c', '\x0b'] {
+            let ws_checked = migrate_json(
+                &[
+                    "src/main.rt".into(),
+                    format!(
+                        "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires {{ x ≡ 7 }} {{\n    //! inner\n{ws}#[allow(dead_code)]\n    fn h() {{}}\n    x\n}}\nfn main() {{ let _ = f(7); }}\n"
+                    ),
+                ],
+                true,
+                "ws_targets",
+                None,
+                "checked",
+            )
+            .unwrap();
+            assert!(
+                ws_checked.contains("\"write\":true") && ws_checked.contains("[\"main.rs\",6]"),
+                "{ws:?}: {ws_checked}"
+            );
+        }
     }
 }

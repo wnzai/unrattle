@@ -357,12 +357,30 @@ try {
       clippyModes: ['checked'],
     });
   }
+  addDir('attr_use_main_ref_reject', {
+    'src/main.rt': '#![dialect(Rust)]\n#[doc = main]\nuse core::fmt;\nfn main() -> u8 { 0 }\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'numeric main exit status' });
+  addDir('attr_extern_crate_dyn_async_reject', {
+    'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
 
   let runs = 0;
   let cargoRuns = 0;
   let clippyRuns = 0;
   let clippySkipped = 0;
   const failures = [];
+
+  // Leading VT (\x0b) and FF (\x0c) whitespace must align `output_targets` identically to trim_start().
+  for (const ws of ['\x0c', '\x0b']) {
+    const res = JSON.parse(bindings.migrate([
+      'src/main.rt',
+      `#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    //! inner\n${ws}#[allow(dead_code)]\n    fn h() {}\n    x\n}\nfn main() { let _ = f(7); }\n`,
+    ], true, 'ws_anchor', undefined, 'checked'));
+    const idx = res.entries.findIndex((e) => e.message.includes('#[allow(dead_code)]'));
+    if (!res.write || idx < 0 || res.output_targets[idx]?.[0] !== 'main.rs' || res.output_targets[idx]?.[1] !== 6) {
+      throw Error(`Incorrect output_targets for leading whitespace ${JSON.stringify(ws)}: ${JSON.stringify(res.output_targets[idx])}`);
+    }
+  }
 
   // A path attribute inserts two lines at a line start, and none after
   // another declaration. Each file has its own independent line mapping.
