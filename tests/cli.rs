@@ -2835,3 +2835,78 @@ pub fn val() -> u8 {
     success(cargo(&out, "test", &[]));
     success(cargo(&out, "run", &["--quiet"]));
 }
+
+#[cfg(unix)]
+#[test]
+fn symlinked_subdir_loop_and_broken_source_symlink_report_location_and_next_step() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = Scratch::new();
+    let arg = std::ffi::OsStr::new;
+
+    // 1. Symlinked subdirectory loop inside crate must not be silently skipped.
+    let loop_dir = tmp.0.join("loop_crate");
+    fs::create_dir_all(loop_dir.join("src")).unwrap();
+    let main_src = "#![dialect(Rust)]\nfn main() {}\n";
+    fs::write(loop_dir.join("src/main.rt"), main_src).unwrap();
+    symlink(&loop_dir, loop_dir.join("src/self_loop")).unwrap();
+
+    let loop_out = tmp.0.join("out-loop");
+    let loop_res = unrattle(
+        &[
+            arg("convert"),
+            loop_dir.as_os_str(),
+            arg("--out"),
+            loop_out.as_os_str(),
+            arg("--offline"),
+        ],
+        &tmp.0,
+    );
+    assert_eq!(loop_res.status.code(), Some(2));
+    let loop_err = String::from_utf8_lossy(&loop_res.stderr);
+    assert!(
+        loop_err.contains("self_loop:1:")
+            && loop_err.contains("symlinked subdirectories are not followed")
+            && loop_err.contains("copy the directory contents"),
+        "{loop_err}"
+    );
+    assert!(
+        !loop_out.exists(),
+        "rejected symlink loop must not write out"
+    );
+    assert_eq!(
+        fs::read_to_string(loop_dir.join("src/main.rt")).unwrap(),
+        main_src
+    );
+
+    // 2. Broken .rt symlink inside crate reports exact path:1 and actionable next step.
+    let broken_dir = tmp.0.join("broken_crate");
+    fs::create_dir_all(broken_dir.join("src")).unwrap();
+    fs::write(broken_dir.join("src/main.rt"), main_src).unwrap();
+    symlink(
+        "/nonexistent/missing_target.rt",
+        broken_dir.join("src/broken.rt"),
+    )
+    .unwrap();
+
+    let broken_out = tmp.0.join("out-broken");
+    let broken_res = unrattle(
+        &[
+            arg("convert"),
+            broken_dir.as_os_str(),
+            arg("--out"),
+            broken_out.as_os_str(),
+            arg("--offline"),
+        ],
+        &tmp.0,
+    );
+    assert_eq!(broken_res.status.code(), Some(2));
+    let broken_err = String::from_utf8_lossy(&broken_res.stderr);
+    assert!(
+        broken_err.contains("broken.rt:1:")
+            && broken_err.contains("expected a regular source file")
+            && broken_err.contains("fix or remove the symlink"),
+        "{broken_err}"
+    );
+    assert!(!broken_out.exists(), "broken symlink must not write out");
+}

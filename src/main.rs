@@ -264,13 +264,18 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
         }
         if kind.is_dir() {
             collect(root, &path, files)?;
+        } else if kind.is_symlink() && fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            return Err(io::Error::other(format!(
+                "{}:1: symlinked subdirectories are not followed to prevent loops and escaping the input root; copy the directory contents into the crate or remove the symlink",
+                path.display()
+            )));
         } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
             || (name == "BUILD.bazel" && dir != root)
         {
             // Follow a symlink to a file, but never into a directory, so walks cannot loop.
             if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
                 return Err(io::Error::other(format!(
-                    "{}:1: expected a regular source file",
+                    "{}:1: expected a regular source file (broken symlink or non-regular entry); fix or remove the symlink or replace it with a regular file",
                     path.display()
                 )));
             }
@@ -2234,5 +2239,37 @@ mod archive_tests {
                 && json.contains("\"ready_to_compile\":false"),
             "{json}"
         );
+    }
+
+    #[test]
+    fn archive_with_case_colliding_sources_blocks_without_overwriting() {
+        let zip_bytes = zip_read::make_stored_zip(&[
+            (
+                "repo-main/src/main.rt",
+                b"#![dialect(Rust)]\nfn main() {}\n",
+            ),
+            (
+                "repo-main/src/Main.rt",
+                b"#![dialect(Rust)]\npub fn other() {}\n",
+            ),
+        ]);
+        let mut archive = ZipArchive::open(Cursor::new(zip_bytes), Limits::default()).unwrap();
+        let tmp = TempDirGuard::new("unrattle-zip-case-collision").unwrap();
+        let out = tmp.0.join("out");
+        let ok = migrate_archive_with_opts(
+            &mut archive,
+            None,
+            "repo",
+            &out,
+            Mode::Strict,
+            None,
+            ConvertOpts::default(),
+        )
+        .unwrap();
+        assert!(
+            !ok,
+            "case-colliding ZIP archive must block strict conversion"
+        );
+        assert!(!out.exists(), "blocked archive must not write output dir");
     }
 }

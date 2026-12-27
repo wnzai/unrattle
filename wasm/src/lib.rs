@@ -910,5 +910,25 @@ mod tests {
                 && !bazel_trail.contains("Bazel deps require manual"),
             "{bazel_trail}"
         );
+
+        let case_collision = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\nfn main() {}\n".into(),
+                "src/Main.rt".into(),
+                "#![dialect(Rust)]\npub fn other() {}\n".into(),
+            ],
+            true,
+            "case_collision",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            case_collision.contains("\"write\":false")
+                && case_collision.contains("case-colliding sources")
+                && case_collision.contains("Rename or remove"),
+            "{case_collision}"
+        );
     }
 }
