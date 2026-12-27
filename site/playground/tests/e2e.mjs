@@ -1166,6 +1166,27 @@ try {
   await until("document.querySelector('#example').value === '' && document.querySelector('#input').value.includes('D1_IMPORTED_DRAFT_MARKER') && document.querySelector('#out').textContent.includes('D1_IMPORTED_DRAFT_MARKER')", 'switching back restores imported draft after reload');
   await js("document.getElementById('draft-reset').click()");
   await until("document.querySelector('#status.ok') && !document.querySelector('#example option[value=\"\"]')", 'draft reset clears saved imported draft entry');
+
+  // Prototype-key hardening (`Object.hasOwn`): URL hash with `c: "toString"` or
+  // synthetic file chip with prototype key must fall back safely without leaking Object.prototype.
+  const protoPayload = Buffer.from(JSON.stringify({
+    v: 1, m: 'strict', d: false, n: 'proto', b: null,
+    f: { 'main.rt': '#![dialect(Rust)]\nfn main() { println!("proto_safe"); }\n' },
+    c: 'toString',
+  })).toString('base64url');
+  await js(`location.hash = '#code=${protoPayload}'`);
+  await until("document.querySelector('#input').value.includes('proto_safe') && !document.querySelector('#input').value.includes('[native code]')", 'URL hash with prototype current key falls back safely to own file');
+  check(await js(`(() => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.dataset.file = 'constructor';
+    document.getElementById('file-list').appendChild(chip);
+    chip.click();
+    chip.remove();
+    return document.getElementById('input').value.includes('proto_safe')
+      && !document.getElementById('input').value.includes('[native code]');
+  })()`), 'prototype-key file chip click is ignored by Object.hasOwn guard');
+  await js("history.replaceState(null, '', location.pathname + location.search)");
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).

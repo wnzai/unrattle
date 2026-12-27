@@ -187,7 +187,7 @@ function loadTabDraft() {
         if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
         const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
         if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
-        const dc = df[item[1].current] !== undefined ? item[1].current : Object.keys(df)[0];
+        const dc = Object.hasOwn(df, item[1].current) ? item[1].current : Object.keys(df)[0];
         drafts.push([item[0], { files: df, current: dc }]);
       }
     }
@@ -204,7 +204,7 @@ function loadTabDraft() {
       name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
       build: typeof data.build === 'string' ? data.build : null,
       files,
-      current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+      current: Object.hasOwn(files, data.current) ? data.current : Object.keys(files)[0],
       drafts,
       crates,
       crateIndex,
@@ -255,7 +255,7 @@ function parseImportedProject(data) {
         directory: c.directory !== false,
         build: typeof c.build === 'string' ? c.build : null,
         files: { ...c.files },
-        current: c.files[c.current] !== undefined ? c.current : Object.keys(c.files)[0],
+        current: Object.hasOwn(c.files, c.current) ? c.current : Object.keys(c.files)[0],
       }));
     }
   }
@@ -264,7 +264,7 @@ function parseImportedProject(data) {
     : 0;
   return {
     files,
-    current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+    current: Object.hasOwn(files, data.current) ? data.current : Object.keys(files)[0],
     directory: !!data.directory,
     build: typeof data.build === 'string' ? data.build : null,
     name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
@@ -887,7 +887,7 @@ function decodeHash() {
     if (!Object.keys(files).length || !Object.keys(files).every(safePath)) return null;
     return { mode: ['strict', 'checked', 'audit'].includes(data.m) ? data.m : 'strict', directory: !!data.d,
       name: typeof data.n === 'string' && safePath(data.n) && !data.n.includes('/') ? data.n : 'playground', build: typeof data.b === 'string' ? data.b : null,
-      files, current: files[data.c] !== undefined ? data.c : Object.keys(files)[0] };
+      files, current: Object.hasOwn(files, data.c) ? data.c : Object.keys(files)[0] };
   } catch { return null; }
 }
 
@@ -1018,7 +1018,7 @@ function loadExample(id) {
   const draft = exampleDrafts.get(ex.id);
   const files = draft ? draft.files : ex.files;
   const names = Object.keys(files);
-  const current = draft && files[draft.current] !== undefined
+  const current = draft && Object.hasOwn(files, draft.current)
     ? draft.current
     : names.find((n) => /(^|\/)main\.r[ts]$/.test(n)) ?? names.find((n) => /lib\.r[ts]$/.test(n)) ?? names[0];
   loadFiles(files, current);
@@ -1289,7 +1289,7 @@ function consumePendingReloadState() {
         if (!Array.isArray(item) || typeof item[0] !== 'string' || !item[1] || typeof item[1].files !== 'object') continue;
         const df = Object.fromEntries(Object.entries(item[1].files).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
         if (!Object.keys(df).length || !Object.keys(df).every(safePath)) continue;
-        const dc = df[item[1].current] !== undefined ? item[1].current : Object.keys(df)[0];
+        const dc = Object.hasOwn(df, item[1].current) ? item[1].current : Object.keys(df)[0];
         drafts.push([item[0], { files: df, current: dc }]);
       }
     }
@@ -1306,7 +1306,7 @@ function consumePendingReloadState() {
       name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
       build: typeof data.build === 'string' ? data.build : null,
       files,
-      current: files[data.current] !== undefined ? data.current : Object.keys(files)[0],
+      current: Object.hasOwn(files, data.current) ? data.current : Object.keys(files)[0],
       drafts,
       crates,
       crateIndex,
@@ -1385,7 +1385,7 @@ async function main() {
     const modified = !baseEx || restored.drafts?.length > 0 || restored.crates?.length > 1
       || !!restored.imported?.dirty
       || Object.keys(restored.files).length !== Object.keys(baseEx.files).length
-      || Object.entries(restored.files).some(([k, v]) => baseEx.files[k] !== v);
+      || Object.entries(restored.files).some(([k, v]) => !Object.hasOwn(baseEx.files, k) || baseEx.files[k] !== v);
     if (modified) {
       tabDraftDirty = true;
       saveTabDraft();
@@ -1487,7 +1487,7 @@ async function main() {
     const chip = e.target.closest('button[data-file]');
     if (!chip) return;
     const target = chip.dataset.file;
-    if (state.files[target] === undefined || target === state.current) return;
+    if (!Object.hasOwn(state.files, target) || target === state.current) return;
     cancelActiveImport();
     state.current = target;
     if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
@@ -1613,7 +1613,7 @@ async function main() {
       matchedLi.scrollIntoView({ block: 'nearest' });
     }
     const file = entry.file;
-    if (state.files[file] === undefined) {
+    if (!Object.hasOwn(state.files, file)) {
       renderCurrentSource();
       if (file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
       else if (outputTarget()) focusOutputLine();

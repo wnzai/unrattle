@@ -329,6 +329,34 @@ try {
     'src/main.rs': 'mod inline_box {\n    #[path = r#"nested.in"#]\n    pub mod table;\n}\nfn main() { assert_eq!(inline_box::table::N, 9); }\n',
     'src/inline_box/nested.in': 'pub const N: u8 = 9;\n',
   }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
+  addDir('checked_digit_sep_double_ensures_raw_param', {
+    'src/main.rt': '#![dialect(Rust)]\r\nfn exact(r#match: u32) -> u32\r\n    requires { r#match ≡ 1_000 }\r\n    ensures { result ≡ 1_000 }\r\n{ r#match }\r\nfn dup(x: u8) -> u8\r\n    ensures { result ≡ 7 }\r\n    ensures { result ≡ 7 }\r\n{x}\r\nfn main() -> u8 {\r\n    assert_eq!(exact(1_000), 1000);\r\n    assert_eq!(dup(7), 7);\r\n    0\r\n}\r\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+  addDir('non_ascii_nested_submod_and_dir_mod', {
+    'src/main.rt': '#![dialect(Rust)]\nmod sub;\nmod 数学;\nmod inline_wrap {\n    mod 工具;\n    pub fn v() -> u8 { 工具::VAL }\n}\nfn main() { assert_eq!(sub::get() + 数学::get() + inline_wrap::v(), 10); }\n',
+    'src/sub.rt': 'mod 辅助;\npub fn get() -> u8 { 辅助::VAL }\n',
+    'src/sub/辅助.rt': 'pub const VAL: u8 = 2;\n',
+    'src/数学/mod.rt': 'mod child;\npub fn get() -> u8 { child::VAL }\n',
+    'src/数学/child.rt': 'pub const VAL: u8 = 3;\n',
+    'src/inline_wrap/工具.rt': 'pub const VAL: u8 = 5;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
+  {
+    const multiFiles = {};
+    const modDecls = [];
+    const mainCalls = [];
+    for (let i = 0; i < 24; i++) {
+      const m = `mod_${String(i).padStart(2, '0')}`;
+      modDecls.push(`mod ${m};`);
+      mainCalls.push(`    total += ${m}::eval(${i + 1}) + ${m}::extra();`);
+      multiFiles[`src/${m}.rt`] = `//! Module ${m} (Unicode: αβγ 数学)\n#[derive(Debug, Clone, Copy)]\npub struct Pair<const N: usize>([u32; N]);\npub fn eval(x: u32) -> u32\n    requires { x ≡ ${i + 1} }\n    ensures { result ≡ ${i + 1} }\n{\n    x\n}\npub fn extra() -> u32 {\n    let p = Pair::<2>([1, ${i + 1}]);\n    let s = c"unsafe ghost";\n    p.0[0] + p.0[1] + (s.to_bytes().len() as u32)\n}\n`;
+    }
+    multiFiles['src/main.rt'] = `#![dialect(Rust)]\n${modDecls.join('\n')}\nfn main() -> u8 {\n    let mut total = 0u32;\n${mainCalls.join('\n')}\n    assert!(total > 0);\n    0\n}\n`;
+    addDir('large_multi_module_checked_parity', multiFiles, {
+      expectWrite: { strict: false, checked: true },
+      cargoModes: ['checked'],
+      clippyModes: ['checked'],
+    });
+  }
 
   let runs = 0;
   let cargoRuns = 0;
