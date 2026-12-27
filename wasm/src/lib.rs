@@ -736,4 +736,41 @@ mod tests {
             "{bazel_edge}"
         );
     }
+
+    #[test]
+    fn wasm_readiness_markdown_escapes_backticks_in_path_attribute_suggestions() {
+        let out = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "#[path = \"missing`mod.rs\"]\nmod a;\n#[path = \"`triple```edge.rs`\"]\nmod b;\nfn main() {}\n".into(),
+            ],
+            true,
+            "path_bt",
+            None,
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            out.contains(
+                "  - Fix: Place ``missing`mod.rs`` under the crate source root or update ``#[path = \\\"missing`mod.rs\\\"]`` to point to an existing local module."
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "  - Fix: Place ```` `triple```edge.rs` ```` under the crate source root or update ````#[path = \\\"`triple```edge.rs`\\\"]```` to point to an existing local module."
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "- `src/main.rs:1:1` — ``#[path = \\\"missing`mod.rs\\\"]`` target ``missing`mod.rs`` was not found"
+            ),
+            "{out}"
+        );
+        assert!(
+            !out.contains("Place `missing`mod.rs`"),
+            "unescaped backtick span leaked into WASM readiness markdown: {out}"
+        );
+    }
 }
