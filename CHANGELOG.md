@@ -4,6 +4,27 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.18] - 2026-12-27
+
+### Fixed
+
+- **Conversion engine hardening & adversarial Rattle→Rust edge cases (#64):**
+  - Unified `next_token_raw` lexing for Rust 2021+/2024 raw lifetimes (`'r#unsafe`, `'r#ghost`, `'r#async`, `'r#type`) and C-string literals (`c"..."`, `cr#"..."#`) across the converter and inner `#![doc = ...]` attribute skipping, preventing false rejections on valid Rust 2024 syntax.
+  - Cleared `in_as_type` / `in_type_context` on binary `-`, `*`, `&`, `|`, and `>`/`>=`/`>>` operators in `DepthTracker`, eliminating false stack-safety overflows on comparisons after `as` casts.
+  - Lowered all top-level `#[cfg(...)] fn main() -> u8` branches to `std::process::ExitCode` instead of only the first `fn main`.
+  - Extended `async_send_reassignments` to analyze Rust 2024 `async || { ... }` closures and track nested delimiter depth in closure parameter lists.
+  - Added nested `#[cfg_attr(..., path = "...")]` parsing (up to depth 8), conditional inline `cfg_attr` module gating, and raw-string `#[path = r#"..."#]` discovery across CLI, Playground, and parity harnesses.
+  - Fixed multi-line and single-line `BUILD.bazel` parser edge cases (`deps` / `crate_edition` continuation lines with comments, closing paren alignment, and single-line `errors_test(...)` rules).
+- **CLI `--help` & Playground ZIP i18n polish (#64):**
+  - Documented `unrattle convert ... --run` clearly in `unrattle --help` (Usage, Commands, Convert options, and Example) with CLI regression coverage.
+  - Localized corrupted/unsafe/unsupported ZIP import errors (`badZip`) across all 8 Playground languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `de`, `fr`) with zero trailing English text leakage.
+
+### Changed
+
+- **WASM & CLI memory/hot-path optimizations (#64):**
+  - Called `proc_macro2::extra::invalidate_current_thread_spans()` after resolving byte spans, eliminating unbounded `SOURCE_MAP` memory retention across long-lived WASM sessions (0.00 MB growth over 21 consecutive runs vs +0.44 MB previously) and cutting CLI peak RSS by up to 11.3% on skewed multi-file projects.
+  - Merged `IdentRef` into `Functions` (cutting raw WASM size by ~15.9 KB / -2.44%, gzip -1.17%), switched `path_root_location` to zero-allocation token streaming, avoided cloning nested subcrate sources, and sized parallel CLI workers to non-dominant bytes.
+
 ## [0.6.17] - 2026-12-27
 
 ### Fixed
@@ -270,7 +291,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.17...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.18...HEAD
+[0.6.18]: https://github.com/wnzai/unrattle/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/wnzai/unrattle/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/wnzai/unrattle/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/wnzai/unrattle/compare/v0.6.14...v0.6.15

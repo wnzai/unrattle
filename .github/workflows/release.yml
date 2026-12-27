@@ -151,8 +151,9 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - **CommonMark backtick escaping in `readiness.md` suggestions & diagnostics (#62):** format dynamic `#[path]` string literals and file/directory paths in `Fix:` / `Next:` suggestions and diagnostic prose using CommonMark §6.1 multi-backtick code spans (`push_md_code_span`) across CLI `--json`, WASM `Export .md`, and `MIGRATION.md`, preventing misaligned Markdown when `#[path]` literals contain backticks (including leading/trailing and triple backticks) while keeping non-backtick output byte-identical.
-          - **Regression coverage (#62):** added CLI, unit, WASM unit, and CLI-vs-WASM cross-validation tests for backtick-containing `#[path]` literals.
+          - **Conversion engine hardening (#64):** added unified lexing for Rust 2024 raw lifetimes (`'r#unsafe`, `'r#ghost`, `'r#async`, `'r#type`) and C-string literals (`c"..."`, `cr#"..."#`); fixed `DepthTracker` false stack-safety overflows after `as` casts; lowered all `#[cfg(...)] fn main() -> u8` branches; extended `Send` analysis to Rust 2024 `async || { ... }` closures; added nested `#[cfg_attr(..., path = "...")]` and raw-string `#[path]` discovery across CLI and Playground; and hardened multi-line/single-line `BUILD.bazel` parsing.
+          - **WASM & CLI memory/performance optimizations (#64):** cleared `proc_macro2` thread-local span retention after offset resolution (eliminating WASM linear memory growth across repeated conversions and reducing CLI peak RSS up to 11.3% on skewed workspaces) and merged `IdentRef` into `Functions` (cutting raw WASM size by ~15.9 KB / -2.44%).
+          - **CLI `--help` & Playground ZIP i18n polish (#64):** documented `unrattle convert <dir> --run` across `unrattle --help` and localized corrupted/unsafe ZIP import errors (`badZip`) across all 8 Playground languages with zero trailing English text leakage.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
