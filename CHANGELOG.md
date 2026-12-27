@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.17] - 2026-12-27
+
+### Fixed
+
+- **CommonMark backtick escaping in `readiness.md` suggestions & diagnostics (#62):**
+  - Use CommonMark §6.1 multi-backtick code spans (`md_code_span` / `md_prose_path` backed by `push_md_code_span`) when rendering dynamic `#[path]` string literals and file/directory paths in diagnostic `Fix:` / `Next:` suggestions and diagnostic prose across CLI (`--json` / `readiness.markdown`), WASM (`Export .md`), and `MIGRATION.md`, preventing broken inline code spans when `#[path]` literals contain single, leading/trailing, or triple backticks.
+  - Normal paths without backticks remain byte-identical across CLI, JSON, UI, and `MIGRATION.md`.
+
 ## [0.6.16] - 2026-12-27
 
 ### Added
@@ -262,7 +270,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.16...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.17...HEAD
+[0.6.17]: https://github.com/wnzai/unrattle/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/wnzai/unrattle/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/wnzai/unrattle/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/wnzai/unrattle/compare/v0.6.13...v0.6.14

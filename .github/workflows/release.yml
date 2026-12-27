@@ -151,9 +151,8 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - **Deterministic multi-file readiness diagnostics & `file:line:col` precision (#59):** exact `(line, col)` locations for external crate usage, circular `mod`/`#[path]` dependencies, and `BUILD.bazel` rule clauses; line-1 context snippets for colliding targets, invalid Cargo paths, and nested library crates; explicit `severity` (`blocker` / `review`), canonical input-order-independent sorting, and per-file `compatible` / `review` / `blocked` readiness breakdowns across CLI `--json`, WASM, and Markdown reports.
-          - **Playground diagnostic jump & `.md` export UX (#59):** clicking any diagnostic highlights the exact column token with a compact `#source-jump-bar` (`file:line:col`, severity, fix guidance, `Copy fix`, mobile return); adds one-click Rattle source copy, `Export .md` (`<name>-readiness.md`), keyboard arrow tab switching, and non-destructive toast feedback across all 8 languages.
-          - **Multi-viewport contrast & layout polish (#59):** WCAG AA contrast improvements on diagnostic jump links and file badges, refined `390px`/`320px` mobile header/tab layouts, and rapid double-click copy guard on the homepage.
+          - **CommonMark backtick escaping in `readiness.md` suggestions & diagnostics (#62):** format dynamic `#[path]` string literals and file/directory paths in `Fix:` / `Next:` suggestions and diagnostic prose using CommonMark §6.1 multi-backtick code spans (`push_md_code_span`) across CLI `--json`, WASM `Export .md`, and `MIGRATION.md`, preventing misaligned Markdown when `#[path]` literals contain backticks (including leading/trailing and triple backticks) while keeping non-backtick output byte-identical.
+          - **Regression coverage (#62):** added CLI, unit, WASM unit, and CLI-vs-WASM cross-validation tests for backtick-containing `#[path]` literals.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 
