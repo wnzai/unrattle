@@ -2628,3 +2628,53 @@ fn cli_json_multi_file_readiness_severity_cols_and_deterministic_ordering() {
         "{stdout}"
     );
 }
+
+#[test]
+fn cli_json_readiness_md_escapes_backticks_in_path_attribute_suggestions() {
+    let tmp = Scratch::new();
+    let crate_dir = tmp.0.join("path_backtick");
+    fs::create_dir_all(crate_dir.join("src")).unwrap();
+    fs::write(
+        crate_dir.join("src/main.rs"),
+        "#[path = \"missing`mod.rs\"]\nmod a;\n#[path = \"`triple```edge.rs`\"]\nmod b;\nfn main() {}\n",
+    )
+    .unwrap();
+
+    let out = tmp.0.join("audit-out");
+    let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            crate_dir.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--audit",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(res.clone());
+    assert!(res.stderr.is_empty());
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert!(
+        stdout.contains(
+            "  - Fix: Place ``missing`mod.rs`` under the crate source root or update ``#[path = \\\"missing`mod.rs\\\"]`` to point to an existing local module."
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "  - Fix: Place ```` `triple```edge.rs` ```` under the crate source root or update ````#[path = \\\"`triple```edge.rs`\\\"]```` to point to an existing local module."
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "- `src/main.rs:1:1` — ``#[path = \\\"missing`mod.rs\\\"]`` target ``missing`mod.rs`` was not found"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("Place `missing`mod.rs`"),
+        "unescaped backtick span leaked into readiness markdown: {stdout}"
+    );
+}

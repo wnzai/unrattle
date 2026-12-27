@@ -671,6 +671,20 @@ fn push_md_code_span(out: &mut String, text: &str) {
     }
 }
 
+fn md_code_span(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    push_md_code_span(&mut out, text);
+    out
+}
+
+pub(crate) fn md_prose_path(text: &str) -> String {
+    if text.contains('`') {
+        md_code_span(text)
+    } else {
+        text.to_owned()
+    }
+}
+
 fn format_readiness_markdown(
     r: ReadinessCounts,
     blockers_by_file: &BTreeMap<&str, Vec<MdItem<'_>>>,
@@ -1412,6 +1426,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 let idx = lazy_idx
                                     .get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
                                 let root_slash = slash(root);
+                                let root_dir = format!("{root_slash}/");
+                                let root_prose = md_prose_path(&root_dir);
+                                let root_code = md_code_span(&root_dir);
                                 conv.findings.push(convert::Finding::at_line(
                                     Some(src_for_idx),
                                     Some(idx),
@@ -1419,10 +1436,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     Some(col),
                                     Disposition::Rejected,
                                     format!(
-                                        "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
+                                        "uses crate `{name}` from {root_prose}, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
                                     ),
                                     Some(format!(
-                                        "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
+                                        "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
                                     )),
                                 ));
                             }
@@ -1613,6 +1630,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                                 convert::LineIndex::new(src_for_idx)
                                             });
                                             let root_slash = slash(root);
+                                            let root_dir = format!("{root_slash}/");
+                                            let root_prose = md_prose_path(&root_dir);
+                                            let root_code = md_code_span(&root_dir);
                                             conv.findings.push(convert::Finding::at_line(
                                                 Some(src_for_idx),
                                                 Some(idx),
@@ -1620,10 +1640,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                                 Some(col),
                                                 Disposition::Rejected,
                                                 format!(
-                                                    "uses crate `{name}` from {root_slash}/, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
+                                                    "uses crate `{name}` from {root_prose}, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
                                                 ),
                                                 Some(format!(
-                                                    "Convert `{root_slash}/` separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
+                                                    "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
                                                 )),
                                             ));
                                         }
@@ -1811,8 +1831,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 .map(|&id| id_to_display[id].as_str())
                                 .collect::<Vec<_>>()
                                 .join(" -> ");
+                            let cycle_prose = md_prose_path(&cycle);
                             let msg = format!(
-                                "circular module dependency detected ({cycle}); Rust forbids cyclic `mod` / `#[path]` graphs."
+                                "circular module dependency detected ({cycle_prose}); Rust forbids cyclic `mod` / `#[path]` graphs."
                             );
                             let list = cycle_errors.entry(id_to_target[node].clone()).or_default();
                             if !list
@@ -1917,12 +1938,16 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         let (message, suggestion) = if kind_is_dir {
                             let expected_file = slash(&module.with_extension("rt"));
                             let expected_dir = slash(&module.join("mod.rt"));
+                            let expected_file_prose = md_prose_path(&expected_file);
+                            let expected_dir_prose = md_prose_path(&expected_dir);
+                            let expected_file_code = md_code_span(&format!("src/{expected_file}"));
+                            let expected_dir_code = md_code_span(&format!("src/{expected_dir}"));
                             (
                                 format!(
-                                    "mod {shown}; has no source file; expected {expected_file} or {expected_dir} (.rt or .rs) under the source root."
+                                    "mod {shown}; has no source file; expected {expected_file_prose} or {expected_dir_prose} (.rt or .rs) under the source root."
                                 ),
                                 format!(
-                                    "Add `src/{expected_file}` (or `src/{expected_dir}`) to the crate directory, or remove the unused `mod {shown};`."
+                                    "Add {expected_file_code} (or {expected_dir_code}) to the crate directory, or remove the unused `mod {shown};`."
                                 ),
                             )
                         } else {
@@ -1945,16 +1970,20 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         let shown = display_path.join("::");
                         let file_s = slash(&file_mod);
                         let dir_s = slash(&dir_mod);
+                        let file_prose = md_prose_path(&file_s);
+                        let dir_prose = md_prose_path(&dir_s);
+                        let file_code = md_code_span(&file_s);
+                        let dir_code = md_code_span(&dir_s);
                         push_finding(
                             &mut converted.findings,
                             line,
                             Some(col),
                             Disposition::Rejected,
                             format!(
-                                "mod {shown}; is ambiguous because both {file_s} and {dir_s} exist under the source root (rustc E0761)."
+                                "mod {shown}; is ambiguous because both {file_prose} and {dir_prose} exist under the source root (rustc E0761)."
                             ),
                             Some(format!(
-                                "Keep only one of `{file_s}` or `{dir_s}` and delete or merge the duplicate module."
+                                "Keep only one of {file_code} or {dir_code} and delete or merge the duplicate module."
                             )),
                         );
                     } else if !name.is_ascii() {
@@ -1962,16 +1991,20 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         if has_file_mod && targets_with_submods.contains(&file_mod) {
                             let file_s = slash(&file_mod);
                             let dir_s = slash(&dir_mod);
+                            let file_prose = md_prose_path(&file_s);
+                            let dir_prose = md_prose_path(&dir_s);
+                            let file_code = md_code_span(&file_s);
+                            let dir_code = md_code_span(&dir_s);
                             push_finding(
                                 &mut converted.findings,
                                 line,
                                 Some(col),
                                 Disposition::Rejected,
                                 format!(
-                                    "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {file_s} to {dir_s} or rename the module to ASCII."
+                                    "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {file_prose} to {dir_prose} or rename the module to ASCII."
                                 ),
                                 Some(format!(
-                                    "Move `{file_s}` to `{dir_s}` so `#[path]` preserves submodule lookup, or rename `mod {shown}` to an ASCII identifier."
+                                    "Move {file_code} to {dir_code} so `#[path]` preserves submodule lookup, or rename `mod {shown}` to an ASCII identifier."
                                 )),
                             );
                         } else {
@@ -1990,16 +2023,19 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     rel_path.clone(),
                                     converted.findings.len(),
                                 ));
+                                let path_attr = format!("#[path = \"{rel_path}\"]");
+                                let path_prose = md_prose_path(&path_attr);
+                                let path_code = md_code_span(&path_attr);
                                 push_finding(
                                     &mut converted.findings,
                                     line,
                                     Some(col),
                                     Disposition::Lowered,
                                     format!(
-                                        "Added #[path = \"{rel_path}\"] on non-ASCII `mod {shown};` so rustc can load the module file (E0754)."
+                                        "Added {path_prose} on non-ASCII `mod {shown};` so rustc can load the module file (E0754)."
                                     ),
                                     Some(format!(
-                                        "Confirm `rustc` loads `#[path = \"{rel_path}\"]` cleanly with `cargo check --all-targets --offline`."
+                                        "Confirm `rustc` loads {path_code} cleanly with `cargo check --all-targets --offline`."
                                     )),
                                 );
                             } else {
@@ -2028,6 +2064,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     raw_path,
                     display_path,
                 } => {
+                    let path_attr = format!("#[path = {raw_path:?}]");
+                    let path_prose = md_prose_path(&path_attr);
                     if !kind_is_dir {
                         let shown = display_path.join("::");
                         push_finding(
@@ -2036,7 +2074,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             Some(col),
                             Disposition::Rejected,
                             format!(
-                                "mod {shown}; with #[path = {raw_path:?}] refers to another file; convert the crate directory instead of this single file."
+                                "mod {shown}; with {path_prose} refers to another file; convert the crate directory instead of this single file."
                             ),
                             Some("Pass the parent crate directory to `unrattle convert <dir>` instead of a single file.".into()),
                         );
@@ -2052,23 +2090,26 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                 attr_line,
                                 Some(attr_col),
                                 Disposition::Rejected,
-                                format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                                format!("Unsupported {path_prose}: {reason}."),
                                 Some("Use a crate-local relative `.rs` path inside `src/` without `..` escapes or `.rt` targets.".into()),
                             );
                         }
                         Ok(norm) => {
                             if !rs_relatives.contains(&norm) {
                                 let norm_s = slash(&norm);
+                                let norm_prose = md_prose_path(&norm_s);
+                                let norm_code = md_code_span(&norm_s);
+                                let path_code = md_code_span(&path_attr);
                                 push_finding(
                                     &mut converted.findings,
                                     attr_line,
                                     Some(attr_col),
                                     Disposition::Rejected,
                                     format!(
-                                        "#[path = {raw_path:?}] target {norm_s} was not found as a .rs or local module file under the source root."
+                                        "{path_prose} target {norm_prose} was not found as a .rs or local module file under the source root."
                                     ),
                                     Some(format!(
-                                        "Place `{norm_s}` under the crate source root or update `#[path = {raw_path:?}]` to point to an existing local module."
+                                        "Place {norm_code} under the crate source root or update {path_code} to point to an existing local module."
                                     )),
                                 );
                             }
@@ -2107,12 +2148,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         match normalize_local_path(&dir, raw_path, false) {
                             Err(reason) => {
                                 any_invalid = true;
+                                let path_prose = md_prose_path(&format!("#[path = {raw_path:?}]"));
                                 push_finding(
                                     &mut converted.findings,
                                     *attr_line,
                                     Some(*attr_col),
                                     Disposition::Rejected,
-                                    format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                                    format!("Unsupported {path_prose}: {reason}."),
                                     Some("Use a crate-local relative `.rs` path inside `src/` without `..` escapes or `.rt` targets.".into()),
                                 );
                             }
@@ -2156,12 +2198,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         continue;
                     };
                     if let Err(reason) = normalize_local_path(&dir, &raw_path, true) {
+                        let path_prose = md_prose_path(&format!("#[path = {raw_path:?}]"));
                         push_finding(
                             &mut converted.findings,
                             line,
                             Some(col),
                             Disposition::Rejected,
-                            format!("Unsupported #[path = {raw_path:?}]: {reason}."),
+                            format!("Unsupported {path_prose}: {reason}."),
                             Some("Point `#[path = \"...\"]` to a relative directory inside the crate source root.".into()),
                         );
                     }
@@ -2423,7 +2466,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         None,
                         "rejected",
                         format!("Cannot read nested BUILD.bazel as UTF-8: {}.", err.message),
-                        Some(format!("Re-save `{file}` as valid UTF-8 and retry.")),
+                        Some(format!(
+                            "Re-save {} as valid UTF-8 and retry.",
+                            md_code_span(&file)
+                        )),
                     );
                     push_report_entry(&mut entries, &file, &entry);
                     located.push(entry);
@@ -2530,17 +2576,20 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     && sub_migration.counts[3] == 0
                 {
                     project_issues += 1;
+                    let sub_dir = format!("{sub_prefix}/");
+                    let sub_prose = md_prose_path(&sub_dir);
+                    let sub_lib_code = md_code_span(&format!("{sub_prefix}/src/lib.rt"));
                     let entry = Entry::located(
-                        format!("{sub_prefix}/"),
+                        sub_dir,
                         Some(1),
                         None,
                         None,
                         "rejected",
                         format!(
-                            "nested library crate `{name}` under {sub_prefix}/ did not produce src/lib.rs."
+                            "nested library crate `{name}` under {sub_prose} did not produce src/lib.rs."
                         ),
                         Some(format!(
-                            "Ensure `{sub_prefix}/src/lib.rt` (or `lib.rs`) exports the library crate cleanly."
+                            "Ensure {sub_lib_code} (or `lib.rs`) exports the library crate cleanly."
                         )),
                     );
                     push_report_entry(&mut entries, &format!("{sub_prefix}/"), &entry);
@@ -3601,5 +3650,60 @@ errors_test(
         let mut padded = String::new();
         super::push_md_code_span(&mut padded, "```");
         assert_eq!(padded, "```` ``` ````");
+
+        // Regression: #[path] literals containing backticks (including leading/trailing/triple
+        // backticks) must use CommonMark-safe code spans in readiness.md Fix/message lines.
+        let path_backtick_case = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok(
+                            "#[path = \"missing`mod.rs\"]\nmod a;\n#[path = \"`edge```mod.rs`\"]\nmod b;\nfn main() {}\n"
+                                .into(),
+                        ),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/rt_path.rt"),
+                        text: Ok(
+                            "#![dialect(Rust)]\n#[path = \"`rt```mod.rs`\"]\nmod c;\n".into(),
+                        ),
+                    },
+                ],
+                build_bazel: None,
+                package: "path_bt".into(),
+            },
+            Mode::Audit,
+        );
+        let md_path_bt = path_backtick_case.readiness_markdown();
+        assert!(
+            md_path_bt.contains(
+                "- `src/main.rs:1:1` — ``#[path = \"missing`mod.rs\"]`` target ``missing`mod.rs`` was not found"
+            ),
+            "{md_path_bt}"
+        );
+        assert!(
+            md_path_bt.contains(
+                "  - Fix: Place ``missing`mod.rs`` under the crate source root or update ``#[path = \"missing`mod.rs\"]`` to point to an existing local module."
+            ),
+            "{md_path_bt}"
+        );
+        assert!(
+            md_path_bt.contains(
+                "  - Fix: Place ```` `edge```mod.rs` ```` under the crate source root or update ````#[path = \"`edge```mod.rs`\"]```` to point to an existing local module."
+            ),
+            "{md_path_bt}"
+        );
+        assert!(
+            md_path_bt.contains(
+                "- `src/rt_path.rt:2:1` — Explicit module path ````\"#[path = \\\"`rt```mod.rs`\\\"]\"```` requires manual migration"
+            ),
+            "{md_path_bt}"
+        );
+        assert!(
+            !md_path_bt.contains("Place `missing`mod.rs`"),
+            "must not emit unescaped single-backtick span around path with backticks: {md_path_bt}"
+        );
     }
 }

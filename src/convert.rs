@@ -1735,13 +1735,15 @@ fn analyze_source(
                             ));
                         } else if first_name == Some("path") {
                             if is_rt || inner {
+                                let attr_prose =
+                                    crate::project::md_prose_path(&format!("{attribute:?}"));
                                 findings.push(finding(
                                     source,
                                     lines.get(source),
                                     start,
                                     Rejected,
                                     format!(
-                                        "Explicit module path {attribute:?} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
+                                        "Explicit module path {attr_prose} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
                                     ),
                                     Some("Use an outer `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
                                 ));
@@ -2262,13 +2264,14 @@ fn analyze_source(
 
     if let Some(error) = parse_err {
         for (offset, attribute) in &path_attrs {
+            let attr_prose = crate::project::md_prose_path(&format!("{attribute:?}"));
             findings.push(finding(
                 source,
                 lines.get(source),
                 *offset,
                 Rejected,
                 format!(
-                    "Explicit module path {attribute:?} requires manual migration because surrounding source did not parse as Rust."
+                    "Explicit module path {attr_prose} requires manual migration because surrounding source did not parse as Rust."
                 ),
                 Some("Fix the syntax error in this file first, then keep `#[path = \"...\"]` as a crate-local relative `.rs` path.".into()),
             ));
@@ -2343,13 +2346,14 @@ fn analyze_source(
                     )),
                 ));
             } else {
+                let attr_prose = crate::project::md_prose_path(&format!("{attribute:?}"));
                 findings.push(finding(
                     source,
                     lines.get(source),
                     *offset,
                     Rejected,
                     format!(
-                        "Explicit module path {attribute:?} requires manual migration because only local string literal paths on modules in .rs files are supported."
+                        "Explicit module path {attr_prose} requires manual migration because only local string literal paths on modules in .rs files are supported."
                     ),
                     Some("Use a crate-local string literal `#[path = \"rel/file.rs\"]` directly on a `mod` item in a `.rs` file.".into()),
                 ));

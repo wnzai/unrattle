@@ -270,6 +270,9 @@ try {
     'below/src/lib.rs': 'pub fn here() {}\n',
     'below/BUILD.bazel': 'rattle_library(name = "foo#bar", debug_assertions = False)\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addDir('path_backtick_readiness', {
+    'src/main.rs': '#[path = "missing`mod.rs"]\nmod a;\n#[path = "`triple```edge.rs`"]\nmod b;\nfn main() {}\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;
