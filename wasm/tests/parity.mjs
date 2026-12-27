@@ -27,7 +27,7 @@ function walk(dir, base = dir, out = [], all = false) {
 function discoverPathExtras(rootDir, relFiles) {
   const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
   const queue = [...seen];
-  const pathRe = /\bpath\s*=\s*"([^"]+)"/g;
+  const pathRe = /\bpath\s*=\s*(?:r(#*)"([^"]+)"\1|"([^"]+)")/g;
   while (queue.length) {
     const rel = queue.shift();
     if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
@@ -36,7 +36,7 @@ function discoverPathExtras(rootDir, relFiles) {
     const stem = path.posix.basename(rel, path.posix.extname(rel));
     const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
     for (const m of text.matchAll(pathRe)) {
-      const raw = m[1];
+      const raw = m[2] ?? m[3];
       if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
       for (const b of bases) {
         const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);

@@ -1064,10 +1064,35 @@ try {
     ["new File(['\\n'.repeat(67), new Uint8Array([255])], 'bad.rt')", 'bad.rt:68 has invalid UTF-8. Re-save'],
     ["new File([zip([['src/main.rt', 'a'], ['src/main.rt', 'b']])], 'dup.zip')", 'src/main.rt occurs more than once. Remove or rename'],
     ["new File([new Uint8Array(16779383)], 'huge.zip')", 'huge.zip exceeds the ZIP limit (16 MiB). Remove files or split'],
+    ["new File([new TextEncoder().encode('not a valid zip')], 'broken.zip')", 'Could not read broken.zip: the ZIP archive is corrupted, unsafe, or unsupported.'],
   ]) {
     await pick(file);
     await until(`document.querySelector('#status.bad')?.textContent.includes(${JSON.stringify(message)})`, message);
     check(await js(kept), 'failed import preserves the current editor');
+  }
+
+  // Item 184 i18n guard: corrupted/invalid ZIP errors stay strictly localized across zh-CN, ja, en,
+  // and all 8 languages without leaking trailing English text.
+  check(await js(`(async () => {
+    const { TEXT } = await import('./messages.js');
+    const langs = Object.keys(TEXT);
+    return langs.length === 8 && langs.every((l) => typeof TEXT[l].badZip === 'string' && TEXT[l].badZip.includes('{0}') && (l === 'en' || !TEXT[l].badZip.includes('Unsafe, oversized')));
+  })()`), 'all 8 languages define localized badZip message');
+  for (const [lang, expected] of [
+    ['zh-CN', '无法读取 broken.zip：ZIP 压缩包已损坏'],
+    ['ja', 'broken.zip を読み込めませんでした。ZIP アーカイブが破損'],
+    ['en', 'Could not read broken.zip: the ZIP archive is corrupted, unsafe, or unsupported.'],
+  ]) {
+    await js(`(() => { const s = document.getElementById('lang'); s.value = ${JSON.stringify(lang)}; s.dispatchEvent(new Event('change')); })()`);
+    await until(`document.documentElement.lang === ${JSON.stringify(lang)}`, `switch to ${lang} for corrupted ZIP check`);
+    await pick("new File([new TextEncoder().encode('not a valid zip')], 'broken.zip')");
+    await until(`document.querySelector('#status.bad')?.textContent.includes(${JSON.stringify(expected)})`, `${lang} corrupted ZIP localized error`);
+    if (lang !== 'en') {
+      check(await js(`(() => {
+        const msg = document.querySelector('#status.bad')?.textContent || '';
+        return !msg.includes('Unsafe, oversized') && !msg.includes('unsupported ZIP') && !msg.includes(' · ');
+      })()`), `${lang} corrupted ZIP error leaks zero trailing English text`);
+    }
   }
   await send('Page.reload');
   await until("!document.querySelector('#draft-banner')?.hidden && " + kept, 'draft restored after cancelled and failed imports');

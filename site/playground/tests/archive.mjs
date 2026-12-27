@@ -18,18 +18,19 @@ assert.equal((await read(deflated)).current, 'src/main.rs');
 for (const bad of ['../escape.rt', '/absolute.rt', 'C:/x.rt', 'a\\b.rt', 'a/CON.rt', 'demo/src/Main.rs']) {
   await assert.rejects(read(zip([file, [bad, '']])));
 }
-for (const mutate of [
-  b => b[30]++, // local name
-  b => b[30 + file[0].length]++, // CRC
-  (b, c) => b[c+41] = 0xa0, // symlink
-  (b, c) => b[c+27] = 0x40, // declared size
-  (b, c) => b[c+8] = 1, // encrypted
+for (const [mutate, expected] of [
+  [b => b[30]++, { key: 'badZip', args: ['sample.zip'] }], // local name
+  [b => b[30 + file[0].length]++, { key: 'badZip', args: ['sample.zip'] }], // CRC
+  [(b, c) => b[c+41] = 0xa0, { key: 'badZip', args: ['sample.zip'] }], // symlink
+  [(b, c) => b[c+27] = 0x40, { key: 'zipLimit', args: ['demo/src/main.rs', '32 MiB'] }], // declared size
+  [(b, c) => b[c+8] = 1, { key: 'badZip', args: ['sample.zip'] }], // encrypted
 ]) {
   const b = valid.slice();
   mutate(b, new DataView(b.buffer).getUint32(b.length-6, true));
-  await assert.rejects(read(b));
+  await assert.rejects(read(b), expected);
 }
-await assert.rejects(read(valid.slice(0,-1)));
+await assert.rejects(read(valid.slice(0,-1)), { key: 'badZip', args: ['sample.zip'] });
+await assert.rejects(read(new TextEncoder().encode('not a zip file')), { key: 'badZip', args: ['sample.zip'] });
 await assert.rejects(read(new Uint8Array(16779383)), { key: 'zipLimit', args: ['sample.zip', '16 MiB'] });
 await assert.rejects(read(zip([['src/main.rt', 'a'], ['src/main.rt', 'b']])), {
   key: 'duplicatePath', args: ['src/main.rt'],

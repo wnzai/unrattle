@@ -21,14 +21,15 @@ pub struct Finding {
 }
 
 impl Finding {
+    #[inline(never)]
     pub(crate) fn at_line(
         source: Option<&str>,
         lines: Option<&LineIndex>,
         line: usize,
         col: Option<usize>,
         disposition: Disposition,
-        message: impl Into<String>,
-        suggestion: impl Into<Option<String>>,
+        message: String,
+        suggestion: Option<String>,
     ) -> Self {
         let resolved_col = col.or_else(|| {
             source
@@ -44,8 +45,8 @@ impl Finding {
             col: resolved_col,
             snippet,
             disposition,
-            message: message.into(),
-            suggestion: suggestion.into(),
+            message,
+            suggestion,
         }
     }
 }
@@ -95,6 +96,8 @@ struct Functions<'a> {
     collect_fns: bool,
     collect_traits: bool,
     collect_objects: bool,
+    check_main_ref: bool,
+    references_main: bool,
 }
 
 impl<'a> Visit<'a> for Functions<'a> {
@@ -151,6 +154,20 @@ impl<'a> Visit<'a> for Functions<'a> {
             }
         }
         visit::visit_type_trait_object(self, object);
+    }
+
+    fn visit_expr_path(&mut self, node: &'a syn::ExprPath) {
+        if self.check_main_ref
+            && !self.references_main
+            && node
+                .path
+                .segments
+                .last()
+                .is_some_and(|seg| seg.ident == "main")
+        {
+            self.references_main = true;
+        }
+        visit::visit_expr_path(self, node);
     }
 }
 
@@ -268,6 +285,76 @@ fn is_raw_c_str_start(rest: &str) -> bool {
         i += 1;
     }
     bytes.get(i) == Some(&b'"')
+}
+
+/// Returns `1` when `rest` starts with a Rust 2021+ C-string literal (`c"..."`
+/// or `cr#*"..."#*`) so `rustc_lexer` 0.1.0 lexes the full literal as one token.
+#[inline]
+fn c_str_prefix_len(rest: &str) -> usize {
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 2 && bytes[0] == b'c' && bytes[1] == b'"' {
+        1
+    } else {
+        usize::from(is_raw_c_str_start(rest))
+    }
+}
+
+/// Returns the byte length of a Rust 2021+ raw lifetime (`'r#<ident>`) when
+/// `rest` starts with one, preventing `rustc_lexer` 0.1.0 from splitting it
+/// into `'r`, `#`, and a keyword like `unsafe` or `ghost`.
+#[inline]
+fn raw_lifetime_len(rest: &str) -> Option<usize> {
+    let after = rest.strip_prefix("'r#")?;
+    let mut chars = after.chars();
+    let first = chars.next()?;
+    if !rustc_lexer::is_id_start(first) {
+        return None;
+    }
+    let mut len = 3 + first.len_utf8();
+    for ch in chars {
+        if rustc_lexer::is_id_continue(ch) {
+            len += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    // A trailing `'` would be an invalid char literal, not a lifetime.
+    if rest.as_bytes().get(len) == Some(&b'\'') {
+        return None;
+    }
+    Some(len)
+}
+
+#[inline]
+fn next_token_raw(source: &str, offset: &mut usize) -> Option<(TokenKind, usize, usize)> {
+    if *offset >= source.len() {
+        return None;
+    }
+    let start = *offset;
+    let rest = &source[start..];
+    let first = rest.as_bytes()[0];
+    if first == b'\''
+        && let Some(len) = raw_lifetime_len(rest)
+    {
+        let end = start + len;
+        *offset = end;
+        return Some((
+            TokenKind::Lifetime {
+                starts_with_number: false,
+            },
+            start,
+            end,
+        ));
+    }
+    let c_prefix = if first == b'c' {
+        c_str_prefix_len(rest)
+    } else {
+        0
+    };
+    let tok = rustc_lexer::first_token(&rest[c_prefix..]);
+    let end = start + tok.len + c_prefix;
+    *offset = end;
+    Some((tok.kind, start, end))
 }
 
 #[inline]
@@ -852,6 +939,10 @@ impl DepthTracker {
                     s.in_type_context = entry.saved_in_type_context;
                     s.in_as_type = entry.saved_in_as_type;
                     s.as_delim = entry.saved_as_delim;
+                } else if s.in_as_type && s.delim_depth <= s.as_delim {
+                    // `>` / `>=` / `>>` comparison or shift ends an `as Type` cast.
+                    s.in_as_type = false;
+                    s.in_type_context = false;
                 }
             }
             TokenKind::Dot => {
@@ -915,6 +1006,35 @@ impl DepthTracker {
                     .last()
                     .is_some_and(|e| e.delim == s.delim_depth);
                 if s.in_as_type && s.delim_depth <= s.as_delim && !in_open_angle {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Minus => {
+                let next_byte = source.as_bytes().get(end).copied();
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                if next_byte != Some(b'>')
+                    && s.in_as_type
+                    && s.delim_depth <= s.as_delim
+                    && !in_open_angle
+                {
+                    s.in_as_type = false;
+                    s.in_type_context = false;
+                }
+            }
+            TokenKind::Star | TokenKind::And | TokenKind::Or => {
+                let in_open_angle = self
+                    .angle_stack
+                    .last()
+                    .is_some_and(|e| e.delim == s.delim_depth);
+                if s.prev_was_expr_end
+                    && s.in_as_type
+                    && s.delim_depth <= s.as_delim
+                    && !in_open_angle
+                {
                     s.in_as_type = false;
                     s.in_type_context = false;
                 }
@@ -1018,15 +1138,9 @@ fn mask_shebang(source: &str) -> Option<String> {
 
 #[inline]
 fn next_non_trivia(source: &str, offset: &mut usize) -> Option<(TokenKind, usize, usize)> {
-    while *offset < source.len() {
-        let rest = &source[*offset..];
-        let c_prefix = usize::from(is_raw_c_str_start(rest));
-        let tok = rustc_lexer::first_token(&rest[c_prefix..]);
-        let start = *offset;
-        let end = start + tok.len + c_prefix;
-        *offset = end;
-        if !trivia(tok.kind) {
-            return Some((tok.kind, start, end));
+    while let Some((kind, start, end)) = next_token_raw(source, offset) {
+        if !trivia(kind) {
+            return Some((kind, start, end));
         }
     }
     None
@@ -1349,13 +1463,14 @@ impl LineIndex {
     }
 }
 
-fn finding(
+#[inline(never)]
+fn finding_owned(
     source: &str,
     lines: &LineIndex,
     offset: usize,
     disposition: Disposition,
-    message: impl Into<String>,
-    suggestion: impl Into<Option<String>>,
+    message: String,
+    suggestion: Option<String>,
 ) -> Finding {
     let (line, col) = lines.line_col_at(source, offset);
     Finding {
@@ -1364,9 +1479,28 @@ fn finding(
         col: Some(col),
         snippet: lines.snippet_at(source, line),
         disposition,
-        message: message.into(),
-        suggestion: suggestion.into(),
+        message,
+        suggestion,
     }
+}
+
+#[inline]
+fn finding(
+    source: &str,
+    lines: &LineIndex,
+    offset: usize,
+    disposition: Disposition,
+    message: impl Into<String>,
+    suggestion: impl Into<Option<String>>,
+) -> Finding {
+    finding_owned(
+        source,
+        lines,
+        offset,
+        disposition,
+        message.into(),
+        suggestion.into(),
+    )
 }
 
 fn line_at(source: &str, offset: usize) -> usize {
@@ -1475,18 +1609,7 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
         }
     }
     let next_tok = |off: &mut usize| -> Option<&str> {
-        while *off < source.len() {
-            let rest = &source[*off..];
-            let c_prefix = usize::from(is_raw_c_str_start(rest));
-            let tok = rustc_lexer::first_token(&rest[c_prefix..]);
-            let end = *off + tok.len + c_prefix;
-            let text = &source[*off..end];
-            *off = end;
-            if !trivia(tok.kind) {
-                return Some(text);
-            }
-        }
-        None
+        next_non_trivia(source, off).map(|(_, start, end)| &source[start..end])
     };
     while let Some(first) = next_tok(&mut offset) {
         if first != "#" {
@@ -1586,6 +1709,7 @@ fn analyze_source(
     let mut unclosed_bracket = false;
     let mut unclosed_brace = false;
     let mut prev_tok_end = 0usize;
+    let mut saw_fn_main_arrow = false;
     let mut offset = skip_shebang(source);
 
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
@@ -1653,7 +1777,6 @@ fn analyze_source(
                                 && attr_buf[3].text(source) == ")";
                             if is_rt && inner && leading && !dialect && is_dialect_rust {
                                 dialect = true;
-                                mask_lazy(&mut masked, source, range.clone());
                                 changes.push((
                                     range,
                                     "/* UnRattle: #![dialect(Rust)] removed; edition is set in Cargo.toml. */"
@@ -1829,8 +1952,40 @@ fn analyze_source(
             TokenKind::Ident => {
                 let text = &source[start..end];
                 match text {
-                    "fn" if is_rt => {
-                        sig_candidates.push((cur_delim_depth, true, start));
+                    "fn" => {
+                        if is_rt {
+                            sig_candidates.push((cur_delim_depth, true, start));
+                        }
+                        if entry && cur_delim_depth == 0 && !saw_fn_main_arrow {
+                            let mut peek = offset;
+                            if let Some((TokenKind::Ident, ms, me)) =
+                                next_non_trivia(source, &mut peek)
+                                && &source[ms..me] == "main"
+                            {
+                                let mut pdepth = 0usize;
+                                while let Some((pk, _, _)) = next_non_trivia(source, &mut peek) {
+                                    match pk {
+                                        TokenKind::OpenParen | TokenKind::OpenBracket => {
+                                            pdepth += 1;
+                                        }
+                                        TokenKind::CloseParen | TokenKind::CloseBracket => {
+                                            pdepth = pdepth.saturating_sub(1);
+                                        }
+                                        TokenKind::OpenBrace | TokenKind::Semi if pdepth == 0 => {
+                                            break;
+                                        }
+                                        TokenKind::Minus
+                                            if pdepth == 0
+                                                && source.as_bytes().get(peek) == Some(&b'>') =>
+                                        {
+                                            saw_fn_main_arrow = true;
+                                            break;
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
                     }
                     kind_name
                         if is_rt
@@ -2016,10 +2171,10 @@ fn analyze_source(
         Lowered(Vec<(Range<usize>, String)>),
     }
 
-    let mut parse_err: Option<syn::Error> = None;
+    let mut parse_err: Option<(usize, String)> = None;
     let mut valid_path_offsets = std::collections::BTreeSet::new();
     let mut has_no_std = false;
-    let mut main_candidate: Option<MainRetCandidate> = None;
+    let mut main_candidates: Vec<MainRetCandidate> = Vec::new();
     let mut references_main = false;
     let mut clause_matches: Vec<ClauseMatch> =
         (0..clauses.len()).map(|_| ClauseMatch::Unmatched).collect();
@@ -2035,7 +2190,7 @@ fn analyze_source(
         let masked_owned =
             masked.map(|bytes| String::from_utf8(bytes).expect("mask preserves UTF-8"));
         let parse_input = masked_owned.as_deref().unwrap_or(source);
-        let check_main_ref = entry && source.contains("main") && source.contains("->");
+        let check_main_ref = entry && saw_fn_main_arrow;
         let collect_fns = !clauses.is_empty();
         let collect_traits = saw_async && saw_trait;
         let collect_objects = saw_dyn;
@@ -2046,7 +2201,7 @@ fn analyze_source(
         let mut tmp_mod_findings = Vec::new();
         let mut tmp_has_no_std = false;
         let mut tmp_main = false;
-        let mut tmp_main_cand: Option<MainRetCandidate> = None;
+        let mut tmp_main_cands: Vec<MainRetCandidate> = Vec::new();
         let mut tmp_refs_main = false;
         let mut tmp_defs = Vec::new();
         let mut tmp_obj_offsets = Vec::new();
@@ -2076,7 +2231,6 @@ fn analyze_source(
                     }
                     if let syn::Item::Fn(ref f) = item
                         && f.sig.ident == "main"
-                        && !tmp_main
                     {
                         tmp_main = true;
                         if entry
@@ -2096,7 +2250,7 @@ fn analyze_source(
                             let has_clause = clauses.iter().any(|c| {
                                 ty_range.end <= c.range.start && c.range.end <= open_start
                             });
-                            tmp_main_cand = Some(MainRetCandidate {
+                            tmp_main_cands.push(MainRetCandidate {
                                 ty_range,
                                 open_end: f.block.brace_token.span.open().byte_range().end,
                                 close_start: f.block.brace_token.span.close().byte_range().start,
@@ -2105,10 +2259,8 @@ fn analyze_source(
                             });
                         }
                     }
-                    if check_main_ref && !tmp_refs_main && references_ident_in_item(&item, "main") {
-                        tmp_refs_main = true;
-                    }
-                    if collect_fns || collect_traits || collect_objects {
+                    let need_main_ref = check_main_ref && !tmp_refs_main;
+                    if collect_fns || collect_traits || collect_objects || need_main_ref {
                         let mut visitor = Functions {
                             fns: Vec::new(),
                             definitions: std::mem::take(&mut tmp_defs),
@@ -2116,8 +2268,11 @@ fn analyze_source(
                             collect_fns,
                             collect_traits,
                             collect_objects,
+                            check_main_ref: need_main_ref,
+                            references_main: tmp_refs_main,
                         };
                         visit::visit_item(&mut visitor, &item);
+                        tmp_refs_main = visitor.references_main;
                         if collect_fns {
                             for function in visitor.fns {
                                 let sig_close =
@@ -2155,7 +2310,7 @@ fn analyze_source(
                 findings.extend(tmp_mod_findings);
                 has_no_std = tmp_has_no_std;
                 main = tmp_main;
-                main_candidate = tmp_main_cand;
+                main_candidates = tmp_main_cands;
                 references_main = tmp_refs_main;
                 traits.definitions = tmp_defs;
                 if !tmp_obj_offsets.is_empty() {
@@ -2257,12 +2412,16 @@ fn analyze_source(
                 }
             }
             Err(error) => {
-                parse_err = Some(error);
+                parse_err = Some((error.span().byte_range().start, error.to_string()));
             }
         }
+        // Release thread-local `proc_macro2` source-map buffers immediately once
+        // all spans have been resolved to `usize` byte offsets, keeping peak RSS
+        // and long-lived WASM memory bounded across large/multi-file runs.
+        proc_macro2::extra::invalidate_current_thread_spans();
     }
 
-    if let Some(error) = parse_err {
+    if let Some((err_offset, error)) = parse_err {
         for (offset, attribute) in &path_attrs {
             let attr_prose = crate::project::md_prose_path(&format!("{attribute:?}"));
             findings.push(finding(
@@ -2319,7 +2478,6 @@ fn analyze_source(
             ));
         }
         if !diagnosed_rattle {
-            let err_offset = error.span().byte_range().start;
             let idx = lines.get(source);
             if !pin_ref_lines.contains(&idx.line_at(err_offset)) {
                 findings.push(finding(
@@ -2359,7 +2517,7 @@ fn analyze_source(
                 ));
             }
         }
-        if let Some(cand) = main_candidate {
+        for cand in main_candidates {
             let eligible = cand.sig_eligible && !has_no_std && !cand.has_clause && !references_main;
             if eligible {
                 let helper = unique_ident(source, "__unrattle_main");
@@ -2447,18 +2605,20 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
     let unchanged_source = analysis.changes.is_empty();
     let mut output_lines = Vec::new();
     let rust = edit(source, &mut analysis.changes, &mut output_lines);
-    if analysis.has_structural_edits
-        && let Err(error) = syn::parse_file(&rust)
-    {
-        let idx = LineIndex::new(source);
-        analysis.findings.push(finding(
-            source,
-            &idx,
-            0,
-            Rejected,
-            format!("Generated Rust did not parse: {error}."),
-            Some("Inspect the lowered code around this item or report a converter bug with the minimal input.".into()),
-        ));
+    if analysis.has_structural_edits {
+        let parse_res = syn::parse_file(&rust).err().map(|e| e.to_string());
+        proc_macro2::extra::invalidate_current_thread_spans();
+        if let Some(error) = parse_res {
+            let idx = LineIndex::new(source);
+            analysis.findings.push(finding(
+                source,
+                &idx,
+                0,
+                Rejected,
+                format!("Generated Rust did not parse: {error}."),
+                Some("Inspect the lowered code around this item or report a converter bug with the minimal input.".into()),
+            ));
+        }
     }
     Conversion {
         traits: analysis.traits,
@@ -2551,38 +2711,28 @@ fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
     }
 }
 
-fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
-    let mut out = Vec::new();
-    if !attr.path().is_ident("cfg_attr") {
-        return out;
-    }
-    let Ok(nested) = attr.parse_args_with(
-        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-    ) else {
-        // Conservatively reject if unparseable cfg_attr mentions `path`.
-        if let syn::Meta::List(list) = &attr.meta
-            && list.tokens.to_string().contains("path")
-        {
+fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Result<String, ()>>) {
+    if let Some(res) = parse_path_meta(meta) {
+        out.push(res);
+    } else if depth < 8
+        && meta.path().is_ident("cfg_attr")
+        && let syn::Meta::List(list) = meta
+    {
+        if let Ok(inner) = list.parse_args_with(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+        ) {
+            for inner_meta in inner.iter().skip(1) {
+                collect_cfg_attr_meta_paths(inner_meta, depth + 1, out);
+            }
+        } else if list.tokens.to_string().contains("path") {
             out.push(Err(()));
         }
-        return out;
-    };
-    for meta in nested.iter().skip(1) {
-        if let Some(res) = parse_path_meta(meta) {
-            out.push(res);
-        } else if meta.path().is_ident("cfg_attr")
-            && let syn::Meta::List(list) = meta
-            && let Ok(inner) = list.parse_args_with(
-                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-            )
-        {
-            for inner_meta in inner.iter().skip(1) {
-                if let Some(res) = parse_path_meta(inner_meta) {
-                    out.push(res);
-                }
-            }
-        }
     }
+}
+
+fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
+    let mut out = Vec::new();
+    collect_cfg_attr_meta_paths(&attr.meta, 0, &mut out);
     out
 }
 
@@ -2727,6 +2877,7 @@ fn collect_modules(
                 }
             }
             Some((_, nested_items)) => {
+                let mut child_cfg_gated = cfg_gated;
                 if !bad_path && let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop()
                 {
                     module_refs.push(ModuleRef::InlinePathDir {
@@ -2738,7 +2889,10 @@ fn collect_modules(
                     steps.push(DirStep::InlinePath(raw_path));
                 } else {
                     if !bad_path && !cfg_paths.is_empty() {
-                        // Validate any cfg_attr path on inline modules too.
+                        // Validate any cfg_attr path on inline modules too, and treat
+                        // child `mod` declarations as conditionally located since the
+                        // parent directory depends on target cfg evaluation.
+                        child_cfg_gated = true;
                         for (attr_line, attr_col, raw_path) in cfg_paths {
                             module_refs.push(ModuleRef::InlinePathDir {
                                 line: attr_line,
@@ -2754,7 +2908,7 @@ fn collect_modules(
                     source,
                     lines,
                     is_rt,
-                    cfg_gated,
+                    child_cfg_gated,
                     nested_items,
                     inline,
                     steps,
@@ -2780,7 +2934,14 @@ pub(crate) fn insert_mod_path_attrs(
 ) -> Result<String, String> {
     let masked = mask_shebang(rust);
     let parse_input = masked.as_deref().unwrap_or(rust);
-    let file = syn::parse_file(parse_input).map_err(|e| e.to_string())?;
+    let file = match syn::parse_file(parse_input) {
+        Ok(file) => file,
+        Err(e) => {
+            let msg = e.to_string();
+            proc_macro2::extra::invalidate_current_thread_spans();
+            return Err(msg);
+        }
+    };
     let mut insertions = Vec::new();
 
     fn visit_items(
@@ -2850,7 +3011,11 @@ pub(crate) fn insert_mod_path_attrs(
         changes.push((offset..offset, replacement));
     }
     let updated = edit(rust, &mut changes, output_lines);
-    syn::parse_file(&updated).map_err(|e| e.to_string())?;
+    let parse_res = syn::parse_file(&updated)
+        .map(|_| ())
+        .map_err(|e| e.to_string());
+    proc_macro2::extra::invalidate_current_thread_spans();
+    parse_res?;
     Ok(updated)
 }
 
@@ -2866,6 +3031,7 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
     let masked = mask_shebang(source);
     let parse_input = masked.as_deref().unwrap_or(source);
     let Ok(file) = syn::parse_file(parse_input) else {
+        proc_macro2::extra::invalidate_current_thread_spans();
         return Vec::new();
     };
     let mut lines = LazyLines::new();
@@ -2886,6 +3052,7 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
         &mut valid_offsets,
         &mut findings,
     );
+    proc_macro2::extra::invalidate_current_thread_spans();
     refs
 }
 
@@ -2900,27 +3067,6 @@ fn unique_ident(source: &str, base: &str) -> String {
             return candidate;
         }
         n += 1;
-    }
-}
-
-fn references_ident_in_item(item: &syn::Item, target: &str) -> bool {
-    let mut visitor = IdentRef(target, false);
-    visit::visit_item(&mut visitor, item);
-    visitor.1
-}
-
-struct IdentRef<'a>(&'a str, bool);
-impl<'ast> Visit<'ast> for IdentRef<'_> {
-    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-        if node
-            .path
-            .segments
-            .last()
-            .is_some_and(|seg| seg.ident == self.0)
-        {
-            self.1 = true;
-        }
-        visit::visit_expr_path(self, node);
     }
 }
 
@@ -2949,35 +3095,52 @@ fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
 }
 
 /// First one-based `(line, col)` where `name::` starts a path, as in `use name::item` or `name::call()`.
+/// Streams tokens directly without allocating a `Vec<Token>`.
 pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
-    if !source.contains(name) {
+    if !source.contains("::") || !source.contains(name) {
         return None;
     }
-    // rustc_lexer emits `::` as two `:` tokens.
-    let tokens = collect_tokens(source);
-    let text = |i: usize| tokens.get(i).map(|token| token.text(source));
-    tokens.iter().enumerate().find_map(|(i, token)| {
-        let previous = i.checked_sub(1).and_then(text);
-        (token.text(source) == name
-            && text(i + 1) == Some(":")
-            && text(i + 2) == Some(":")
-            && !matches!(previous, Some(":" | "." | "$")))
-        .then(|| {
-            let start = token.start();
-            let line = line_at(source, start);
-            let line_start = source.as_bytes()[..start]
-                .iter()
-                .rposition(|&b| b == b'\n')
-                .map_or(0, |pos| pos + 1);
-            let prefix = &source[line_start..start];
-            let col = if prefix.is_ascii() {
-                prefix.len() + 1
-            } else {
-                prefix.chars().count() + 1
-            };
-            (line, col)
-        })
-    })
+    let mut offset = skip_shebang(source);
+    let mut prev_kind: Option<TokenKind> = None;
+    let mut matched_start: Option<usize> = None;
+    let mut colons = 0u8;
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        if let Some(m_start) = matched_start {
+            if kind == TokenKind::Colon {
+                colons += 1;
+                if colons == 2 {
+                    let line = line_at(source, m_start);
+                    let line_start = source.as_bytes()[..m_start]
+                        .iter()
+                        .rposition(|&b| b == b'\n')
+                        .map_or(0, |pos| pos + 1);
+                    let prefix = &source[line_start..m_start];
+                    let col = if prefix.is_ascii() {
+                        prefix.len() + 1
+                    } else {
+                        prefix.chars().count() + 1
+                    };
+                    return Some((line, col));
+                }
+                prev_kind = Some(kind);
+                continue;
+            }
+            matched_start = None;
+            colons = 0;
+        }
+        if kind == TokenKind::Ident
+            && &source[start..end] == name
+            && !matches!(
+                prev_kind,
+                Some(TokenKind::Colon | TokenKind::Dot | TokenKind::Dollar)
+            )
+        {
+            matched_start = Some(start);
+            colons = 0;
+        }
+        prev_kind = Some(kind);
+    }
+    None
 }
 
 /// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
@@ -3062,22 +3225,19 @@ fn after_inner_doc_attrs(source: &str, start: usize, limit: usize) -> usize {
             }
             if source[cursor..limit].starts_with('[') {
                 let mut depth = 0usize;
-                while cursor < limit {
-                    let inner_tok = rustc_lexer::first_token(&source[cursor..limit]);
-                    let end = cursor + inner_tok.len;
-                    match inner_tok.kind {
+                let bounded = &source[..limit];
+                while let Some((kind, _, end)) = next_token_raw(bounded, &mut cursor) {
+                    match kind {
                         TokenKind::OpenBracket => depth += 1,
                         TokenKind::CloseBracket => {
                             depth = depth.saturating_sub(1);
-                            cursor = end;
                             if depth == 0 {
                                 break;
                             }
-                            continue;
                         }
                         _ => {}
                     }
-                    cursor = end;
+                    let _ = end;
                 }
                 offset = cursor;
                 continue;
@@ -3352,6 +3512,32 @@ fn find_fn_body_open(
     None
 }
 
+/// Scans past `|...|` closure parameters starting at `open_pipe`, respecting
+/// nested delimiters (e.g. `|a: [u8; 1 | 2]|`), returning the token index
+/// immediately after the closing `|`.
+fn closure_body_start(
+    source: &str,
+    tokens: &[Token],
+    open_pipe: usize,
+    end: usize,
+) -> Option<usize> {
+    if tokens.get(open_pipe).map(|t| t.text(source)) != Some("|") {
+        return None;
+    }
+    let mut k = open_pipe + 1;
+    let mut pdepth = 0usize;
+    while k < end {
+        match tokens[k].text(source) {
+            "(" | "[" | "{" => pdepth += 1,
+            ")" | "]" | "}" => pdepth = pdepth.saturating_sub(1),
+            "|" if pdepth == 0 => return Some(k + 1),
+            _ => {}
+        }
+        k += 1;
+    }
+    None
+}
+
 /// Detects Rattle-vs-rustc async `Send` mismatches where a `mut` local holding a
 /// `!Send` value (such as `Rc` or a raw pointer) is reassigned after an `.await`.
 /// Rattle uses precise liveness and allows this when moved out before `.await`,
@@ -3377,7 +3563,22 @@ fn async_send_reassignments(
         } else if token_at(i + 1) == Some("move") && token_at(i + 2) == Some("{") {
             Some(i + 2)
         } else {
-            None
+            let mut k = i + 1;
+            if token_at(k) == Some("move") {
+                k += 1;
+            }
+            if let Some(body_start) = closure_body_start(source, tokens, k, tokens.len()) {
+                if token_at(body_start) == Some("{") {
+                    Some(body_start)
+                } else if token_at(body_start) == Some("-") && token_at(body_start + 1) == Some(">")
+                {
+                    find_fn_body_open(source, tokens, body_start + 2, tokens.len(), matcher)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
         };
         let Some(open) = body_open else {
             i += 1;
@@ -3425,46 +3626,38 @@ fn skip_nested_async_or_fn(
         if tokens.get(k).map(|t| t.text(source)) == Some("move") {
             k += 1;
         }
-        if tokens.get(k).map(|t| t.text(source)) == Some("|") {
-            k += 1;
-            while k < end && tokens[k].text(source) != "|" {
-                k += 1;
+        if let Some(body_start) = closure_body_start(source, tokens, k, end) {
+            let after = tokens.get(body_start).map(|t| t.text(source));
+            if after == Some("{") {
+                return matcher
+                    .find_close(source, tokens, body_start, "{", "}")
+                    .map(|close| (close + 1).min(end));
             }
-            if k < end && tokens[k].text(source) == "|" {
-                let body_start = k + 1;
-                let after = tokens.get(body_start).map(|t| t.text(source));
-                if after == Some("{") {
-                    return matcher
-                        .find_close(source, tokens, body_start, "{", "}")
-                        .map(|close| (close + 1).min(end));
-                }
-                if after == Some("-")
-                    && tokens.get(body_start + 1).map(|t| t.text(source)) == Some(">")
-                {
-                    let open = find_fn_body_open(source, tokens, body_start + 2, end, matcher)?;
-                    return matcher
-                        .find_close(source, tokens, open, "{", "}")
-                        .map(|close| (close + 1).min(end));
-                }
-                // Expression-bodied `async [move] |...| expr`: scan to `,`, `;`, or enclosing closer.
-                let mut expr_depth = 0usize;
-                let mut m = body_start;
-                while m < end {
-                    match tokens[m].text(source) {
-                        "(" | "[" | "{" => expr_depth += 1,
-                        ")" | "]" | "}" => {
-                            if expr_depth == 0 {
-                                return Some(m);
-                            }
-                            expr_depth -= 1;
+            if after == Some("-") && tokens.get(body_start + 1).map(|t| t.text(source)) == Some(">")
+            {
+                let open = find_fn_body_open(source, tokens, body_start + 2, end, matcher)?;
+                return matcher
+                    .find_close(source, tokens, open, "{", "}")
+                    .map(|close| (close + 1).min(end));
+            }
+            // Expression-bodied `async [move] |...| expr`: scan to `,`, `;`, or enclosing closer.
+            let mut expr_depth = 0usize;
+            let mut m = body_start;
+            while m < end {
+                match tokens[m].text(source) {
+                    "(" | "[" | "{" => expr_depth += 1,
+                    ")" | "]" | "}" => {
+                        if expr_depth == 0 {
+                            return Some(m);
                         }
-                        "," | ";" if expr_depth == 0 => return Some(m),
-                        _ => {}
+                        expr_depth -= 1;
                     }
-                    m += 1;
+                    "," | ";" if expr_depth == 0 => return Some(m),
+                    _ => {}
                 }
-                return Some(end);
+                m += 1;
             }
+            return Some(end);
         }
     } else if text == "fn"
         && tokens.get(j + 1).is_some_and(|t| is_ident(t.text(source)))
@@ -4416,6 +4609,141 @@ mod tests {
                 .findings
                 .iter()
                 .any(|f| f.disposition == Disposition::Rejected)
+        );
+    }
+
+    #[test]
+    fn raw_lifetimes_c_strings_char_literals_as_binary_ops_cfg_mains_and_async_closures() {
+        // Rust 2021+/2024 raw lifetimes (`'r#unsafe`, `'r#ghost`, `'r#requires`, `'r#async`, `'r#type`),
+        // C-string literals (`c"..."`, `cr#"..."#`), byte/raw-byte strings, char literals containing
+        // braces/quotes, const generics, and macro invocations with ()/[]/{} must convert cleanly.
+        let src = r##"#![dialect(Rust)]
+macro_rules! wrap_vals {
+    ($($e:expr),* $(,)?) => { [$($e),*] };
+}
+struct Fixed<const N: usize>([u8; N]);
+fn keep<'r#unsafe, 'r#ghost, 'r#async, 'r#type>(
+    a: &'r#unsafe str,
+    b: &'r#ghost str,
+    c: &'r#async str,
+    d: &'r#type str,
+) -> usize {
+    a.len() + b.len() + c.len() + d.len()
+}
+#[cfg(unix)]
+fn main() -> u8 {
+    let cs = c"unsafe ghost requires /* not comment */";
+    let rcs = cr#"&pin mut #[total] /* nested */"#;
+    let rbs = br#"unsafe { 1 }"#;
+    let chars = ['{', '}', '\'', '"', '/'];
+    let f = Fixed::<3>([1, 2, 3]);
+    let arr1 = wrap_vals!(1usize, 2usize);
+    let arr2 = wrap_vals![3usize, 4usize];
+    let arr3 = wrap_vals! { 5usize, 6usize };
+    let total = keep("a", "b", "c", "d")
+        + cs.to_bytes().len()
+        + rcs.to_bytes().len()
+        + rbs.len()
+        + chars.len()
+        + f.0.len()
+        + arr1[0]
+        + arr2[0]
+        + arr3[0];
+    u8::from(total == 0)
+}
+#[cfg(not(unix))]
+fn main() -> u8 {
+    0
+}
+"##;
+        let res = convert(src, true, true, Mode::Strict);
+        assert!(
+            !res.findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+        );
+        // Both cfg-gated `fn main() -> u8` items must be lowered to ExitCode.
+        assert_eq!(res.rust.matches("::std::process::ExitCode").count(), 4);
+        assert!(syn::parse_file(&res.rust).is_ok(), "{}", res.rust);
+
+        // `#![doc = cr#"a" [ b"#]` inside a `--checked` function must not break inner-doc skipping.
+        let doc_cr = "#![dialect(Rust)]\nfn f(x: u8) -> u8 requires { x ≡ 7 } {\n    #![doc = cr#\"a\" [ b\"#]\n    x\n}\n";
+        let doc_res = convert(doc_cr, true, false, Mode::Checked);
+        assert!(
+            !doc_res
+                .findings
+                .iter()
+                .any(|f| f.disposition == Disposition::Rejected),
+            "{:?}",
+            doc_res
+                .findings
+                .iter()
+                .map(|f| &f.message)
+                .collect::<Vec<_>>()
+        );
+        assert!(syn::parse_file(&doc_res.rust).is_ok(), "{}", doc_res.rust);
+
+        // `as Type` followed by binary `-`, `*`, `&`, `|`, `>` before `<` must not leak `angle_stack`.
+        for (label, expr) in [
+            ("as_sub_lt", "x as u32 - y < 5"),
+            ("as_mul_lt", "x as u32 * y < 5"),
+            ("as_bitand_lt", "x as u32 & y < 5"),
+            ("as_bitor_lt", "x as u32 | y < 5"),
+            ("as_gt_then_lt", "(x as u32 > y) && (y < 5)"),
+        ] {
+            let flat = format!(
+                "#![dialect(Rust)]\nfn f(x: i32, y: u32) -> [bool; 140] {{ [{}] }}\n",
+                vec![expr; 140].join(", ")
+            );
+            let r = convert(&flat, true, false, Mode::Strict);
+            assert!(
+                !r.findings
+                    .iter()
+                    .any(|f| f.disposition == Disposition::Rejected),
+                "{label}: unexpected rejection: {:?}",
+                r.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+            );
+        }
+
+        // Rust 2024 `async || { ... }` and `async move || { ... }` closures must detect
+        // `!Send` mutable locals reassigned across `.await`.
+        let async_closure = "use std::rc::Rc;\nasync fn ready() {}\nfn f() {\n    let _c = async || {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n}\n";
+        let ac_res = convert(async_closure, false, false, Mode::Strict);
+        assert_eq!(ac_res.traits.async_send_issues.len(), 1);
+        assert_eq!(ac_res.traits.async_send_issues[0].await_line, 7);
+        assert_eq!(ac_res.traits.async_send_issues[0].name, "x");
+
+        // Nested `async |x: [u8; 1 | 2]| ready().await` inside outer `async fn` skips cleanly.
+        let nested_pipe_param = "use std::rc::Rc;\nasync fn ready() {}\nfn hold<F>(_: F) {}\nasync fn outer() {\n    let mut x = Rc::new(1u8);\n    drop(x);\n    hold(async |_: [u8; 1 | 2]| ready().await);\n    x = Rc::new(2u8);\n    let _ = x;\n}\n";
+        assert!(
+            convert(nested_pipe_param, false, false, Mode::Strict)
+                .traits
+                .async_send_issues
+                .is_empty()
+        );
+
+        // Nested `cfg_attr` paths (3 levels) and inline `#[cfg_attr(..., path = "...")] mod inner { mod child; }`.
+        let nested_cfg = "#[cfg_attr(unix, cfg_attr(target_pointer_width = \"64\", cfg_attr(all(), path = \"x.rs\")))]\nmod deep;\n#[cfg_attr(unix, path = \"dir_a\")]\nmod inline_cfg {\n    mod child;\n}\n";
+        let cfg_res = convert(nested_cfg, false, true, Mode::Strict);
+        assert!(
+            cfg_res.module_refs.iter().any(|r| matches!(
+                r,
+                ModuleRef::ConditionalPaths { raw_paths, .. }
+                    if raw_paths.iter().any(|(_, _, p)| p == "x.rs")
+            )),
+            "{:?}",
+            cfg_res.module_refs
+        );
+        // `child` inside cfg_attr-path inline module must not emit an unconditional Standard ref.
+        assert!(
+            !cfg_res
+                .module_refs
+                .iter()
+                .any(|r| matches!(r, ModuleRef::Standard { name, .. } if name == "child")),
+            "{:?}",
+            cfg_res.module_refs
         );
     }
 }

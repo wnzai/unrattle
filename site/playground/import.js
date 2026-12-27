@@ -253,7 +253,7 @@ function decodeSource(bytes, path) {
 
 export async function local(items, signal) {
   if (items.length === 1 && /\.zip$/i.test(items[0][0])) items = await unzip(items[0][1], signal, items[0][0]);
-  if (items.length > 4096) throw Error('Too many files');
+  if (items.length > 4096) throw new ImportError('zipLimit', items[0]?.[0] || 'project', '4096');
   const seen = new Set();
   const directory = items.length > 1 || items[0]?.[0].includes('/');
   const root = items[0]?.[0].split('/')[0];
@@ -279,7 +279,7 @@ export async function local(items, signal) {
   for (const [full, file] of items) {
     if (signal?.aborted) throw signal.reason;
     const key = full.normalize().toLowerCase();
-    if (!safePath(full)) throw Error('Unsafe path');
+    if (!safePath(full)) throw Error();
     if (seen.has(key)) throw new ImportError('duplicatePath', full);
     seen.add(key);
     const path = full.slice(prefix.length);

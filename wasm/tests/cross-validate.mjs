@@ -38,7 +38,7 @@ function walk(dir, base = dir, out = [], all = false) {
 function discoverPathExtras(rootDir, relFiles) {
   const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
   const queue = [...seen];
-  const pathRe = /\bpath\s*=\s*"([^"]+)"/g;
+  const pathRe = /\bpath\s*=\s*(?:r(#*)"([^"]+)"\1|"([^"]+)")/g;
   while (queue.length) {
     const rel = queue.shift();
     if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
@@ -47,7 +47,7 @@ function discoverPathExtras(rootDir, relFiles) {
     const stem = path.posix.basename(rel, path.posix.extname(rel));
     const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
     for (const m of text.matchAll(pathRe)) {
-      const raw = m[1];
+      const raw = m[2] ?? m[3];
       if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
       for (const b of bases) {
         const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);
@@ -273,6 +273,26 @@ try {
   addDir('path_backtick_readiness', {
     'src/main.rs': '#[path = "missing`mod.rs"]\nmod a;\n#[path = "`triple```edge.rs`"]\nmod b;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addDir('adv_raw_lt_cstr_cfg_main_bazel', {
+    'BUILD.bazel': 'program_test(\n    name = "adv_combo",\n    deps = [\n        # standard library\n        "//library/std",\n    ])\nerrors_test(name = "neg", deps = [":missing"], debug_assertions = False)\n',
+    'src/main.rt': '#![dialect(Rust)]\n/* outer /* nested */ comment */\nmod sub;\nmod 数学;\nmacro_rules! pair_vals { ($a:expr, $b:expr) => { [$a, $b] }; }\nstruct Buf<const N: usize>([u8; N]);\nfn take_raw<\'r#unsafe, \'r#ghost, \'r#async, \'r#type>(a: &\'r#unsafe str, b: &\'r#ghost str, c: &\'r#async str, d: &\'r#type str) -> (&\'r#unsafe str, &\'r#ghost str, &\'r#async str, &\'r#type str) { (a, b, c, d) }\nfn checked_doc(x: u8) -> u8 requires { x ≡ 7 } ensures { result ≡ 7 } {\n    #![doc = r#"a" [ b"#]\n    x\n}\n#[cfg(unix)]\nfn main() -> u8 {\n    let cs = c"unsafe ghost requires";\n    let rcs = cr#"&pin mut #[total]"#;\n    let rbs = br#"unsafe { 1 }"#;\n    let chars = [\'{\', \'}\', \'\\\'\', \'"\'];\n    let buf = Buf::<2>([1, 2]);\n    let p = (pair_vals!(1u32, 2u32)[0] + pair_vals![3u32, 4u32][0] + pair_vals! { 5u32, 6u32 }[0]) as usize;\n    let (ra, rb, rc, rd) = take_raw("a", "b", "c", "d");\n    let total = ra.len() + rb.len() + rc.len() + rd.len() + cs.to_bytes().len() + rcs.to_bytes().len() + rbs.len() + chars.len() + buf.0.len() + p + usize::from(checked_doc(7)) + usize::from(sub::val()) + usize::from(数学::VAL);\n    assert!(total > 0);\n    0\n}\n#[cfg(not(unix))]\nfn main() -> u8 { let _ = (take_raw("a", "b", "c", "d"), checked_doc(7), sub::val(), 数学::VAL); 0 }\n',
+    'src/数学.rt': 'pub const VAL: u8 = 5;\n',
+    'src/sub/mod.rs': '#[path = "../子目录"]\nmod inline_box {\n    #[path = "模块 名称.rs"]\n    pub mod unicode_space;\n}\n#[path = r#"../shared/table.in"#]\npub mod table;\npub fn val() -> u8 { inline_box::unicode_space::U + table::T }\n',
+    'src/子目录/模块 名称.rs': 'pub const U: u8 = 2;\n',
+    'src/shared/table.in': 'pub const T: u8 = 3;\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+  addFile(
+    'flat_as_binary_ops_lt_140.rt',
+    `#![dialect(Rust)]\nfn check_all(x: i32, y: u32) -> [bool; 140] {\n    [${Array(140).fill('x as u32 - y < 20 && x as u32 * y < 20 && (x as u32 & y) < 20').join(', ')}]\n}\nfn main() { assert!(check_all(10, 1)[0]); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] },
+  );
+  addDir('async_closure_send_reject', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('windows_path_sep_and_escape_reject', {
+    'src/main.rs': 'mod sub;\n#[path = "sub\\\\win.rs"]\nmod win1;\n#[path = r"sub\\win.rs"]\nmod win2;\nfn main() {}\n',
+    'src/sub/mod.rs': '#[path = "../../outside.rs"]\nmod esc;\n',
+  }, { expectWrite: { strict: false, checked: false } });
 
   let runs = 0;
   let cargoRuns = 0;
@@ -365,6 +385,10 @@ try {
         const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
         const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
         if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);
+        if (tc.clippyModes?.includes(mode)) {
+          const clp = spawnSync('cargo', ['clippy', '--offline', '--all-targets', '--', '-D', 'warnings'], { cwd: out, env, encoding: 'utf8' });
+          if (clp.status !== 0) problems.push(`cargo clippy failed: ${clp.stderr.slice(0, 300)}`);
+        }
         const tst = spawnSync('cargo', ['test', '--offline'], { cwd: out, env, encoding: 'utf8' });
         if (tst.status !== 0) problems.push(`cargo test failed: ${tst.stderr.slice(0, 300)}`);
       }

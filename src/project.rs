@@ -95,6 +95,29 @@ impl Entry {
         }
     }
 
+    #[inline(never)]
+    fn located_owned(
+        file: String,
+        line: Option<usize>,
+        col: Option<usize>,
+        snippet: Option<String>,
+        label: &'static str,
+        message: String,
+        suggestion: Option<String>,
+    ) -> Self {
+        Self {
+            file,
+            output: None,
+            line,
+            col,
+            snippet,
+            label,
+            message,
+            suggestion,
+        }
+    }
+
+    #[inline]
     fn located(
         file: impl Into<String>,
         line: Option<usize>,
@@ -104,16 +127,15 @@ impl Entry {
         message: impl Into<String>,
         suggestion: impl Into<Option<String>>,
     ) -> Self {
-        Self {
-            file: file.into(),
-            output: None,
+        Self::located_owned(
+            file.into(),
             line,
             col,
             snippet,
             label,
-            message: message.into(),
-            suggestion: suggestion.into(),
-        }
+            message.into(),
+            suggestion.into(),
+        )
     }
 }
 
@@ -726,15 +748,16 @@ fn format_readiness_markdown(
         let _ = writeln!(md, "- **Project issues:** {}", r.project_issues);
     }
 
-    let format_loc = |file: &str, line: Option<usize>, col: Option<usize>| {
-        let mut loc = String::from(file);
+    let mut loc = String::new();
+    let write_loc = |buf: &mut String, file: &str, line: Option<usize>, col: Option<usize>| {
+        buf.clear();
+        buf.push_str(file);
         if let Some(n) = line {
-            let _ = write!(loc, ":{n}");
+            let _ = write!(buf, ":{n}");
             if let Some(c) = col {
-                let _ = write!(loc, ":{c}");
+                let _ = write!(buf, ":{c}");
             }
         }
-        loc
     };
 
     if !blockers_by_file.is_empty() {
@@ -745,7 +768,7 @@ fn format_readiness_markdown(
             md.push('\n');
             for item in items {
                 md.push_str("- ");
-                let loc = format_loc(file, item.line, item.col);
+                write_loc(&mut loc, file, item.line, item.col);
                 push_md_code_span(&mut md, &loc);
                 let _ = writeln!(md, " — {}", item.message);
                 if let Some(snippet) = item.snippet {
@@ -768,7 +791,7 @@ fn format_readiness_markdown(
             md.push('\n');
             for item in items {
                 md.push_str("- ");
-                let loc = format_loc(file, item.line, item.col);
+                write_loc(&mut loc, file, item.line, item.col);
                 push_md_code_span(&mut md, &loc);
                 let _ = writeln!(md, " (`{}`) — {}", item.label, item.message);
                 if let Some(snippet) = item.snippet {
@@ -801,13 +824,17 @@ pub fn extension(path: &Path) -> Option<&str> {
 }
 
 /// Report paths use `/` on every platform so MIGRATION.md is identical across hosts.
-pub fn slash(path: &Path) -> String {
-    let text = path.display().to_string();
+pub fn slash_cow(path: &Path) -> std::borrow::Cow<'_, str> {
     if std::path::MAIN_SEPARATOR == '\\' {
-        text.replace('\\', "/")
+        std::borrow::Cow::Owned(path.to_string_lossy().replace('\\', "/"))
     } else {
-        text
+        path.to_string_lossy()
     }
+}
+
+/// Report paths use `/` on every platform so MIGRATION.md is identical across hosts.
+pub fn slash(path: &Path) -> String {
+    slash_cow(path).into_owned()
 }
 
 fn is_reserved_package_name(name: &str) -> bool {
@@ -1186,6 +1213,55 @@ struct PendingFile {
     converted: Conversion,
 }
 
+fn check_nested_crate_refs(
+    conv: &mut Conversion,
+    src_opt: Option<&str>,
+    crates: &BTreeMap<String, PathBuf>,
+    eligible_nested: &BTreeMap<String, PathBuf>,
+    local_nested: &mut Vec<String>,
+) {
+    if crates.is_empty() {
+        return;
+    }
+    let src_for_idx = src_opt.unwrap_or(conv.rust.as_str());
+    let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
+    let mut lazy_idx: Option<convert::LineIndex> = None;
+    for (name, root) in crates {
+        let local = conv.module_refs.iter().any(|mref| match mref {
+            ModuleRef::Standard { display_path, .. }
+            | ModuleRef::ExplicitPath { display_path, .. }
+            | ModuleRef::ConditionalPaths { display_path, .. } => {
+                display_path.first().map(String::as_str) == Some(name.as_str())
+            }
+            ModuleRef::InlinePathDir { .. } => false,
+        });
+        if !local && let Some((line, col)) = convert::path_root_location(src_for_idx, name) {
+            if eligible_nested.contains_key(name) {
+                local_nested.push(name.clone());
+            } else {
+                let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
+                let root_slash = slash(root);
+                let root_dir = format!("{root_slash}/");
+                let root_prose = md_prose_path(&root_dir);
+                let root_code = md_code_span(&root_dir);
+                conv.findings.push(convert::Finding::at_line(
+                    Some(src_for_idx),
+                    Some(idx),
+                    line,
+                    Some(col),
+                    Disposition::Rejected,
+                    format!(
+                        "uses crate `{name}` from {root_prose}, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
+                    ),
+                    Some(format!(
+                        "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
+                    )),
+                ));
+            }
+        }
+    }
+}
+
 pub fn migrate(input: Input, mode: Mode) -> Migration {
     migrate_inner(input, mode, 0)
 }
@@ -1259,13 +1335,18 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     for (name, sub_root) in &eligible_nested {
         let mut sub_files = Vec::new();
         for file in &files {
-            if let Ok(rel) = file.strip_prefix(sub_root)
-                && let Some(text) = texts.get(file)
-            {
-                sub_files.push(SourceFile {
-                    path: rel.to_path_buf(),
-                    text: text.clone(),
-                });
+            if let Ok(rel) = file.strip_prefix(sub_root) {
+                let text = if extension(file) == Some("antt") {
+                    texts.get(file).cloned()
+                } else {
+                    texts.remove(file)
+                };
+                if let Some(text) = text {
+                    sub_files.push(SourceFile {
+                        path: rel.to_path_buf(),
+                        text,
+                    });
+                }
             }
         }
         nested_inputs.insert(name.clone(), sub_files);
@@ -1403,49 +1484,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     mode,
                     job.inherited_dialect,
                 );
-                if !crates.is_empty() {
-                    let src_for_idx = src_opt.as_deref().unwrap_or(conv.rust.as_str());
-                    let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
-                    let mut lazy_idx: Option<convert::LineIndex> = None;
-                    for (name, root) in &crates {
-                        let local = conv.module_refs.iter().any(|mref| match mref {
-                            ModuleRef::Standard { display_path, .. }
-                            | ModuleRef::ExplicitPath { display_path, .. }
-                            | ModuleRef::ConditionalPaths { display_path, .. } => {
-                                display_path.first().map(String::as_str) == Some(name.as_str())
-                            }
-                            ModuleRef::InlinePathDir { .. } => false,
-                        });
-                        if !local
-                            && let Some((line, col)) =
-                                convert::path_root_location(src_for_idx, name)
-                        {
-                            if eligible_nested.contains_key(name) {
-                                local_nested.push(name.clone());
-                            } else {
-                                let idx = lazy_idx
-                                    .get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
-                                let root_slash = slash(root);
-                                let root_dir = format!("{root_slash}/");
-                                let root_prose = md_prose_path(&root_dir);
-                                let root_code = md_code_span(&root_dir);
-                                conv.findings.push(convert::Finding::at_line(
-                                    Some(src_for_idx),
-                                    Some(idx),
-                                    line,
-                                    Some(col),
-                                    Disposition::Rejected,
-                                    format!(
-                                        "uses crate `{name}` from {root_prose}, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
-                                    ),
-                                    Some(format!(
-                                        "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
-                                    )),
-                                ));
-                            }
-                        }
-                    }
-                }
+                check_nested_crate_refs(
+                    &mut conv,
+                    src_opt.as_deref(),
+                    &crates,
+                    &eligible_nested,
+                    &mut local_nested,
+                );
                 (conv, src_opt)
             }
             Err(error) => (unreadable_source(&error), None),
@@ -1479,16 +1524,26 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
 
     #[cfg(not(target_arch = "wasm32"))]
     let job_results: Vec<(PendingFile, Vec<String>)> = {
-        let total_bytes: usize = jobs
-            .iter()
-            .map(|j| j.source.as_ref().map_or(0, String::len))
-            .sum();
+        let mut total_bytes = 0usize;
+        let mut max_bytes = 0usize;
+        for j in &jobs {
+            let len = j.source.as_ref().map_or(0, String::len);
+            total_bytes += len;
+            if len > max_bytes {
+                max_bytes = len;
+            }
+        }
         let avail = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(1);
-        let parallel = jobs.len() >= 4 && (jobs.len() >= 20 || total_bytes >= 64_000) && avail > 1;
+        let rest_bytes = total_bytes.saturating_sub(max_bytes);
+        let parallel = jobs.len() >= 4
+            && (jobs.len() >= 20 || (total_bytes >= 64_000 && rest_bytes >= 16_384))
+            && avail > 1;
         if parallel {
-            let workers = (total_bytes / 32_768)
+            // Size workers to non-dominant work so skewed crates (one large file
+            // + a few small modules) do not spawn unnecessary threads/arenas.
+            let workers = (1 + rest_bytes / 32_768)
                 .clamp(2, avail.min(8))
                 .min(jobs.len());
             // Longest-processing-time-first work queue for balanced multi-core scaling
@@ -1604,52 +1659,15 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             let (mut conv, src_opt) = convert::convert_owned_with_dialect(
                                 source, false, false, mode, false,
                             );
-                            if !crates.is_empty() {
-                                let src_for_idx = src_opt.as_deref().unwrap_or(conv.rust.as_str());
-                                let src_for_idx =
-                                    src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
-                                let mut lazy_idx: Option<convert::LineIndex> = None;
-                                for (name, root) in &crates {
-                                    let local = conv.module_refs.iter().any(|mref| match mref {
-                                        ModuleRef::Standard { display_path, .. }
-                                        | ModuleRef::ExplicitPath { display_path, .. }
-                                        | ModuleRef::ConditionalPaths { display_path, .. } => {
-                                            display_path.first().map(String::as_str)
-                                                == Some(name.as_str())
-                                        }
-                                        ModuleRef::InlinePathDir { .. } => false,
-                                    });
-                                    if !local
-                                        && let Some((line, col)) =
-                                            convert::path_root_location(src_for_idx, name)
-                                    {
-                                        if eligible_nested.contains_key(name) {
-                                            referenced_nested.insert(name.clone());
-                                        } else {
-                                            let idx = lazy_idx.get_or_insert_with(|| {
-                                                convert::LineIndex::new(src_for_idx)
-                                            });
-                                            let root_slash = slash(root);
-                                            let root_dir = format!("{root_slash}/");
-                                            let root_prose = md_prose_path(&root_dir);
-                                            let root_code = md_code_span(&root_dir);
-                                            conv.findings.push(convert::Finding::at_line(
-                                                Some(src_for_idx),
-                                                Some(idx),
-                                                line,
-                                                Some(col),
-                                                Disposition::Rejected,
-                                                format!(
-                                                    "uses crate `{name}` from {root_prose}, a separate crate UnRattle does not convert as a dependency; convert it on its own and add it to Cargo.toml as a path dependency."
-                                                ),
-                                                Some(format!(
-                                                    "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
-                                                )),
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
+                            let mut local_nested = Vec::new();
+                            check_nested_crate_refs(
+                                &mut conv,
+                                src_opt.as_deref(),
+                                &crates,
+                                &eligible_nested,
+                                &mut local_nested,
+                            );
+                            referenced_nested.extend(local_nested);
                             (conv, src_opt)
                         }
                         Err(error) => (unreadable_source(&error), None),
@@ -2788,15 +2806,18 @@ fn analyze_build_bazel(
         let trimmed = code.trim_start();
 
         // Update rule context before inspecting attributes on this line if the
-        // rule call opens on this line.
+        // rule call opens on this line. Track whether `errors_test(` opened on
+        // this line even if its closing `)` is on the same line.
         let mut next_rule = current_rule.clone();
         let mut next_depth = paren_depth;
-        update_bazel_rule_state(code, &mut next_rule, &mut next_depth);
+        let saw_errors_test_on_line =
+            update_bazel_rule_state(code, &mut next_rule, &mut next_depth);
 
-        let in_errors_test = current_rule
-            .as_ref()
-            .or(next_rule.as_ref())
-            .is_some_and(|(name, _)| name == "errors_test");
+        let in_errors_test = saw_errors_test_on_line
+            || current_rule
+                .as_ref()
+                .or(next_rule.as_ref())
+                .is_some_and(|(name, _)| name == "errors_test");
 
         if !in_errors_test {
             let clauses = bazel_line_clauses(trimmed);
@@ -2809,6 +2830,13 @@ fn analyze_build_bazel(
                 {
                     let start_line = index + 1;
                     let mut list = value.trim().to_owned();
+                    while list.is_empty() && index + 1 < lines.len() {
+                        consumed_multiline = true;
+                        index += 1;
+                        let next_code = bazel_strip_comment(lines[index]);
+                        update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
+                        list = next_code.trim().to_owned();
+                    }
                     if list.starts_with('[') && !list.contains(']') {
                         consumed_multiline = true;
                         while index + 1 < lines.len() {
@@ -2840,7 +2868,17 @@ fn analyze_build_bazel(
                 {
                     let line_no = index + 1;
                     let col_no = bazel_clause_col(raw_line, "crate_edition");
-                    match parse_cargo_edition(value) {
+                    let mut ed_val = value.trim().to_owned();
+                    if !consumed_multiline && ed_val.is_empty() {
+                        consumed_multiline = true;
+                        while ed_val.is_empty() && index + 1 < lines.len() {
+                            index += 1;
+                            let next_code = bazel_strip_comment(lines[index]);
+                            update_bazel_rule_state(next_code, &mut next_rule, &mut next_depth);
+                            ed_val = next_code.trim().to_owned();
+                        }
+                    }
+                    match parse_cargo_edition(&ed_val) {
                         Some(ed) => {
                             if let Some(prev) = saw_edition
                                 && prev != ed
@@ -2972,11 +3010,12 @@ fn update_bazel_rule_state(
     code: &str,
     current_rule: &mut Option<(String, usize)>,
     paren_depth: &mut usize,
-) {
+) -> bool {
     let bytes = code.as_bytes();
     let mut i = 0;
     let mut quote: Option<u8> = None;
     let mut escaped = false;
+    let mut saw_errors_test = false;
     while i < bytes.len() {
         let b = bytes[i];
         if let Some(q) = quote {
@@ -3024,16 +3063,20 @@ fn update_bazel_rule_state(
                     && current_rule.is_none()
                     && !matches!(ident, "load" | "glob")
                 {
+                    if ident == "errors_test" {
+                        saw_errors_test = true;
+                    }
                     *current_rule = Some((ident.to_owned(), *paren_depth));
                 }
             }
             _ => i += 1,
         }
     }
+    saw_errors_test
 }
 
 fn parse_cargo_edition(raw: &str) -> Option<&'static str> {
-    let trimmed = raw.trim().trim_end_matches(',').trim();
+    let trimmed = raw.trim().trim_end_matches([',', ')', ' ', '\t']);
     let unquoted = trimmed
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
@@ -3052,7 +3095,7 @@ fn parse_cargo_edition(raw: &str) -> Option<&'static str> {
 }
 
 fn resolve_bazel_deps(raw: &str, local_crates: &BTreeSet<String>) -> Option<Vec<String>> {
-    let trimmed = raw.trim().trim_end_matches(',').trim();
+    let trimmed = raw.trim().trim_end_matches([',', ')', ' ', '\t']);
     let inner = trimmed
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))?;
@@ -3704,6 +3747,160 @@ errors_test(
         assert!(
             !md_path_bt.contains("Place `missing`mod.rs`"),
             "must not emit unescaped single-backtick span around path with backticks: {md_path_bt}"
+        );
+    }
+
+    #[test]
+    fn bazel_multiline_closing_paren_newlines_and_single_line_errors_test() {
+        let none = BTreeSet::new();
+        // Multi-line deps with comments and `])` on the closing line, plus `crate_edition = "2021")`.
+        let bazel_close_paren = r#"
+program_test(
+    name = "multi_close",
+    deps = [
+        # standard library
+        "//library/std", # inline comment
+    ])
+rattle_library(
+    name = "ed_close",
+    deps = ["//library/core"],
+    crate_edition = "2021")
+errors_test(name = "single_line_err", deps = [":unknown_dep"], debug_assertions = False)
+"#;
+        let analyzed = super::analyze_build_bazel(Some(bazel_close_paren), false, &none);
+        assert_eq!(analyzed.edition, "2021");
+        assert!(
+            !analyzed
+                .findings
+                .iter()
+                .any(|(_, _, d, _, _)| *d == Disposition::Rejected),
+            "{:?}",
+            analyzed.findings
+        );
+
+        // Value starting on the next line after `deps =` and `crate_edition =`.
+        let bazel_next_line = r#"
+rattle_library(
+    name = "next_line",
+    deps =
+        # comment before list
+        [
+            "//library/std",
+        ],
+    crate_edition =
+        # comment before edition
+        "2021",
+)
+"#;
+        let analyzed2 = super::analyze_build_bazel(Some(bazel_next_line), false, &none);
+        assert_eq!(analyzed2.edition, "2021");
+        assert!(
+            !analyzed2
+                .findings
+                .iter()
+                .any(|(_, _, d, _, _)| *d == Disposition::Rejected),
+            "{:?}",
+            analyzed2.findings
+        );
+    }
+
+    #[test]
+    fn complex_path_graphs_parent_traversal_windows_sep_unicode_spaces_and_inline_mods() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::Mode;
+        use std::path::PathBuf;
+
+        // Valid complex #[path] graph: nested subdirs, ../ sibling inside crate root,
+        // unicode + space paths, raw string #[path = r#"..."#], and inline mod with nested
+        // block comments and raw strings.
+        let ok = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok(r##"
+mod sub;
+#[path = "子目录/模块 名称.rs"]
+mod unicode_space;
+mod inline_box {
+    /* outer /* nested */ comment */
+    pub const S: &str = r#"mod fake; #[path = "../escape.rs"]"#;
+    #[path = r#"../shared/table.in"#]
+    pub mod table;
+}
+fn main() {
+    let _ = (sub::sibling::V, unicode_space::U, inline_box::S, inline_box::table::T);
+}
+"##
+                        .into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/sub/mod.rs"),
+                        text: Ok("#[path = \"../sibling.rs\"]\npub mod sibling;\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/sibling.rs"),
+                        text: Ok("pub const V: u8 = 1;\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/子目录/模块 名称.rs"),
+                        text: Ok("pub const U: u8 = 2;\n".into()),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/shared/table.in"),
+                        text: Ok("pub const T: u8 = 3;\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "complex_paths".into(),
+            },
+            Mode::Strict,
+        );
+        assert!(ok.write, "{}", ok.report);
+
+        // Escaping `../../outside.rs` and Windows backslash `sub\\a.rs` / `r"sub\a.rs"` must reject.
+        let bad = migrate(
+            Input {
+                directory: true,
+                files: vec![
+                    SourceFile {
+                        path: PathBuf::from("src/main.rs"),
+                        text: Ok(
+                            "mod sub;\n#[path = \"sub\\\\win.rs\"]\nmod win1;\n#[path = r\"sub\\win.rs\"]\nmod win2;\nfn main() {}\n"
+                                .into(),
+                        ),
+                    },
+                    SourceFile {
+                        path: PathBuf::from("src/sub/mod.rs"),
+                        text: Ok("#[path = \"../../outside.rs\"]\nmod esc;\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "bad_paths".into(),
+            },
+            Mode::Audit,
+        );
+        let rejected_msgs: Vec<&str> = bad
+            .entries
+            .iter()
+            .filter(|e| e.label == "rejected")
+            .map(|e| e.message.as_str())
+            .collect();
+        assert_eq!(rejected_msgs.len(), 3, "{rejected_msgs:?}");
+        assert!(
+            rejected_msgs
+                .iter()
+                .any(|m| m.contains("escapes the crate source root")),
+            "{rejected_msgs:?}"
+        );
+        assert_eq!(
+            rejected_msgs
+                .iter()
+                .filter(|m| m.contains("relative path inside the crate source root"))
+                .count(),
+            2,
+            "{rejected_msgs:?}"
         );
     }
 }
