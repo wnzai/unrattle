@@ -151,9 +151,10 @@ jobs:
           cat > release-notes.tmpl <<'NOTES'
           ### What changed
 
-          - **GitHub mid-transfer drop & proxy tunnel failure hardening:** always fail when `curl` exits non-zero even if partial bytes or proxy `200 Connection Established` headers were already buffered, and reject orphan interim/proxy headers in `parse_http_response`, preventing mid-transfer drops during GitHub `/tree/` or `/blob/` imports from silently converting empty or truncated files.
-          - **Actionable next-step guidance on network & proxy failures:** include clear recovery steps (`Next: check your network or proxy (HTTPS_PROXY) settings and retry, or convert a local checkout.`) on GitHub request, proxy, timeout, and archive download failures without creating partial output projects.
-          - **Regression tests:** added mock-server and parser tests in `src/github.rs` covering orphan proxy/interim headers, mid-transfer truncated bodies, timeouts, and `/tree/` raw-download disconnects.
+          - **Shell-safe quoting in CLI hints:** quoted `MIGRATION.md` and output paths consistently across `convert --run`, `--audit`, `--out`, Cargo retry hints, missing-Cargo hints, batch output, and `unrattle new`, so paths with spaces, Unicode/Chinese characters, or single quotes can be pasted directly into a shell.
+          - **Playground report ZIP naming:** blocked and `--audit` report-only downloads now use `<name>-migration-report.zip` (instead of `<name>-rs.zip`), while runnable Cargo project downloads remain `<name>-rs.zip`.
+          - **Engine RSS & WASM size optimization (#71):** reduced WebAssembly bundle size and CLI/WASM peak memory usage, hardened JS prototype-key and ZIP/parser boundaries, and expanded CLI/WASM parity tests.
+          - **ZIP/folder import hardening & Playground UX (#69, #70):** hardened archive path/case-collision/zip-bomb checks across all 8 languages, added the import summary banner and diagnostic quick-stepper, and refreshed documented WASM and archive sizes.
 
           ### First-time manual upgrade from `v0.1.0`–`v0.6.3`
 

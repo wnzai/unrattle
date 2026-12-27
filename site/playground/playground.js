@@ -1772,9 +1772,10 @@ async function main() {
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
-    const root = `${safeArchiveRoot(state.name)}-rs`;
+    const isCargoProject = Boolean(r.write && state.mode !== 'audit');
+    const root = `${safeArchiveRoot(state.name)}-${isCargoProject ? 'rs' : 'migration-report'}`;
     const entries = [[`${root}/MIGRATION.md`, r.report]];
-    if (r.write && state.mode !== 'audit') {
+    if (isCargoProject) {
       entries.push(
         [`${root}/Cargo.toml`, r.manifest],
         ...r.files.map(([p, rust]) => [`${root}/src/${p}`, rust]),

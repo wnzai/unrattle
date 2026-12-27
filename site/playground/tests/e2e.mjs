@@ -686,15 +686,34 @@ try {
     check(await js("!!document.querySelector('#status.bad') && document.querySelector('#out').textContent.includes('MIGRATION.md')"), lang + ' rejection');
     check(await js("document.querySelector('#download').textContent") === reportDownloadLabels[lang], lang + ' blocked download button says report ZIP');
     if (lang === 'en') {
-      const reportZip = path.join(download, 'contract-rs.zip');
+      const reportZip = path.join(download, 'contract-migration-report.zip');
+      const wrongZip = path.join(download, 'contract-rs.zip');
       fs.rmSync(reportZip, { force: true });
+      fs.rmSync(wrongZip, { force: true });
       await js("document.querySelector('#download').click()");
       for (let t = 0; t < 50 && !fs.existsSync(reportZip); t++) await sleep(100);
-      check(fs.existsSync(reportZip), 'en blocked state downloads contract-rs.zip');
+      check(fs.existsSync(reportZip) && !fs.existsSync(wrongZip), 'en blocked state downloads contract-migration-report.zip (not contract-rs.zip)');
       const reportUnpacked = path.join(download, 'contract-report-unpacked');
       fs.rmSync(reportUnpacked, { recursive: true, force: true });
       check(spawnSync('unzip', ['-q', reportZip, '-d', reportUnpacked]).status === 0, 'unpack blocked report ZIP');
-      check(JSON.stringify(fs.readdirSync(path.join(reportUnpacked, 'contract-rs')).sort()) === '["MIGRATION.md"]', 'blocked report ZIP contains only MIGRATION.md');
+      check(JSON.stringify(fs.readdirSync(path.join(reportUnpacked, 'contract-migration-report')).sort()) === '["MIGRATION.md"]', 'blocked report ZIP contains only contract-migration-report/MIGRATION.md');
+
+      // Audit mode on a convertible example also downloads <name>-migration-report.zip.
+      await js("document.querySelector('#example').value='upstream/word_frequency'; document.querySelector('#example').dispatchEvent(new Event('change'))");
+      await js("document.querySelector('[value=audit]').click()");
+      check(await js("document.querySelector('#download').textContent") === reportDownloadLabels[lang], 'en audit download button says report ZIP');
+      const auditZip = path.join(download, 'word_frequency-migration-report.zip');
+      const auditWrongZip = path.join(download, 'word_frequency-rs.zip');
+      fs.rmSync(auditZip, { force: true });
+      fs.rmSync(auditWrongZip, { force: true });
+      await js("document.querySelector('#download').click()");
+      for (let t = 0; t < 50 && !fs.existsSync(auditZip); t++) await sleep(100);
+      check(fs.existsSync(auditZip) && !fs.existsSync(auditWrongZip), 'en audit mode downloads word_frequency-migration-report.zip');
+      const auditUnpacked = path.join(download, 'wf-audit-report-unpacked');
+      fs.rmSync(auditUnpacked, { recursive: true, force: true });
+      check(spawnSync('unzip', ['-q', auditZip, '-d', auditUnpacked]).status === 0, 'unpack audit report ZIP');
+      check(JSON.stringify(fs.readdirSync(path.join(auditUnpacked, 'word_frequency-migration-report')).sort()) === '["MIGRATION.md"]', 'audit report ZIP contains only word_frequency-migration-report/MIGRATION.md');
+      await js("document.querySelector('[value=strict]').click()");
     }
     if (lang !== 'en') {
       const localized = () => js(`!(/source file|blocked|requiring review|project issue|Nothing would|No Rust|Audit report|Converted\\./i.test(

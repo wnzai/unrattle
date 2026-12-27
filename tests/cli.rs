@@ -2910,3 +2910,165 @@ fn symlinked_subdir_loop_and_broken_source_symlink_report_location_and_next_step
     );
     assert!(!broken_out.exists(), "broken symlink must not write out");
 }
+
+#[test]
+fn cli_hints_shell_quote_paths_with_spaces_unicode_and_single_quotes() {
+    let tmp = Scratch::new();
+    let arg = std::ffi::OsStr::new;
+
+    let cases = [("a b", "c 1"), ("中文 目录", "项目 1"), ("it's dir", "c'1")];
+
+    for (parent_name, crate_name) in cases {
+        let parent = tmp.0.join(parent_name);
+        fs::create_dir_all(&parent).unwrap();
+
+        // 1. `unrattle new <name>` quotes both the created src dir and the Next command.
+        let created = unrattle(&[arg("new"), arg(crate_name)], &parent);
+        success(created.clone());
+        let created_out = String::from_utf8_lossy(&created.stdout);
+        let q_crate = format!("'{}'", crate_name.replace('\'', "'\\''"));
+        let q_crate_src = format!("'{}/src/'", crate_name.replace('\'', "'\\''"));
+        assert!(
+            created_out.contains(&format!(
+                "Wrote an example Rattle crate to {q_crate_src}. Next:"
+            )) && created_out.contains(&format!("unrattle convert {q_crate} --run")),
+            "new output for ({parent_name}, {crate_name}): {created_out}"
+        );
+
+        // 2. `unrattle convert <abs_dir> --run` quotes BOTH output dir and MIGRATION.md path.
+        let input_abs = parent.join(crate_name);
+        let expected_out = parent.join(format!("{crate_name}-rs"));
+        let expected_out_slash = expected_out.to_string_lossy().replace('\\', "/");
+        let q_out = format!("'{}'", expected_out_slash.replace('\'', "'\\''"));
+        let q_report = format!(
+            "'{}'",
+            format!("{expected_out_slash}/MIGRATION.md").replace('\'', "'\\''")
+        );
+        let run = unrattle(
+            &[arg("convert"), input_abs.as_os_str(), arg("--run")],
+            &parent,
+        );
+        success(run.clone());
+        let run_err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run_err.contains(&format!("Wrote {q_out}."))
+                && run_err.contains(&format!("Next: edit in {q_out} or review {q_report}")),
+            "convert --run stderr for ({parent_name}, {crate_name}): {run_err}"
+        );
+
+        #[cfg(unix)]
+        {
+            let check_shell = Command::new("sh")
+                .args(["-c", &format!("test -d {q_out} && test -f {q_report}")])
+                .status()
+                .unwrap();
+            assert!(
+                check_shell.success(),
+                "quoted paths must paste directly into sh: {q_out} / {q_report}"
+            );
+        }
+
+        // 3. `unrattle convert <dir> --out <explicit_dir>` quotes both Wrote and Next cd path.
+        let explicit_out = parent.join(format!("{crate_name} out"));
+        let explicit_slash = explicit_out.to_string_lossy().replace('\\', "/");
+        let q_explicit = format!("'{}'", explicit_slash.replace('\'', "'\\''"));
+        let conv = unrattle(
+            &[
+                arg("convert"),
+                input_abs.as_os_str(),
+                arg("--out"),
+                explicit_out.as_os_str(),
+            ],
+            &parent,
+        );
+        success(conv.clone());
+        let conv_out = String::from_utf8_lossy(&conv.stdout);
+        assert!(
+            conv_out.contains(&format!("Wrote {q_explicit}."))
+                && conv_out.contains(&format!("Next: cd {q_explicit} && cargo run")),
+            "convert --out stdout: {conv_out}"
+        );
+
+        // 4. `--audit` quotes the written MIGRATION.md path.
+        let audit_out = parent.join(format!("{crate_name} audit"));
+        let audit_slash = audit_out.to_string_lossy().replace('\\', "/");
+        let q_audit_report = format!(
+            "'{}'",
+            format!("{audit_slash}/MIGRATION.md").replace('\'', "'\\''")
+        );
+        let audited = unrattle(
+            &[
+                arg("convert"),
+                input_abs.as_os_str(),
+                arg("--out"),
+                audit_out.as_os_str(),
+                arg("--audit"),
+            ],
+            &parent,
+        );
+        success(audited.clone());
+        let audit_stdout = String::from_utf8_lossy(&audited.stdout);
+        assert!(
+            audit_stdout.contains(&format!("Wrote {q_audit_report}.")),
+            "audit stdout: {audit_stdout}"
+        );
+
+        // 5. Cargo failure quotes the MIGRATION.md path in the retry hint and cd path in Next.
+        let bad_file = parent.join(format!("{crate_name} bad.rt"));
+        fs::write(
+            &bad_file,
+            "#![dialect(Rust)]\nfn main() { missing_fn(); }\n",
+        )
+        .unwrap();
+        let bad_out = parent.join(format!("{crate_name} bad-rs"));
+        let bad_slash = bad_out.to_string_lossy().replace('\\', "/");
+        let q_bad_out = format!("'{}'", bad_slash.replace('\'', "'\\''"));
+        let q_bad_report = format!(
+            "'{}'",
+            format!("{bad_slash}/MIGRATION.md").replace('\'', "'\\''")
+        );
+        let bad_check = unrattle(
+            &[
+                arg("convert"),
+                bad_file.as_os_str(),
+                arg("--out"),
+                bad_out.as_os_str(),
+                arg("--check"),
+            ],
+            &parent,
+        );
+        assert_eq!(bad_check.status.code(), Some(1));
+        let bad_err = String::from_utf8_lossy(&bad_check.stderr);
+        assert!(
+            bad_err.contains(&format!(
+                "Review the Cargo diagnostics above and {q_bad_report} before retrying."
+            )) && bad_err.contains(&format!("Wrote {q_bad_out}."))
+                && bad_err.contains(&format!("Next: cd {q_bad_out} && cargo run")),
+            "failed cargo check stderr: {bad_err}"
+        );
+
+        // 6. Missing Cargo hint quotes both the Wrote path and the follow-up cd command.
+        let no_cargo_out = parent.join(format!("{crate_name} nocargo-rs"));
+        let no_cargo_slash = no_cargo_out.to_string_lossy().replace('\\', "/");
+        let q_no_cargo = format!("'{}'", no_cargo_slash.replace('\'', "'\\''"));
+        let no_cargo = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                arg("convert"),
+                input_abs.as_os_str(),
+                arg("--out"),
+                no_cargo_out.as_os_str(),
+                arg("--run"),
+            ])
+            .current_dir(&parent)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert_eq!(no_cargo.status.code(), Some(1));
+        let no_cargo_err = String::from_utf8_lossy(&no_cargo.stderr);
+        assert!(
+            no_cargo_err.contains(&format!("Conversion complete. Wrote {q_no_cargo}."))
+                && no_cargo_err.contains(&format!("  cd {q_no_cargo} && cargo run")),
+            "missing cargo stderr: {no_cargo_err}"
+        );
+    }
+}

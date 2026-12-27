@@ -4,6 +4,30 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.21] - 2026-12-28
+
+### Fixed
+
+- **CLI shell quoting for all copy-pasteable paths (`src/main.rs`):**
+  - Quoted the `MIGRATION.md` path in `convert --run` (`Next: edit in <dir> or review <dir/MIGRATION.md>`), `--audit`, `Wrote ...` summaries, Cargo failure retry hints, missing-Cargo hints, batch summaries, and `unrattle new` output using `shell_quote`, so paths containing spaces, non-ASCII/Chinese characters, or single quotes can be pasted directly into a shell.
+  - Added unit and CLI integration regression tests verifying shell-safe quoting across spaces, Chinese characters, and single quotes.
+- **Playground blocked & audit report ZIP filename (`site/playground/playground.js`):**
+  - Named report-only ZIP downloads `<name>-migration-report.zip` (containing `<name>-migration-report/MIGRATION.md`) when conversion is blocked or run in `--audit` mode, while keeping runnable Cargo project downloads as `<name>-rs.zip`.
+  - Updated headless Chrome E2E coverage to assert `<name>-migration-report.zip` in both blocked and audit states.
+- **ZIP/folder import boundary hardening & Playground workflow UX (#69):**
+  - Normalized Windows backslash (`\`) separators inside ZIP archives, rejected path traversal, absolute/UNC paths, drive letters, control characters, reserved Windows device names, and deeply nested paths (`> 32` segments), and distinguished exact duplicates from case-colliding entries across ZIP and folder imports.
+  - Hardened deflate zip-bomb bounds, EOCD tail scanning, ZIP64 sentinel rejection, `__MACOSX`/hidden/wrapper-folder stripping, and unsaved draft preservation on cancelled/failed imports across all 8 languages.
+  - Added the dismissible `#import-banner` summary and Prev/Next diagnostic quick-stepper inside `#source-jump-bar`, plus multi-viewport contrast and line-highlight alignment polish.
+- **ZIP/JS boundary hardening & parity expansion (#71):**
+  - Hardened `Object.hasOwn` lookups against prototype-key names in Playground URL hashes and file chips, resolved multi-crate draft/attributed `use`/`extern crate`/vertical-tab anchor edge cases, and expanded CLI ↔ WASM parity and cross-validation tests.
+
+### Changed
+
+- **Engine RSS & WASM size optimization (#71):**
+  - Optimized conversion memory footprint and WebAssembly bundle size, reducing `unrattle_wasm_bg.wasm` substantially from prior releases while keeping CLI and WASM outputs byte-identical.
+- **Release & WASM size documentation calibration (#70, v0.6.21):**
+  - Updated documented WASM raw/gzip/JS sizes across all 8 READMEs, website pages, and banners to match the measured CI build output.
+
 ## [0.6.20] - 2026-12-27
 
 ### Fixed
@@ -316,7 +340,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.20...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.21...HEAD
+[0.6.21]: https://github.com/wnzai/unrattle/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/wnzai/unrattle/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/wnzai/unrattle/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/wnzai/unrattle/compare/v0.6.17...v0.6.18

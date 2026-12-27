@@ -211,9 +211,10 @@ fn run() -> Result<bool, Failure> {
 }
 
 fn shell_quote(path: &str) -> String {
-    if path
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+    if !path.is_empty()
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
     {
         path.to_owned()
     } else {
@@ -233,9 +234,10 @@ fn check_cargo_available() -> bool {
 
 fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<&str>) {
     let path = slash(out_dir);
+    let quoted_out = shell_quote(&path);
     let next_dir = match example_subcrate {
         Some(sub) => slash(&out_dir.join(sub)),
-        None => path.clone(),
+        None => path,
     };
     let shown = shell_quote(&next_dir);
     let next_cmd = if cmd == "check" {
@@ -243,7 +245,7 @@ fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<
     } else {
         "cargo run"
     };
-    eprintln!("Conversion complete. Wrote {path}.");
+    eprintln!("Conversion complete. Wrote {quoted_out}.");
     eprintln!("Cargo is not available (no working Rust toolchain found).");
     eprintln!("Install Rust with:");
     eprintln!("  curl https://sh.rustup.rs -sSf | sh");
@@ -584,13 +586,13 @@ fn migrate_single_input(
             print_convert_json(&migration, out, mode, None);
         } else if !opts.quiet {
             let readiness = migration.readiness_counts();
+            let report = shell_quote(&slash(&out.join("MIGRATION.md")));
             println!(
-                "{} Readiness: {}% ({} blocker(s), {} review item(s)). Wrote {}.",
+                "{} Readiness: {}% ({} blocker(s), {} review item(s)). Wrote {report}.",
                 migration.summary,
                 readiness.convertible_pct,
                 readiness.blocker_items,
                 readiness.review_items,
-                slash(&out.join("MIGRATION.md"))
             );
         }
         return Ok(true);
@@ -598,6 +600,8 @@ fn migrate_single_input(
     let mut ok = true;
     let mut status = String::new();
     let mut cargo_ok = None;
+    let path = slash(out);
+    let shown = shell_quote(&path);
     if let Some(cmd) = action {
         if !check_cargo_available() {
             if opts.json {
@@ -615,14 +619,14 @@ fn migrate_single_input(
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
-                .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
+                .map_err(|e| Failure(format!("Wrote {shown}. cargo {cmd}: {e}")))?
                 .success()
         } else {
             Command::new("cargo")
                 .args([cmd, "--quiet", "--offline"])
                 .current_dir(out)
                 .status()
-                .map_err(|e| Failure(format!("Wrote {}. cargo {cmd}: {e}", slash(out))))?
+                .map_err(|e| Failure(format!("Wrote {shown}. cargo {cmd}: {e}")))?
                 .success()
         };
         cargo_ok = Some(ok);
@@ -632,20 +636,19 @@ fn migrate_single_input(
         print_convert_json(&migration, out, mode, cargo_ok);
         return Ok(ok);
     }
+    let report = shell_quote(&slash(&out.join("MIGRATION.md")));
     if !ok {
-        eprintln!("Review the Cargo diagnostics above and MIGRATION.md before retrying.");
+        eprintln!("Review the Cargo diagnostics above and {report} before retrying.");
     }
     if !opts.quiet {
         let readiness = migration.readiness_counts();
-        let path = slash(out);
-        let shown = shell_quote(&path);
         let next = if action == Some("run") && ok {
-            format!(" Next: edit in {shown} or review {path}/MIGRATION.md")
+            format!(" Next: edit in {shown} or review {report}")
         } else {
             format!(" Next: cd {shown} && cargo run")
         };
         let summary = format!(
-            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {path}.{status}{next}",
+            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {shown}.{status}{next}",
             migration.files.len(),
             readiness.convertible_pct,
             readiness.review_items,
@@ -1506,7 +1509,7 @@ fn migrate_source_tree<S: SourceTree>(
             .map_err(|e| out_io_failure(out, e))?;
         stage.commit().map_err(|e| out_io_failure(out, e))?;
         if emit_text {
-            println!("{footer} Wrote {}.", slash(out));
+            println!("{footer} Wrote {}.", shell_quote(&slash(out)));
         }
     } else if emit_text {
         println!("{footer} No projects written.");
@@ -1760,7 +1763,8 @@ fn new_example(dir: &Path) -> Result<(), Failure> {
     stage.commit().map_err(fail)?;
     let shown = slash(dir);
     let quoted = shell_quote(&shown);
-    println!("Wrote an example Rattle crate to {shown}/src/. Next:");
+    let quoted_src = shell_quote(&format!("{}/", slash(&dir.join("src"))));
+    println!("Wrote an example Rattle crate to {quoted_src}. Next:");
     println!("  unrattle convert {quoted} --run");
     Ok(())
 }
@@ -2340,5 +2344,27 @@ mod archive_tests {
         assert!(ok);
         assert!(out.join("src/main.rs").is_file());
         assert!(out.join("src/util.rs").is_file());
+    }
+
+    #[test]
+    fn shell_quote_handles_safe_and_special_paths() {
+        assert_eq!(shell_quote("hello-rs"), "hello-rs");
+        assert_eq!(
+            shell_quote("hello-rs/MIGRATION.md"),
+            "hello-rs/MIGRATION.md"
+        );
+        assert_eq!(shell_quote(""), "''");
+        assert_eq!(
+            shell_quote("/tmp/a b/c 1-rs/MIGRATION.md"),
+            "'/tmp/a b/c 1-rs/MIGRATION.md'"
+        );
+        assert_eq!(
+            shell_quote("/tmp/中文/项目 1-rs/MIGRATION.md"),
+            "'/tmp/中文/项目 1-rs/MIGRATION.md'"
+        );
+        assert_eq!(
+            shell_quote("/tmp/it's/c'1-rs/MIGRATION.md"),
+            "'/tmp/it'\\''s/c'\\''1-rs/MIGRATION.md'"
+        );
     }
 }
