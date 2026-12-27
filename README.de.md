@@ -123,7 +123,7 @@ Bearbeite links Rattle-Code. Rechts aktualisieren sich Rust, `MIGRATION.md` und 
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux x86_64 (Rust 1.88) · aktuelles Release · `unrattle_wasm_bg.wasm` · 640,311 B → **223 KB** (223,267 B, gzip -9) + 2,776 B JS
+- Linux x86_64 (Rust 1.88) · aktuelles Release · `unrattle_wasm_bg.wasm` · 640,466 B → **223 KB** (223,392 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - Bericht, `Cargo.toml` und Quelltexte stimmen in allen drei Modi Byte für Byte mit der CLI überein. Geprüft wurden 201/201 Durchläufe mit allen Testdaten in der CI und 2,070/2,070 mit den 690 ursprünglichen Crates.
 

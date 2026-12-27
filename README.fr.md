@@ -123,7 +123,7 @@ Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` e
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux x86_64 (Rust 1.88) · version actuelle · `unrattle_wasm_bg.wasm` · 640,311 B → **223 KB** (223,267 B, gzip -9) + 2,776 B JS
+- Linux x86_64 (Rust 1.88) · version actuelle · `unrattle_wasm_bg.wasm` · 640,466 B → **223 KB** (223,392 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - Le rapport, `Cargo.toml` et les sources sont identiques à ceux de la CLI à l’octet près dans les trois modes. Résultats sur tous les cas de CI : 201/201 exécutions, et sur les 690 crates d’origine : 2,070/2,070.
 

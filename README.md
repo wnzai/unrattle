@@ -133,7 +133,7 @@ Baseline measured on Apple M5, headless Chrome, against the deployed build:
 
 | | |
 | --- | --- |
-| WebAssembly size | Linux x86_64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 640,311 B → **223 KB** (223,267 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | Linux x86_64 (Rust 1.88) · current release · `unrattle_wasm_bg.wasm` · 640,466 B → **223 KB** (223,392 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 201/201 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 
