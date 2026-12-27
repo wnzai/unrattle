@@ -36,6 +36,7 @@ const HELP: &str =
 Usage:
   unrattle [convert] <file-or-dir-or-GitHub-URL> [--out <dir>] [--check | --run] [--offline] [--quiet] [--json]
   unrattle convert <file-or-dir> --out <dir> [--checked | --audit] [--offline] [--quiet] [--json]
+  unrattle convert <file-or-dir> [--out <dir>] [--checked] [--check | --run] [--offline] [--quiet] [--json]
   unrattle new <dir>
   unrattle update [--check | --status | --enable | --disable | --skip <version> | --clear-skip] [--offline] [--json]
   unrattle check-update [--offline] [--json]
@@ -45,7 +46,8 @@ Usage:
 Commands:
   convert       Convert a .rt/.rs file, a Rattle crate directory (src/main.rt or src/lib.rt),
                 or a public HTTPS GitHub repository, /tree/<ref>/<dir>, or blob/raw .rt URL
-                into <dir>/Cargo.toml, <dir>/src/ and <dir>/MIGRATION.md.
+                into <dir>/Cargo.toml, <dir>/src/ and <dir>/MIGRATION.md. Pass --check or --run
+                (e.g. `unrattle convert <dir> --run`) to verify or execute the converted crate offline.
   new           Write a small example Rattle crate to <dir> to try the converter on.
   update        Check for a newer stable GitHub Release and print verified upgrade steps
                 (never installs silently). Use --disable / --skip <ver> / --status to manage
@@ -55,8 +57,9 @@ Commands:
   doctor        Check UnRattle version/updates and local Rust (1.88+), Cargo, and curl readiness.
 
 Convert options:
-  --check      Run cargo check offline after conversion.
-  --run        Run cargo run offline. Only use trusted code, including URLs.
+  --check      Run `cargo check --offline` after conversion.
+  --run        Run `cargo run --offline` on the converted crate (e.g. `unrattle convert <dir> --run`).
+               Only use trusted code, including URLs. Cannot be combined with --audit or --json.
   GitHub       Public HTTPS /tree/<ref>/<dir> and blob/raw .rt URLs fetch only needed
                files via GitHub API + raw.githubusercontent.com (set GITHUB_TOKEN to
                raise the 60/hr anonymous limit). Repository root URLs download a
@@ -75,7 +78,7 @@ Exit status:
   2  usage or input/output error
 
 Example:
-  unrattle new hello && unrattle hello --run";
+  unrattle new hello && unrattle convert hello --run";
 
 /// A failure that is not a conversion blocker: bad arguments, missing input, or I/O.
 #[derive(Debug)]

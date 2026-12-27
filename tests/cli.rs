@@ -2678,3 +2678,160 @@ fn cli_json_readiness_md_escapes_backticks_in_path_attribute_suggestions() {
         "unescaped backtick span leaked into readiness markdown: {stdout}"
     );
 }
+
+#[test]
+fn cli_help_documents_convert_run_clearly() {
+    let out = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    success(out.clone());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("unrattle convert <file-or-dir>") && stdout.contains("[--check | --run]"),
+        "expected `unrattle convert` usage to include `[--check | --run]`:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("unrattle convert <dir> --run"),
+        "expected `--help` to document `unrattle convert <dir> --run`:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("unrattle new hello && unrattle convert hello --run"),
+        "expected `--help` example to show `unrattle convert hello --run`:\n{stdout}"
+    );
+}
+
+#[test]
+fn adversarial_rattle_syntax_and_complex_paths_pass_clippy_and_test() {
+    let tmp = Scratch::new();
+    let crate_dir = tmp.0.join("adv_combo");
+    fs::create_dir_all(crate_dir.join("src/sub")).unwrap();
+    fs::create_dir_all(crate_dir.join("src/子目录")).unwrap();
+    fs::create_dir_all(crate_dir.join("src/shared")).unwrap();
+    fs::write(
+        crate_dir.join("BUILD.bazel"),
+        concat!(
+            "program_test(\n",
+            "    name = \"adv_combo\",\n",
+            "    deps = [\n",
+            "        # std lib\n",
+            "        \"//library/std\",\n",
+            "    ])\n",
+            "errors_test(name = \"neg\", deps = [\":missing\"], debug_assertions = False)\n",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/main.rt"),
+        r##"#![dialect(Rust)]
+/* outer /* nested */ comment */
+mod sub;
+mod 数学;
+
+macro_rules! pair_vals {
+    ($a:expr, $b:expr) => {
+        [$a, $b]
+    };
+}
+
+struct Buf<const N: usize>([u8; N]);
+
+fn take_raw<'r#unsafe, 'r#ghost, 'r#async, 'r#type>(
+    a: &'r#unsafe str,
+    b: &'r#ghost str,
+    c: &'r#async str,
+    d: &'r#type str,
+) -> (&'r#unsafe str, &'r#ghost str, &'r#async str, &'r#type str) {
+    (a, b, c, d)
+}
+
+fn checked_doc(x: u8) -> u8
+    requires { x ≡ 7 }
+    ensures { result ≡ 7 }
+{
+    #![doc = r#"a" [ b"#]
+    x
+}
+
+#[cfg(unix)]
+fn main() -> u8 {
+    let cs = c"unsafe ghost requires /* not comment */";
+    let rcs = cr#"&pin mut #[total]"#;
+    let rbs = br#"unsafe { 1 }"#;
+    let chars = ['{', '}', '\'', '"'];
+    let buf = Buf::<2>([1, 2]);
+    let p1 = pair_vals!(1u32, 2u32);
+    let p2 = pair_vals![3u32, 4u32];
+    let p3 = pair_vals! { 5u32, 6u32 };
+    let x = 10i32;
+    let y = 1u32;
+    assert!(x as u32 - y < 20 && x as u32 * y < 20 && (x as u32 & y) < 20);
+    let (ra, rb, rc, rd) = take_raw("a", "b", "c", "d");
+    let sum = ra.len()
+        + rb.len()
+        + rc.len()
+        + rd.len()
+        + cs.to_bytes().len()
+        + rcs.to_bytes().len()
+        + rbs.len()
+        + chars.len()
+        + buf.0.len()
+        + (p1[0] + p2[0] + p3[0]) as usize
+        + usize::from(checked_doc(7))
+        + usize::from(sub::val())
+        + usize::from(数学::VAL);
+    assert!(sum > 0);
+    0
+}
+
+#[cfg(not(unix))]
+fn main() -> u8 {
+    let _ = (
+        take_raw("a", "b", "c", "d"),
+        checked_doc(7),
+        sub::val(),
+        数学::VAL,
+    );
+    0
+}
+"##,
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/数学.rt"),
+        "pub const VAL: u8 = 5;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok() { assert_eq!(super::VAL, 5); }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/sub/mod.rs"),
+        r##"#[path = "../子目录"]
+mod inline_box {
+    /* /* nested */ */
+    #[path = "模块 名称.rs"]
+    pub mod unicode_space;
+}
+#[path = r#"../shared/table.in"#]
+pub mod table;
+pub fn val() -> u8 {
+    inline_box::unicode_space::U + table::T
+}
+"##,
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/子目录/模块 名称.rs"),
+        "pub const U: u8 = 2;\n",
+    )
+    .unwrap();
+    fs::write(
+        crate_dir.join("src/shared/table.in"),
+        "pub const T: u8 = 3;\n",
+    )
+    .unwrap();
+
+    let out = tmp.0.join("out-adv-combo");
+    success(migrate(&crate_dir, &out, Some("--checked")));
+    cargo_clippy_or_check(&out);
+    success(cargo(&out, "test", &[]));
+    success(cargo(&out, "run", &["--quiet"]));
+}

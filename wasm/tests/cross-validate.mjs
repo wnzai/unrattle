@@ -13,6 +13,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { discoverPathTargets } from '../../site/playground/archive.js';
+
+const hasClippy = spawnSync('cargo', ['clippy', '--version'], { encoding: 'utf8' }).status === 0;
 
 const [pkg, cli] = process.argv.slice(2);
 if (!pkg || !cli) {
@@ -38,28 +41,17 @@ function walk(dir, base = dir, out = [], all = false) {
 function discoverPathExtras(rootDir, relFiles) {
   const seen = new Set(relFiles.map((p) => p.split(path.sep).join('/')));
   const queue = [...seen];
-  const pathRe = /\bpath\s*=\s*"([^"]+)"/g;
   while (queue.length) {
     const rel = queue.shift();
     if (rel.endsWith('.rt') || rel.endsWith('.antt')) continue;
     const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
-    const dir = path.posix.dirname(rel);
-    const stem = path.posix.basename(rel, path.posix.extname(rel));
-    const bases = [dir === '.' ? '' : dir, dir === '.' ? stem : `${dir}/${stem}`];
-    for (const m of text.matchAll(pathRe)) {
-      const raw = m[1];
-      if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) continue;
-      for (const b of bases) {
-        const joined = path.posix.normalize(b ? `${b}/${raw}` : raw);
-        if (joined.startsWith('..') || joined === '.' || joined.endsWith('.rt')) continue;
-        if (joined.split('/').some((seg) => seg.startsWith('.') || seg === 'target')) continue;
-        if (seen.has(joined)) continue;
-        const full = path.join(rootDir, joined);
-        if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-          seen.add(joined);
-          relFiles.push(joined);
-          queue.push(joined);
-        }
+    for (const joined of discoverPathTargets(rel, text)) {
+      if (seen.has(joined)) continue;
+      const full = path.join(rootDir, joined);
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+        seen.add(joined);
+        relFiles.push(joined);
+        queue.push(joined);
       }
     }
   }
@@ -273,9 +265,75 @@ try {
   addDir('path_backtick_readiness', {
     'src/main.rs': '#[path = "missing`mod.rs"]\nmod a;\n#[path = "`triple```edge.rs`"]\nmod b;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false } });
+  addDir('adv_raw_lt_cstr_cfg_main_bazel', {
+    'BUILD.bazel': 'program_test(\n    name = "adv_combo",\n    deps = [\n        # standard library\n        "//library/std",\n    ])\nerrors_test(name = "neg", deps = [":missing"], debug_assertions = False)\n',
+    'src/main.rt': '#![dialect(Rust)]\n/* outer /* nested */ comment */\nmod sub;\nmod 数学;\nmacro_rules! pair_vals { ($a:expr, $b:expr) => { [$a, $b] }; }\nstruct Buf<const N: usize>([u8; N]);\nfn take_raw<\'r#unsafe, \'r#ghost, \'r#async, \'r#type>(a: &\'r#unsafe str, b: &\'r#ghost str, c: &\'r#async str, d: &\'r#type str) -> (&\'r#unsafe str, &\'r#ghost str, &\'r#async str, &\'r#type str) { (a, b, c, d) }\nfn checked_doc(x: u8) -> u8 requires { x ≡ 7 } ensures { result ≡ 7 } {\n    #![doc = r#"a" [ b"#]\n    x\n}\n#[cfg(unix)]\nfn main() -> u8 {\n    let cs = c"unsafe ghost requires";\n    let rcs = cr#"&pin mut #[total]"#;\n    let rbs = br#"unsafe { 1 }"#;\n    let chars = [\'{\', \'}\', \'\\\'\', \'"\'];\n    let buf = Buf::<2>([1, 2]);\n    let p = (pair_vals!(1u32, 2u32)[0] + pair_vals![3u32, 4u32][0] + pair_vals! { 5u32, 6u32 }[0]) as usize;\n    let (ra, rb, rc, rd) = take_raw("a", "b", "c", "d");\n    let total = ra.len() + rb.len() + rc.len() + rd.len() + cs.to_bytes().len() + rcs.to_bytes().len() + rbs.len() + chars.len() + buf.0.len() + p + usize::from(checked_doc(7)) + usize::from(sub::val()) + usize::from(数学::VAL);\n    assert!(total > 0);\n    0\n}\n#[cfg(not(unix))]\nfn main() -> u8 { let _ = (take_raw("a", "b", "c", "d"), checked_doc(7), sub::val(), 数学::VAL); 0 }\n',
+    'src/数学.rt': 'pub const VAL: u8 = 5;\n',
+    'src/sub/mod.rs': '#[path = "../子目录"]\nmod inline_box {\n    #[path = "模块 名称.rs"]\n    pub mod unicode_space;\n}\n#[path = r#"../shared/table.in"#]\npub mod table;\npub fn val() -> u8 { inline_box::unicode_space::U + table::T }\n',
+    'src/子目录/模块 名称.rs': 'pub const U: u8 = 2;\n',
+    'src/shared/table.in': 'pub const T: u8 = 3;\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+  addFile(
+    'flat_as_binary_ops_lt_140.rt',
+    `#![dialect(Rust)]\nfn check_all(x: i32, y: u32) -> [bool; 140] {\n    [${Array(140).fill('x as u32 - y < 20 && x as u32 * y < 20 && (x as u32 & y) < 20').join(', ')}]\n}\nfn main() { assert!(check_all(10, 1)[0]); }\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] },
+  );
+  addDir('async_closure_send_reject', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('windows_path_sep_and_escape_reject', {
+    'src/main.rs': 'mod sub;\n#[path = "sub\\\\win.rs"]\nmod win1;\n#[path = r"sub\\win.rs"]\nmod win2;\nfn main() {}\n',
+    'src/sub/mod.rs': '#[path = "../../outside.rs"]\nmod esc;\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('cfg_attr_depth_9_escape_and_win_reject', {
+    'src/main.rs': `#[${'cfg_attr(all(), '.repeat(9)}path = "../../outside.rs"${')'.repeat(9)}]\nmod escaped {}\n#[cfg(unix)]\n#[${'cfg_attr(all(), '.repeat(9)}path = r"C:\\evil.rs"${')'.repeat(9)}]\nmod evil;\nfn main() {}\n`,
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Conditional #[cfg_attr(..., path = ...)] requires a string literal path.' });
+  addFile(
+    'at_pattern_chain_2000_reject.rt',
+    `#![dialect(Rust)]\nfn main() { let ${'a @ '.repeat(2000)}b = 1; let _ = b; }\n`,
+    { expectWrite: { strict: false, checked: false } },
+  );
+  addFile(
+    'flat_at_patterns_140_ok.rt',
+    `#![dialect(Rust)]\nfn check_match(x: u32) -> u32 {\n    match x {\n        ${Array.from({ length: 140 }, (_, i) => `a @ ${i} => a,`).join('\n        ')}\n        _ => 0,\n    }\n}\nfn main() {\n    ${Array.from({ length: 140 }, (_, i) => `let v${i} @ (x${i}, _) = (${i}u32, 0u8); assert_eq!(v${i}.0, x${i});`).join('\n    ')}\n    assert_eq!(check_match(42), 42);\n}\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] },
+  );
+  addFile(
+    'flat_as_generic_ops_140_ok.rt',
+    `#![dialect(Rust)]\ntype Alias<T> = T;\nfn check_ops(x: u16, y: u8, p: *const (), q: *const Vec<u8>) -> [bool; 140] {\n    [${Array(140).fill('x as Alias<u8> * y < 100 && (x as Alias<u8> & y) < 100 && (x as Alias<u8> | y) < 100 && p as *const Vec<u8> < q').join(', ')}]\n}\nfn main() {\n    let vs = [Vec::<u8>::new(), Vec::<u8>::new()];\n    let p: *const Vec<u8> = &vs[0];\n    let q: *const Vec<u8> = &vs[1];\n    assert!(check_ops(2, 3, p.cast(), q)[0]);\n}\n`,
+    { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] },
+  );
+  addDir('bazel_multiline_deps_trailing_attr', {
+    'BUILD.bazel': 'rattle_library(\n    name = "f2",\n    deps = [\n        "//library/std",\n    ], debug_assertions = False,\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'debug_assertions' });
+  addDir('bazel_deps_concat_single_line', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c1",\n    deps = ["//library/std"] + [":external_dep"],\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
+  addDir('bazel_deps_concat_multiline', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c2",\n    deps = [\n        "//library/std",\n    ] + [":external_dep"],\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
+  addDir('bazel_deps_concat_next_line_select', {
+    'BUILD.bazel': 'rattle_library(\n    name = "c3",\n    deps =\n        ["//library/std"] + select({"//conditions:default": [":ext"]}),\n)\n',
+    'src/lib.rs': 'pub fn ok() {}\n',
+  }, { expectWrite: { strict: false, checked: false }, expectMsg: 'Bazel deps require manual' });
+  addDir('expr_async_closure_send_reject', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || if true {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n',
+  }, { expectWrite: { strict: false, checked: false } });
+  addDir('expr_async_closure_send_ok', {
+    'src/main.rs': 'use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || if true {\n        { let mut x = Rc::new(1u8); drop(x); x = Rc::new(2u8); drop(x); }\n        ready().await;\n        let x = Rc::new(3u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
+  addDir('inline_mod_non_rs_path', {
+    'src/main.rs': 'mod inline_box {\n    #[path = r#"nested.in"#]\n    pub mod table;\n}\nfn main() { assert_eq!(inline_box::table::N, 9); }\n',
+    'src/inline_box/nested.in': 'pub const N: u8 = 9;\n',
+  }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
 
   let runs = 0;
   let cargoRuns = 0;
+  let clippyRuns = 0;
+  let clippySkipped = 0;
   const failures = [];
 
   // A path attribute inserts two lines at a line start, and none after
@@ -324,6 +382,9 @@ try {
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
       }
+      if (tc.expectMsg && !result.entries.some((e) => e.message.includes(tc.expectMsg))) {
+        problems.push(`expected entry containing ${JSON.stringify(tc.expectMsg)}`);
+      }
       if (result.write) {
         if (fs.readFileSync(path.join(out, 'MIGRATION.md'), 'utf8') !== result.report) problems.push('MIGRATION.md differs');
         if (mode !== 'audit') {
@@ -365,6 +426,17 @@ try {
         const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
         const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
         if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);
+        if (tc.clippyModes?.includes(mode)) {
+          if (hasClippy) {
+            clippyRuns++;
+            const clp = spawnSync('cargo', ['clippy', '--offline', '--all-targets', '--', '-D', 'warnings'], { cwd: out, env, encoding: 'utf8' });
+            if (clp.status !== 0) problems.push(`cargo clippy failed: ${clp.stderr.slice(0, 300)}`);
+          } else if (process.env.UNRATTLE_REQUIRE_CLIPPY === '1') {
+            problems.push('cargo-clippy is required (UNRATTLE_REQUIRE_CLIPPY=1) but not installed');
+          } else {
+            clippySkipped++;
+          }
+        }
         const tst = spawnSync('cargo', ['test', '--offline'], { cwd: out, env, encoding: 'utf8' });
         if (tst.status !== 0) problems.push(`cargo test failed: ${tst.stderr.slice(0, 300)}`);
       }
@@ -374,7 +446,10 @@ try {
     }
   }
 
-  console.log(`cross-validate: ${runs - failures.length}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed`);
+  const clippyNote = clippySkipped > 0
+    ? `, ${clippySkipped} clippy run(s) skipped (cargo-clippy not installed)`
+    : `, ${clippyRuns} clippy runs passed`;
+  console.log(`cross-validate: ${runs - failures.length}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed${clippyNote}`);
   if (failures.length) {
     console.error(failures.join('\n'));
     process.exit(1);

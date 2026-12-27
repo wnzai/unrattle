@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use unrattle::convert::Mode;
 use unrattle::project::{
     self, Input, SourceFile, push_entries_json, push_json_quoted, push_migration_readiness_json,
-    slash,
+    slash_cow,
 };
 use wasm_bindgen::prelude::*;
 
@@ -73,12 +73,12 @@ fn migrate_json_owned(
     let files_bytes: usize = migration
         .files
         .iter()
-        .map(|(_, rust)| rust.len() + 64)
+        .map(|(_, rust)| rust.len() + rust.len() / 8 + 64)
         .sum();
     let extra_bytes: usize = migration
         .extra_files
         .iter()
-        .map(|(_, text)| text.len() + 64)
+        .map(|(_, text)| text.len() + text.len() / 8 + 64)
         .sum();
     let cap = 768
         + migration.summary.len()
@@ -102,7 +102,7 @@ fn migrate_json_owned(
             out.push(',');
         }
         out.push('[');
-        push_json_quoted(&mut out, &slash(path));
+        push_json_quoted(&mut out, &slash_cow(path));
         out.push(',');
         push_json_quoted(&mut out, rust);
         out.push(']');
@@ -114,7 +114,7 @@ fn migrate_json_owned(
             out.push(',');
         }
         out.push('[');
-        push_json_quoted(&mut out, &slash(path));
+        push_json_quoted(&mut out, &slash_cow(path));
         out.push(',');
         push_json_quoted(&mut out, text);
         out.push(']');
@@ -771,6 +771,144 @@ mod tests {
         assert!(
             !out.contains("Place `missing`mod.rs`"),
             "unescaped backtick span leaked into WASM readiness markdown: {out}"
+        );
+    }
+
+    #[test]
+    fn wasm_handles_raw_lifetimes_c_strings_as_ops_async_closures_and_multiline_bazel() {
+        let adv = migrate_json(
+            &[
+                "src/main.rt".into(),
+                concat!(
+                    "#![dialect(Rust)]\n",
+                    "fn keep<'r#unsafe, 'r#ghost>(a: &'r#unsafe str, b: &'r#ghost str) -> usize { a.len() + b.len() }\n",
+                    "fn chk(x: u8) -> u8 requires { x ≡ 7 } {\n",
+                    "    #![doc = cr#\"a\" [ b\"#]\n",
+                    "    x\n",
+                    "}\n",
+                    "#[cfg(unix)]\n",
+                    "fn main() -> u8 {\n",
+                    "    let _ = (c\"unsafe ghost\", cr#\"&pin mut\"#, ['{', '}', '\\'']);\n",
+                    "    let _ = keep(\"a\", \"b\") + usize::from(chk(7));\n",
+                    "    0\n",
+                    "}\n",
+                    "#[cfg(not(unix))]\n",
+                    "fn main() -> u8 { 0 }\n",
+                )
+                .into(),
+            ],
+            true,
+            "adv_wasm",
+            Some(
+                "program_test(\n    name = \"adv_wasm\",\n    deps = [\n        \"//library/std\", # std\n    ])\nerrors_test(name = \"neg\", deps = [\":bad\"], debug_assertions = False)\n"
+                    .into(),
+            ),
+            "checked",
+        )
+        .unwrap();
+        assert!(
+            adv.contains("\"write\":true")
+                && adv.matches("ExitCode::from").count() == 2
+                && adv.contains("UnRattle requires failed"),
+            "{adv}"
+        );
+
+        // Rust 2024 async closure Send check rejects identically in WASM.
+        let ac_bad = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n"
+                    .into(),
+            ],
+            true,
+            "ac_bad",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            ac_bad.contains("\"write\":false") && ac_bad.contains("\"line\":9"),
+            "{ac_bad}"
+        );
+
+        // Worker B regressions in WASM: 9-level cfg_attr escape, 2000x @ chain, flat as<T> ops,
+        // trailing attribute and list concatenation on BUILD.bazel `deps`, and expression-bodied async closure.
+        let deep_cfg = format!(
+            "#[{}path = \"../../outside.rs\"{}]\nmod escaped {{}}\n",
+            "cfg_attr(all(), ".repeat(9),
+            ")".repeat(9)
+        );
+        let deep_cfg_res = migrate_json(
+            &["src/main.rs".into(), deep_cfg],
+            true,
+            "deep_cfg",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            deep_cfg_res.contains("\"write\":false")
+                && deep_cfg_res.contains(
+                    "Conditional #[cfg_attr(..., path = ...)] requires a string literal path."
+                ),
+            "{deep_cfg_res}"
+        );
+
+        let bazel_concat = migrate_json(
+            &["src/lib.rs".into(), "pub fn ok() {}\n".into()],
+            true,
+            "bazel_concat",
+            Some("rattle_library(\n    name = \"c\",\n    deps = [\n        \"//library/std\",\n    ] + [\":external_dep\"],\n)\n".into()),
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            bazel_concat.contains("\"write\":false")
+                && bazel_concat.contains("Bazel deps require manual"),
+            "{bazel_concat}"
+        );
+
+        let at_2k = format!(
+            "#![dialect(Rust)]\nfn main() {{ let {}b = 1; let _ = b; }}\n",
+            "a @ ".repeat(2000)
+        );
+        let at_2k_res =
+            migrate_json(&["main.rt".into(), at_2k], false, "at_2k", None, "strict").unwrap();
+        assert!(
+            at_2k_res.contains("\"write\":false") && at_2k_res.contains("stack-safety limit"),
+            "{at_2k_res}"
+        );
+
+        let expr_ac = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "use std::future::Future;\nuse std::rc::Rc;\nasync fn ready() {}\nfn need_send(_: impl Future<Output = ()> + Send) {}\nfn main() {\n    let f = async || if true {\n        let mut x = Rc::new(1u8);\n        drop(x);\n        ready().await;\n        x = Rc::new(2u8);\n        let _ = x;\n    };\n    need_send(f());\n}\n"
+                    .into(),
+            ],
+            true,
+            "expr_ac",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            expr_ac.contains("\"write\":false") && expr_ac.contains("\"line\":9"),
+            "{expr_ac}"
+        );
+
+        let bazel_trail = migrate_json(
+            &["src/lib.rs".into(), "pub fn ok() {}\n".into()],
+            true,
+            "bazel_trail",
+            Some("rattle_library(\n    name = \"f2\",\n    deps = [\n        \"//library/std\",\n    ], debug_assertions = False,\n)\n".into()),
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            bazel_trail.contains("\"file\":\"BUILD.bazel\",\"line\":5,\"col\":8")
+                && bazel_trail.contains("debug_assertions")
+                && !bazel_trail.contains("Bazel deps require manual"),
+            "{bazel_trail}"
         );
     }
 }
