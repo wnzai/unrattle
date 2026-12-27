@@ -4,6 +4,19 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.20] - 2026-12-27
+
+### Fixed
+
+- **GitHub mid-transfer drop & proxy tunnel failure hardening:**
+  - Always fail in `http_get_with_timeouts` when `curl` exits non-zero (even when partial bytes or proxy `200 Connection Established` headers were already written to stdout), preventing mid-transfer network drops or truncated bodies from being silently treated as empty or truncated HTTP 200 `.rt`/`.rs` files.
+  - Reject orphan interim (`1xx`) or proxy `200 Connection Established` headers without a final HTTP response in `parse_http_response`.
+  - Report oversized responses cleanly when `curl` hits the read cap or exits with code 63 (`CURLE_FILESIZE_EXCEEDED`).
+- **Actionable next-step guidance on GitHub network & proxy errors:**
+  - Append clear recovery guidance (`Next: check your network or proxy (HTTPS_PROXY) settings and retry, or convert a local checkout.`) to GitHub request and repository archive transport/proxy/timeout errors while keeping output directories untouched.
+- **Regression tests:**
+  - Added unit/mock-server regression tests in `src/github.rs` covering orphan proxy/interim headers, mid-transfer truncated bodies, stalling timeouts, and mid-transfer raw file drops during `/tree/` imports.
+
 ## [0.6.19] - 2026-12-27
 
 ### Fixed
@@ -303,7 +316,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.19...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.20...HEAD
+[0.6.20]: https://github.com/wnzai/unrattle/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/wnzai/unrattle/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/wnzai/unrattle/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/wnzai/unrattle/compare/v0.6.16...v0.6.17

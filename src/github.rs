@@ -308,9 +308,14 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse, Failure> {
                 && status_line
                     .to_ascii_lowercase()
                     .contains("connection established"));
-        if is_interim && rest.starts_with(b"HTTP/") {
-            slice = rest;
-            continue;
+        if is_interim {
+            if rest.starts_with(b"HTTP/") {
+                slice = rest;
+                continue;
+            }
+            return Err(Failure(format!(
+                "incomplete HTTP response from curl (missing final response after '{status_line}'). {NETWORK_NEXT_STEP}"
+            )));
         }
         let mut headers = Vec::new();
         for line in lines {
@@ -324,6 +329,17 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse, Failure> {
             body: rest.to_vec(),
         });
     }
+}
+
+const NETWORK_NEXT_STEP: &str = "Next: check your network or proxy (HTTPS_PROXY) settings and retry, or convert a local checkout.";
+
+fn format_network_failure(prefix: &str, url: &str, detail: &str) -> String {
+    let base = if detail.is_empty() {
+        format!("{prefix} for {url}")
+    } else {
+        format!("{prefix}: {}", detail.trim_end_matches('.'))
+    };
+    format!("{base}. {NETWORK_NEXT_STEP}")
 }
 
 pub(crate) fn http_get_with_timeouts(
@@ -388,13 +404,19 @@ pub(crate) fn http_get_with_timeouts(
     let status = child.wait().map_err(fail)?;
     read_res.map_err(fail)?;
 
-    if !status.success() && raw.is_empty() {
+    let exceeded_cap = raw.len() as u64 >= read_cap;
+    if !status.success() {
+        if exceeded_cap || status.code() == Some(63) {
+            return Err(Failure(format!(
+                "GitHub response exceeds {max_body_bytes} byte limit"
+            )));
+        }
         let detail = String::from_utf8_lossy(&err_buf).trim().to_owned();
-        return Err(Failure(if detail.is_empty() {
-            format!("GitHub request failed for {url}")
-        } else {
-            format!("GitHub request failed: {detail}")
-        }));
+        return Err(Failure(format_network_failure(
+            "GitHub request failed",
+            url,
+            &detail,
+        )));
     }
     let resp = parse_http_response(&raw)?;
     if resp.body.len() as u64 > max_body_bytes {
@@ -1138,14 +1160,20 @@ where
         if showed_inline {
             report("", false);
         }
+        if status.code() == Some(63) {
+            return Err(Failure(format!(
+                "GitHub archive exceeds {} MiB size limit",
+                max_bytes / (1024 * 1024)
+            )));
+        }
         let detail = String::from_utf8_lossy(&err_buf).trim().to_owned();
         let suffix = if detail.is_empty() {
             String::new()
         } else {
-            format!(": {detail}")
+            format!(": {}", detail.trim_end_matches('.'))
         };
         return Err(Failure(format!(
-            "GitHub archive download failed (requires HTTP 200, maximum {} MiB){suffix}",
+            "GitHub archive download failed (requires HTTP 200, maximum {} MiB){suffix}. {NETWORK_NEXT_STEP}",
             max_bytes / (1024 * 1024)
         )));
     }
@@ -1864,5 +1892,128 @@ mod tests {
         assert_eq!(archive.entries().len(), 3);
         let first = String::from_utf8(archive.read_entry(1).unwrap()).unwrap();
         assert!(first.contains("println!(\"ok\")"));
+    }
+
+    #[test]
+    fn parse_http_response_rejects_orphan_interim_and_proxy_headers() {
+        let proxy_only = b"HTTP/1.1 200 Connection Established\r\n\r\n";
+        let err = parse_http_response(proxy_only).unwrap_err();
+        assert!(
+            err.0.contains("incomplete HTTP response") && err.0.contains("Next:"),
+            "{}",
+            err.0
+        );
+
+        let continue_only = b"HTTP/1.1 100 Continue\r\n\r\n";
+        let err = parse_http_response(continue_only).unwrap_err();
+        assert!(err.0.contains("incomplete HTTP response"), "{}", err.0);
+
+        let proxy_then_ok =
+            b"HTTP/1.1 200 Connection Established\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
+        let resp = parse_http_response(proxy_then_ok).unwrap();
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.body, b"hi");
+    }
+
+    #[test]
+    fn http_get_rejects_mid_transfer_truncated_body_with_next_step() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf);
+            // Declare 512 bytes in Content-Length, send only a short prefix, then drop the socket.
+            let partial =
+                b"HTTP/1.1 200 OK\r\nContent-Length: 512\r\nConnection: close\r\n\r\n#![dialect(Rust)]\n";
+            let _ = socket.write_all(partial);
+            let _ = socket.flush();
+        });
+
+        let url = format!("http://{addr}/src/main.rt");
+        let err = http_get_with_timeouts(&url, "=http", &[], 64 * 1024, 2, 5).unwrap_err();
+        server.join().unwrap();
+        assert!(
+            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            "{}",
+            err.0
+        );
+    }
+
+    #[test]
+    fn http_get_timeout_and_connect_error_include_next_step() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+            // Hold the connection open until the client times out.
+            let _ = rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let url = format!("http://{addr}/stall.rt");
+        let err = http_get_with_timeouts(&url, "=http", &[], 64 * 1024, 1, 1).unwrap_err();
+        let _ = tx.send(());
+        server.join().unwrap();
+        assert!(
+            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            "{}",
+            err.0
+        );
+    }
+
+    #[test]
+    fn fetch_tree_surfaces_mid_transfer_raw_drop_instead_of_empty_file() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut socket, _)) = listener.accept() else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path.starts_with("/repos/") {
+                    let body = br#"{"sha":"abc","truncated":false,"tree":[{"path":"src/main.rt","mode":"100644","type":"blob","size":100}]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes());
+                    let _ = socket.write_all(body);
+                } else {
+                    // Simulate proxy/upstream disconnect after headers with truncated body.
+                    let _ = socket.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
+                    );
+                }
+            }
+        });
+
+        let base = format!("http://{addr}");
+        let err = fetch_tree(
+            &base,
+            &base,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "sub",
+            None,
+            TreeLimits::default(),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(
+            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            "{}",
+            err.0
+        );
     }
 }
