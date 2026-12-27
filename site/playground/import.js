@@ -1,5 +1,16 @@
 export const sample = 'https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs/word_frequency/src/main.rt';
-import { MiB as limit, relevant, safePath, bounded, unzip, discoverPathTargets, ImportError } from './archive.js';
+import {
+  MiB as limit,
+  MAX_PATH_DEPTH,
+  relevant,
+  safePath,
+  isIgnoredPath,
+  normalizeArchivePath,
+  bounded,
+  unzip,
+  discoverPathTargets,
+  ImportError,
+} from './archive.js';
 export { safePath };
 
 function buildBazelHasRattleRule(text) {
@@ -252,20 +263,45 @@ function decodeSource(bytes, path) {
 }
 
 export async function local(items, signal) {
-  if (items.length === 1 && /\.zip$/i.test(items[0][0])) items = await unzip(items[0][1], signal, items[0][0]);
+  let archiveMeta = null;
+  if (items.length === 1 && /\.zip$/i.test(items[0][0])) {
+    items = await unzip(items[0][1], signal, items[0][0]);
+    archiveMeta = items.meta ?? null;
+  }
+  if (!items.length) throw new ImportError('noSourceFiles', archiveMeta?.source || 'project', '0');
   if (items.length > 4096) throw new ImportError('zipLimit', items[0]?.[0] || 'project', '4096');
-  const seen = new Set();
-  const directory = items.length > 1 || items[0]?.[0].includes('/');
-  const root = items[0]?.[0].split('/')[0];
-  const prefix = directory && root !== 'src' && items.every(([p]) => p.startsWith(root + '/')) ? root + '/' : '';
+  const seen = new Map();
+  const normalizedItems = [];
+  for (const [rawFull, file] of items) {
+    if (signal?.aborted) throw signal.reason;
+    const { path: full } = normalizeArchivePath(rawFull, false);
+    const key = full.normalize().toLowerCase();
+    const prev = seen.get(key);
+    if (prev) {
+      if (prev === full) throw new ImportError('duplicatePath', full);
+      throw new ImportError('caseCollision', full, prev);
+    }
+    seen.set(key, full);
+    normalizedItems.push([full, file]);
+  }
+  const visibleItems = normalizedItems.filter(([p]) => !isIgnoredPath(p));
+  const directory = normalizedItems.length > 1 || normalizedItems[0]?.[0].includes('/');
+  const root = visibleItems[0]?.[0].split('/')[0];
+  const prefix = directory && root && root !== 'src' && visibleItems.every(([p]) => p.startsWith(root + '/'))
+    ? root + '/'
+    : '';
   const files = Object.create(null);
   const extras = new Map();
+  const localSkipped = [];
   const rsQueue = [];
   let total = 0, count = 0, build = null;
   async function readFileEntry(path, file) {
     const byteSize = file instanceof Uint8Array ? file.byteLength : file.size;
     total += byteSize;
-    if (!safePath(path) || ++count > 256 || total > limit || Object.prototype.hasOwnProperty.call(files, path)) throw Error();
+    if (!safePath(path)) throw new ImportError('unsafePath', path);
+    if (++count > 256) throw new ImportError('zipLimit', path, '256');
+    if (total > limit) throw new ImportError('zipLimit', path, '1 MiB');
+    if (Object.prototype.hasOwnProperty.call(files, path)) throw new ImportError('duplicatePath', path);
     const rawBytes = file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
     const text = decodeSource(rawBytes, path);
     if (path === 'BUILD.bazel') build = text;
@@ -276,16 +312,16 @@ export async function local(items, signal) {
       }
     }
   }
-  for (const [full, file] of items) {
+  for (const [full, file] of normalizedItems) {
     if (signal?.aborted) throw signal.reason;
-    const key = full.normalize().toLowerCase();
-    if (!safePath(full)) throw Error();
-    if (seen.has(key)) throw new ImportError('duplicatePath', full);
-    seen.add(key);
+    if (isIgnoredPath(full)) {
+      localSkipped.push(full);
+      continue;
+    }
     const path = full.slice(prefix.length);
-    if (path.split('/').some(p => p.startsWith('.') || p === 'target')) continue;
     if (!/\.(rt|rs|antt)$/.test(path) && path !== 'BUILD.bazel' && !path.endsWith('/BUILD.bazel')) {
       if (directory && safePath(path)) extras.set(path, file);
+      else localSkipped.push(path);
       continue;
     }
     await readFileEntry(path, file);
@@ -301,25 +337,45 @@ export async function local(items, signal) {
       await readFileEntry(target, extraFile);
     }
   }
+  for (const unreferenced of extras.keys()) localSkipped.push(unreferenced);
   const names = Object.keys(files).sort();
-  if (!names.length) throw Error();
+  const totalSkipped = (archiveMeta?.skippedCount ?? 0) + localSkipped.length;
+  const sourceLabel = archiveMeta?.source || (prefix ? root : (directory ? 'folder' : (normalizedItems[0]?.[0] || 'project')));
+  if (!names.length) {
+    throw new ImportError('noSourceFiles', sourceLabel, String(totalSkipped));
+  }
+  const skippedSample = [
+    ...(archiveMeta?.skippedSample ?? []),
+    ...localSkipped,
+  ].slice(0, 5);
   const crates = directory ? discoverCrates(files, build) : null;
+  const importSummary = {
+    source: sourceLabel,
+    importedCount: names.length + (build !== null ? 1 : 0),
+    skippedCount: totalSkipped,
+    skippedSample,
+    strippedRoot: prefix ? root : null,
+    crateCount: crates ? crates.length : 1,
+  };
   if (crates) {
-    return { ...crates[0], crates };
+    return { ...crates[0], crates, importSummary };
   }
   const name = prefix ? root : directory ? 'project' : root.replace(/\.[^.]+$/, '');
   const current = names.find(p => /^(src\/)?(main|lib)\.(rt|rs)$/.test(p)) || names[0];
-  return { files, current, directory, name, build, crates: null };
+  return { files, current, directory, name, build, crates: null, importSummary };
 }
 
 export async function dropped(transfer, signal) {
   const entries = [...transfer.items].map(item => item.webkitGetAsEntry?.());
   if (!entries.length || entries.some(e => !e)) return local([...transfer.files].map(f => [f.name, f]), signal);
   const items = [];
-  async function walk(entry) {
+  async function walk(entry, depth = 0) {
     if (signal?.aborted) throw signal.reason;
-    if (items.length >= 4096) throw Error();
-    if (entry.name.startsWith('.') || entry.name === 'target') return;
+    if (depth > MAX_PATH_DEPTH) {
+      throw new ImportError('pathDepth', entry.fullPath?.slice(1) || entry.name, String(MAX_PATH_DEPTH));
+    }
+    if (items.length >= 4096) throw new ImportError('zipLimit', entry.name || 'folder', '4096');
+    if (entry.name.startsWith('.') || entry.name === 'target' || entry.name === '__MACOSX') return;
     if (entry.isFile) {
       const file = await new Promise((ok, fail) => entry.file(ok, fail));
       items.push([entry.fullPath.slice(1), file]);
@@ -329,9 +385,9 @@ export async function dropped(transfer, signal) {
     for (;;) {
       const batch = await new Promise((ok, fail) => reader.readEntries(ok, fail));
       if (!batch.length) break;
-      for (const child of batch) await walk(child);
+      for (const child of batch) await walk(child, depth + 1);
     }
   }
-  for (const entry of entries) await walk(entry);
+  for (const entry of entries) await walk(entry, 1);
   return local(items, signal);
 }
