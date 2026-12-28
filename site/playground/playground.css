@@ -325,3 +325,16 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
   .file-chip{font-size:.7rem;padding:.16rem .46rem}
 }
 @media(prefers-reduced-motion:reduce){.editor,.output-view{scroll-behavior:auto}#readiness-fill,.highlight .ln,.pill-btn,.cat-chip,.problems li,.problems .entry-jump{transition:none!important;animation:none!important}}
+
+#recovery:not([hidden]){
+  padding:.65rem .8rem;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--panel);
+  font-size:.84rem;
+  overflow-wrap:anywhere;
+}
+#retry,#cancel,#import-retry{min-height:40px;font-weight:650}
+#retry,#import-retry{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#retry:hover,#import-retry:hover{opacity:.9;border-color:var(--fg)}
+#import-slow{color:var(--mut);font-size:.84rem;flex-basis:100%}

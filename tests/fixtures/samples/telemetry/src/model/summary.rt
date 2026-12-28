@@ -1,0 +1,20 @@
+use super::{Measure, Reading};
+
+pub struct Summary {
+    pub count: usize,
+    pub peak: Option<u64>,
+}
+
+pub fn summarize<T: Copy + Measure>(readings: &[Reading<T>]) -> Summary {
+    readings.iter().fold(
+        Summary { count: 0, peak: None },
+        |mut summary, &reading| {
+            if let Reading::Sample(value) = reading {
+                let value = value.magnitude();
+                summary.count += 1;
+                summary.peak = Some(summary.peak.map_or(value, |peak| peak.max(value)));
+            }
+            summary
+        },
+    )
+}

@@ -364,7 +364,18 @@ try {
     'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
 
+  for (const name of ['config_pipeline', 'telemetry']) {
+    cases.push({
+      name,
+      input: path.resolve(import.meta.dirname, '../../tests/fixtures/samples', name),
+      expectWrite: { strict: true, checked: true },
+      cargoModes: ['strict', 'checked'],
+      clippyModes: ['strict', 'checked'],
+    });
+  }
+
   let runs = 0;
+  let parityFailures = 0;
   let cargoRuns = 0;
   let clippyRuns = 0;
   let clippySkipped = 0;
@@ -467,16 +478,17 @@ try {
       }
       fs.rmSync(jsonOut, { recursive: true, force: true });
 
+      if (problems.length) parityFailures++;
+
       if (result.write && tc.cargoModes?.includes(mode)) {
-        cargoRuns++;
         const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
         const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
         if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);
         if (tc.clippyModes?.includes(mode)) {
           if (hasClippy) {
-            clippyRuns++;
             const clp = spawnSync('cargo', ['clippy', '--offline', '--all-targets', '--', '-D', 'warnings'], { cwd: out, env, encoding: 'utf8' });
-            if (clp.status !== 0) problems.push(`cargo clippy failed: ${clp.stderr.slice(0, 300)}`);
+            if (clp.status === 0) clippyRuns++;
+            else problems.push(`cargo clippy failed: ${clp.stderr.slice(0, 300)}`);
           } else if (process.env.UNRATTLE_REQUIRE_CLIPPY === '1') {
             problems.push('cargo-clippy is required (UNRATTLE_REQUIRE_CLIPPY=1) but not installed');
           } else {
@@ -485,6 +497,7 @@ try {
         }
         const tst = spawnSync('cargo', ['test', '--offline'], { cwd: out, env, encoding: 'utf8' });
         if (tst.status !== 0) problems.push(`cargo test failed: ${tst.stderr.slice(0, 300)}`);
+        if (chk.status === 0 && tst.status === 0) cargoRuns++;
       }
 
       fs.rmSync(out, { recursive: true, force: true });
@@ -495,7 +508,7 @@ try {
   const clippyNote = clippySkipped > 0
     ? `, ${clippySkipped} clippy run(s) skipped (cargo-clippy not installed)`
     : `, ${clippyRuns} clippy runs passed`;
-  console.log(`cross-validate: ${runs - failures.length}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed${clippyNote}`);
+  console.log(`cross-validate: ${runs - parityFailures}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed${clippyNote}`);
   if (failures.length) {
     console.error(failures.join('\n'));
     process.exit(1);

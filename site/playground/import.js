@@ -152,8 +152,8 @@ export async function github(value, signal, progress = () => {}) {
   const repoUrl = 'https://github.com/' + owner + '/' + repo;
   const treeTooLarge = () => new ImportError('githubTreeTooLarge', TREE_LIMIT_LABEL, repoUrl);
   const timeout = AbortSignal.timeout(60000);
+  const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
   async function get(target, max, { checkContentLength = false, onTooLarge, onProgress } = {}) {
-    const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
     const response = await fetch(target, {
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       signal: combinedSignal,
@@ -168,7 +168,9 @@ export async function github(value, signal, progress = () => {}) {
           const snippetBytes = response.body ? await bounded(response.body, 4096, combinedSignal) : new Uint8Array(0);
           const snippet = new TextDecoder().decode(snippetBytes).toLowerCase();
           bodyMentionsLimit = snippet.includes('rate limit') || snippet.includes('secondary rate') || snippet.includes('abuse');
-        } catch {}
+        } catch {
+          combinedSignal.throwIfAborted();
+        }
       }
       const isRateLimit = response.status === 429 || remaining === '0' || Boolean(retryAfter?.trim()) || bodyMentionsLimit;
       if (isRateLimit) {

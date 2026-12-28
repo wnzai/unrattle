@@ -63,6 +63,10 @@ jobs:
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
           node wasm/tests/cross-validate.mjs site/playground/pkg target/release/unrattle
           node site/playground/tests/pack-parity.mjs site/playground/pkg/word_frequency-rs.zip tests/fixtures/official/first_programs/word_frequency target/release/unrattle
+      - name: Install Playwright for weak-network and layout tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright@1.66.1
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version
@@ -76,6 +80,7 @@ jobs:
           curl -sf http://127.0.0.1:8770/playground/ > /dev/null
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
           node site/playground/tests/sw-upgrade.mjs "$(command -v google-chrome)"
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/resilience.pw.mjs http://127.0.0.1:8770/
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs

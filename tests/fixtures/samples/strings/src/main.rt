@@ -28,7 +28,7 @@ fn main() {
     let csv = "name,score\nada,92\nalan,87";
     for line in csv.lines().skip(1) {
         if let Some((name, score)) = line.split_once(',') {
-            println!("{:<5}|{:>4}", name, score);
+            println!("{name:<5}|{score:>4}");
         }
     }
     let mut owned = String::with_capacity(8);
