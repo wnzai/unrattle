@@ -324,4 +324,4 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
   .filter-chip{font-size:.68rem;padding:.14rem .44rem}
   .file-chip{font-size:.7rem;padding:.16rem .46rem}
 }
-@media(prefers-reduced-motion:reduce){.editor,.output-view{scroll-behavior:auto}#readiness-fill,.highlight .ln,.pill-btn,.problems li,.problems .entry-jump{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){.editor,.output-view{scroll-behavior:auto}#readiness-fill,.highlight .ln,.pill-btn,.cat-chip,.problems li,.problems .entry-jump{transition:none!important;animation:none!important}}

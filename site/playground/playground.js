@@ -1929,7 +1929,8 @@ async function main() {
     renderSourceJumpBar();
   });
   $('readiness-reviews')?.addEventListener('click', () => {
-    state.problemView = state.problemView === 'reviews' ? 'collapsed' : 'reviews';
+    const isAllReviewsOpen = state.problemView === 'reviews' && state.problemCategory === 'all';
+    state.problemView = isAllReviewsOpen ? 'collapsed' : 'reviews';
     state.problemCategory = 'all';
     renderProblemsAndReadiness();
     renderSourceJumpBar();

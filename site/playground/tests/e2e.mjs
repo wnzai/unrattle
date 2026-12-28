@@ -1684,6 +1684,9 @@ try {
   await js(`document.getElementById('readiness-degraded').click()`);
   await until(`document.querySelectorAll('#problems li[data-code="UR2102"]').length === 2 && document.querySelector('#problems li .entry-tag.degraded')?.textContent === 'runtime-only'`, 'clicking degraded pill filters directly to UR2102 runtime-only contract items');
   await checkContrast(['#readiness-degraded', '#problems li .entry-tag.degraded'], 'degraded runtime-only pill and badge');
+  await js(`document.getElementById('readiness-reviews').click()`);
+  await until(`document.querySelectorAll('#problems li.review').length > 2 && document.querySelector('#problems li[data-code="UR1001"]') && document.getElementById('readiness-degraded').getAttribute('aria-pressed') === 'false' && document.getElementById('readiness-reviews').getAttribute('aria-pressed') === 'true'`, 'clicking reviews pill after degraded filter widens to all reviews instead of collapsing');
+  check(true, 'clicking reviews pill while filtered to degraded widens to all reviews');
   await js(`(() => { const r = document.querySelector('input[name=mode][value=strict]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
 
   check(errors.length === 0, 'no page or console errors after import and jump checks');
