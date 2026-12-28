@@ -1,0 +1,5 @@
+pub fn witness(x: u8) {
+    ghost {
+        let _ = x;
+    }
+}

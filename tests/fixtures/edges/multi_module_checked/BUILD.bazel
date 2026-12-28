@@ -1,0 +1,7 @@
+program_test(
+    name = "multi_module_checked",
+    deps = [
+        "//library/std",
+        "//crates/ledger",
+    ],
+)

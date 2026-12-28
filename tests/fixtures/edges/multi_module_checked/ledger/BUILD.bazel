@@ -1,0 +1,4 @@
+rattle_library(
+    name = "ledger",
+    deps = ["//library/std"],
+)

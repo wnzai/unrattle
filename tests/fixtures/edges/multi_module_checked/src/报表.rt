@@ -1,0 +1,17 @@
+use crate::domain::account::Account;
+use crate::domain::format;
+
+pub fn format_line(acct: &Account, total: u32) -> String {
+    format::tag(acct.owner, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_owner_and_total() {
+        let acct = Account::new("ops", 100);
+        assert_eq!(format_line(&acct, 125), "ops:125");
+    }
+}

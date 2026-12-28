@@ -16,18 +16,41 @@ pub struct Finding {
     pub col: Option<usize>,
     pub snippet: Option<String>,
     pub disposition: Disposition,
+    pub code: &'static str,
     pub message: String,
     pub suggestion: Option<String>,
 }
 
+/// Maps a stable UnRattle diagnostic rule code (`URxxxx`) to its machine-readable category.
+pub fn diagnostic_category(code: &str) -> &'static str {
+    let bytes = code.as_bytes();
+    if bytes.len() == 6 && bytes[0] == b'U' && bytes[1] == b'R' {
+        match (bytes[2], bytes[3]) {
+            (b'1', b'0') => return "dialect",
+            (b'2', b'0') => return "proof",
+            (b'2', b'1') => return "contract",
+            (b'3', b'0') => return "unsafe",
+            (b'3', b'1') => return "async",
+            (b'3', b'2') => return "syntax",
+            (b'4', b'0') => return "module",
+            (b'5', b'0') => return "build",
+            (b'5', b'1') => return "attribute",
+            _ => {}
+        }
+    }
+    "syntax"
+}
+
 impl Finding {
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn at_line(
         source: Option<&str>,
         lines: Option<&LineIndex>,
         line: usize,
         col: Option<usize>,
         disposition: Disposition,
+        code: &'static str,
         message: String,
         suggestion: Option<String>,
     ) -> Self {
@@ -45,6 +68,7 @@ impl Finding {
             col: resolved_col,
             snippet,
             disposition,
+            code,
             message,
             suggestion,
         }
@@ -1511,6 +1535,7 @@ fn finding_owned(
     lines: &LineIndex,
     offset: usize,
     disposition: Disposition,
+    code: &'static str,
     message: String,
     suggestion: Option<String>,
 ) -> Finding {
@@ -1521,6 +1546,7 @@ fn finding_owned(
         col: Some(col),
         snippet: lines.snippet_at(source, line),
         disposition,
+        code,
         message,
         suggestion,
     }
@@ -1532,6 +1558,7 @@ fn finding(
     lines: &LineIndex,
     offset: usize,
     disposition: Disposition,
+    code: &'static str,
     message: impl Into<String>,
     suggestion: impl Into<Option<String>>,
 ) -> Finding {
@@ -1540,6 +1567,7 @@ fn finding(
         lines,
         offset,
         disposition,
+        code,
         message.into(),
         suggestion.into(),
     )
@@ -1851,6 +1879,7 @@ fn analyze_source(
             lines.get(source),
             0,
             Rejected,
+            "UR5006",
             "Source file exceeds maximum supported byte size (4 GiB).",
             Some("Split the file into smaller Rust modules before converting.".into()),
         ));
@@ -1959,6 +1988,7 @@ fn analyze_source(
                                     lines.get(source),
                                     start,
                                     Lowered,
+                                    "UR1001",
                                     "#![dialect(Rust)] removed; edition is set in Cargo.toml.",
                                     Some("Run `cargo check --offline && cargo test --offline` to verify edition 2024 compilation.".into()),
                                 ));
@@ -1968,6 +1998,7 @@ fn analyze_source(
                                     lines.get(source),
                                     start,
                                     Rejected,
+                                    "UR1003",
                                     format!(
                                         "Unsupported dialect attribute or placement: {attribute:?}. Only a leading #![dialect(Rust)] in .rt is supported."
                                     ),
@@ -1982,6 +2013,7 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Rejected,
+                                "UR2002",
                                 format!(
                                     "Unsupported Rattle attribute {attribute:?}; Rust cannot enforce its verification obligations."
                                 ),
@@ -1997,6 +2029,7 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Rejected,
+                                "UR3201",
                                 format!(
                                     "Rattle's Drop derive {attribute:?} requires manual migration; Rust cannot derive Drop."
                                 ),
@@ -2008,6 +2041,7 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Rejected,
+                                "UR3206",
                                 format!(
                                     "Conditional attribute {attribute:?} requires manual review because expansion can introduce Rattle attributes."
                                 ),
@@ -2015,18 +2049,32 @@ fn analyze_source(
                                     "Expand `{attribute}` manually or move platform-conditional attributes into a `.rs` module after auditing for Rattle attributes."
                                 )),
                             ));
-                        } else if attr_buf.iter().any(|t| t.text(source) == "unsafe") {
+                        } else if attr_buf.iter().any(|t| t.text(source) == "unsafe")
+                            || matches!(
+                                first_name,
+                                Some("no_mangle" | "export_name" | "link_section")
+                            )
+                        {
+                            let is_bare_2024 = !attr_buf.iter().any(|t| t.text(source) == "unsafe");
+                            let hint = if is_bare_2024 {
+                                format!(
+                                    "Audit the FFI/linker invariants of `{attribute}`, wrap it as `#[unsafe(...)]` for Rust 2024, and document a `// SAFETY:` justification above it."
+                                )
+                            } else {
+                                format!(
+                                    "Audit the FFI/linker invariants of `{attribute}` and document a `// SAFETY:` justification above it."
+                                )
+                            };
                             findings.push(finding(
                                 source,
                                 lines.get(source),
                                 start,
                                 Rejected,
+                                "UR3002",
                                 format!(
                                     "Unsafe attribute {attribute:?} requires review of its proof and safety assumptions."
                                 ),
-                                Some(format!(
-                                    "Audit the FFI/linker invariants of `{attribute}` and document a `// SAFETY:` justification above it."
-                                )),
+                                Some(hint),
                             ));
                         } else if first_name == Some("path") {
                             if is_rt || inner {
@@ -2037,6 +2085,7 @@ fn analyze_source(
                                     lines.get(source),
                                     start,
                                     Rejected,
+                                    "UR4006",
                                     format!(
                                         "Explicit module path {attr_prose} requires manual migration because only outer #[path = \"...\"] on modules in .rs files is supported."
                                     ),
@@ -2051,6 +2100,7 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Retained,
+                                "UR5101",
                                 format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
                                 Some(format!(
                                     "Verify `rustc` accepts `{attribute}` on your target platform with `cargo check --all-targets --offline`."
@@ -2119,6 +2169,7 @@ fn analyze_source(
                         idx,
                         start,
                         Rejected,
+                        "UR3202",
                         "Rattle's built-in pinned reference `&pin` has no Rust syntax; rewrite it with std::pin::Pin, for example `self: Pin<&mut Self>`.",
                         Some("Replace `&pin mut Self` with `self: std::pin::Pin<&mut Self>` (or `Pin<&T>` for `&pin const`) and pin call sites with `std::pin::pin!`.".into()),
                     ));
@@ -2243,6 +2294,7 @@ fn analyze_source(
                             lines.get(source),
                             start,
                             Rejected,
+                            "UR2103",
                             format!("{kind_name}: expected a supported braced contract clause."),
                             Some(format!(
                                 "Rewrite `{kind_name}` as a runtime `assert!(...)` inside the function body or cover it with `#[test]`."
@@ -2254,6 +2306,7 @@ fn analyze_source(
                         lines.get(source),
                         start,
                         Rejected,
+                        "UR2003",
                         "Unsupported ghost/proof-only syntax.",
                         Some("Remove `ghost` proof-only code and express its invariants in `#[cfg(test)]` tests.".into()),
                     )),
@@ -2262,6 +2315,7 @@ fn analyze_source(
                         lines.get(source),
                         start,
                         Rejected,
+                        "UR3001",
                         "Unsafe Rust requires review of its proof and safety assumptions; inspect invariants manually or run --audit to list all blockers.",
                         Some("Isolate `unsafe` in a small helper with a `// SAFETY:` invariant comment and verify with `cargo test` / Miri.".into()),
                     )),
@@ -2275,6 +2329,7 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Rejected,
+                                "UR5001",
                                 "Build-dependent macro requires manual migration (supply env values via build.rs cargo:rustc-env= or std::env::var, or copy included files into the crate).",
                                 Some("Emit `println!(\"cargo:rustc-env=KEY=VAL\");` in `build.rs` or read `std::env::var(\"KEY\")`, and copy included assets into the crate.".into()),
                             ));
@@ -2294,6 +2349,7 @@ fn analyze_source(
             lines.get(source),
             0,
             Rejected,
+            "UR1002",
             "Each .rt file needs an explicit #![dialect(Rust)] in this converter.",
             Some("Add `#![dialect(Rust)]` at line 1 of the crate root `.rt` file after confirming standard Rust overflow, drop, and panic semantics.".into()),
         ));
@@ -2305,6 +2361,7 @@ fn analyze_source(
             lines.get(source),
             overflow_offset,
             Rejected,
+            "UR3207",
             format!(
                 "Syntax nesting depth ({overflow_depth}) exceeds the converter's stack-safety limit ({MAX_SYNTAX_NESTING_DEPTH}); flatten deeply nested blocks, parentheses, or generic types."
             ),
@@ -2567,12 +2624,13 @@ fn analyze_source(
                                 lines.get(source),
                                 start,
                                 Lowered,
+                                "UR2102",
                                 format!(
-                                    "Added runtime {} assertion for {:?}; supported unsigned equality becomes an assertion on executed calls.",
+                                    "Added runtime {} assertion for {:?}; formal proof is not carried over — only executed calls are checked at runtime.",
                                     clause.kind,
                                     clause.proposition.trim()
                                 ),
-                                Some("Run `cargo test --release --offline` to exercise this runtime assertion on representative inputs.".into()),
+                                Some("Run `cargo test --release --offline` to exercise this runtime assertion on representative inputs (formal proof was not verified).".into()),
                             ));
                             continue;
                         }
@@ -2621,6 +2679,7 @@ fn analyze_source(
                             lines.get(source),
                             start,
                             Rejected,
+                            "UR2101",
                             format!(
                                 "{} {advice}: {:?}",
                                 clause.name(),
@@ -2649,6 +2708,7 @@ fn analyze_source(
                 lines.get(source),
                 *offset,
                 Rejected,
+                "UR4006",
                 format!(
                     "Explicit module path {attr_prose} requires manual migration because surrounding source did not parse as Rust."
                 ),
@@ -2661,6 +2721,7 @@ fn analyze_source(
                 lines.get(source),
                 clause.range.start,
                 Rejected,
+                "UR2103",
                 format!(
                     "Unconverted {}: {:?}; surrounding source did not parse as Rust.",
                     clause.name(),
@@ -2682,6 +2743,7 @@ fn analyze_source(
                 lines.get(source),
                 offset,
                 Rejected,
+                "UR3202",
                 "Rattle's `pin` parameter modifier has no Rust syntax; rewrite it with std::pin::Pin (for example `self: Pin<&mut Self>` or `arg: Pin<&mut T>`).",
                 Some("Rewrite the parameter using `std::pin::Pin` (e.g. `self: std::pin::Pin<&mut Self>` or `arg: std::pin::Pin<&mut T>`).".into()),
             ));
@@ -2693,6 +2755,7 @@ fn analyze_source(
                 lines.get(source),
                 offset,
                 Rejected,
+                "UR3203",
                 "Rattle's named impl alias (`impl Trait for Type as Name`) has no Rust equivalent; migrate it to a newtype struct.",
                 Some("Define a newtype `struct Alias(Target);` and move the `impl Trait for Alias` block onto it.".into()),
             ));
@@ -2705,6 +2768,7 @@ fn analyze_source(
                     idx,
                     err_offset,
                     Rejected,
+                    "UR3208",
                     format!("Unsupported or invalid Rust syntax: {error}."),
                     Some("Fix the syntax at this location or rewrite Rattle-only constructs into standard Rust, then re-run `unrattle`.".into()),
                 ));
@@ -2718,6 +2782,7 @@ fn analyze_source(
                     lines.get(source),
                     *offset,
                     Retained,
+                    "UR5101",
                     format!("Attribute {attribute:?} copied verbatim for resolution by Rust."),
                     Some(format!(
                         "Confirm `rustc` resolves `{attribute}` cleanly with `cargo check --all-targets --offline`."
@@ -2730,6 +2795,7 @@ fn analyze_source(
                     lines.get(source),
                     *offset,
                     Rejected,
+                    "UR4006",
                     format!(
                         "Explicit module path {attr_prose} requires manual migration because only local string literal paths on modules in .rs files are supported."
                     ),
@@ -2756,6 +2822,7 @@ fn analyze_source(
                     lines.get(source),
                     cand.ty_range.start,
                     Lowered,
+                    "UR3204",
                     "Rattle's numeric main exit status (`-> u8`) lowered to `std::process::ExitCode`.",
                     Some("Verify process exit codes (`0..=255`) with `cargo run --offline`.".into()),
                 ));
@@ -2776,6 +2843,7 @@ fn analyze_source(
                     lines.get(source),
                     cand.ty_range.start,
                     Rejected,
+                    "UR3205",
                     reason,
                     Some(hint.into()),
                 ));
@@ -2861,6 +2929,7 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
                 idx,
                 0,
                 Rejected,
+                "UR3208",
                 format!("Generated Rust did not parse: {error}."),
                 Some("Inspect the lowered code around this item or report a converter bug with the minimal input.".into()),
             ));
@@ -3050,6 +3119,7 @@ fn collect_modules(
                                     lines.get(source),
                                     offset,
                                     Rejected,
+                                    "UR4006",
                                     "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
                                     Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
                                 ));
@@ -3066,6 +3136,7 @@ fn collect_modules(
                     lines.get(source),
                     offset,
                     Rejected,
+                    "UR4006",
                     "Multiple #[path] attributes on one module require manual migration.",
                     Some("Keep one `#[path = \"...\"]` per `mod` item or gate alternatives with `#[cfg_attr(..., path = \"...\")]`.".into()),
                 ));
@@ -3566,6 +3637,19 @@ fn after_inner_doc_attrs(source: &str, start: usize, limit: usize) -> usize {
     offset
 }
 
+fn is_safe_checked_attr(attr: &syn::Attribute) -> bool {
+    let p = attr.path();
+    p.is_ident("doc")
+        || p.is_ident("inline")
+        || p.is_ident("must_use")
+        || p.is_ident("cold")
+        || p.is_ident("track_caller")
+        || p.is_ident("allow")
+        || p.is_ident("expect")
+        || p.is_ident("warn")
+        || p.is_ident("deny")
+}
+
 fn check_clause(
     source: &str,
     function: &syn::ItemFn,
@@ -3576,7 +3660,7 @@ fn check_clause(
     }
     // No generated statements inside const/async/foreign functions, or signatures
     // whose gates or macros can change the contract's evaluation context.
-    // Pure `#[doc = "..."]` (including `///` / `//!` doc comments) does not alter semantics.
+    // Standard doc/lint/hint attributes do not alter contract evaluation semantics.
     let sig = &function.sig;
     if sig.constness.is_some()
         || sig.asyncness.is_some()
@@ -3585,7 +3669,7 @@ fn check_clause(
         || function
             .attrs
             .iter()
-            .any(|attr| !attr.path().is_ident("doc"))
+            .any(|attr| !is_safe_checked_attr(attr))
     {
         return None;
     }
@@ -4874,6 +4958,7 @@ mod tests {
                 col: Some(1),
                 snippet: None,
                 disposition: Lowered,
+                code: "UR4004",
                 message: "Added #[path]".into(),
                 suggestion: None,
                 output_line: None,

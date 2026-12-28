@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+
+mod clean;
+mod audited;
+mod ghost_proof;
+mod missing_helper;
+
+fn main() {
+    let _ = clean::ready();
+    let _ = audited::compute(7);
+    ghost_proof::witness(7);
+}
