@@ -1011,4 +1011,73 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn wasm_emits_rule_codes_categories_degraded_contracts_and_bare_unsafe_attr_guards() {
+        let checked = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\n#[inline]\nfn exact(x: u8) -> u8\n    requires { x ≡ 7 }\n    ensures { result ≡ 7 }\n{ x }\nfn main() -> u8 { u8::from(exact(7) != 7) }\n".into(),
+            ],
+            true,
+            "checked_codes",
+            None,
+            "checked",
+        )
+        .unwrap();
+        assert!(
+            checked.contains("\"write\":true")
+                && checked.contains("\"degraded_items\":2")
+                && checked.contains("\"code\":\"UR2102\"")
+                && checked.contains("\"category\":\"contract\"")
+                && checked.contains("\"code\":\"UR3204\"")
+                && checked.contains("\"categories\":[")
+                && checked.contains(
+                    "## Degraded proof/contract checks (runtime-only — formal proofs NOT preserved)"
+                ),
+            "{checked}"
+        );
+
+        let bare_unsafe = migrate_json(
+            &[
+                "src/main.rt".into(),
+                "#![dialect(Rust)]\n#[no_mangle]\npub fn entry() {}\n".into(),
+            ],
+            true,
+            "bare_unsafe",
+            None,
+            "audit",
+        )
+        .unwrap();
+        assert!(
+            bare_unsafe.contains("\"code\":\"UR3002\"")
+                && bare_unsafe.contains("\"category\":\"unsafe\"")
+                && bare_unsafe.contains("#[unsafe(...)]"),
+            "{bare_unsafe}"
+        );
+
+        let dup_mod = migrate_json(
+            &[
+                "src/main.rs".into(),
+                "mod a;\nmod b;\nfn main() { let _ = a::s::X + b::s::X; }\n".into(),
+                "src/a.rs".into(),
+                "#[path = \"s.rs\"]\npub mod s;\n".into(),
+                "src/b.rs".into(),
+                "#[path = \"s.rs\"]\npub mod s;\n".into(),
+                "src/s.rs".into(),
+                "pub const X: u8 = 1;\n".into(),
+            ],
+            true,
+            "dup_mod",
+            None,
+            "strict",
+        )
+        .unwrap();
+        assert!(
+            dup_mod.contains("\"write\":true")
+                && dup_mod.contains("\"code\":\"UR4011\"")
+                && dup_mod.contains("clippy::duplicate_mod"),
+            "{dup_mod}"
+        );
+    }
 }

@@ -647,11 +647,22 @@ fn migrate_single_input(
         } else {
             format!(" Next: cd {shown} && cargo run")
         };
+        let breakdown = if readiness.degraded_items > 0 {
+            format!(
+                "{}% ready, {} degraded contract(s) [runtime-only], {} review item(s)",
+                readiness.convertible_pct,
+                readiness.degraded_items,
+                readiness.semantic_review_items,
+            )
+        } else {
+            format!(
+                "{}% ready, {} review item(s)",
+                readiness.convertible_pct, readiness.review_items,
+            )
+        };
         let summary = format!(
-            "{} file(s) converted ({}% ready, {} review item(s)). Wrote {shown}.{status}{next}",
+            "{} file(s) converted ({breakdown}). Wrote {shown}.{status}{next}",
             migration.files.len(),
-            readiness.convertible_pct,
-            readiness.review_items,
         );
         if action.is_some() {
             eprintln!("{summary}");

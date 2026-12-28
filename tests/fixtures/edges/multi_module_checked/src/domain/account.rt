@@ -1,0 +1,14 @@
+pub struct Account {
+    pub owner: &'static str,
+    pub balance: u32,
+}
+
+impl Account {
+    pub fn new(owner: &'static str, balance: u32) -> Self {
+        Self { owner, balance }
+    }
+
+    pub fn total_with_fee(&self, fee_bps: u32) -> u32 {
+        self.balance + fee_bps
+    }
+}

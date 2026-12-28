@@ -3072,3 +3072,183 @@ fn cli_hints_shell_quote_paths_with_spaces_unicode_and_single_quotes() {
         );
     }
 }
+
+#[test]
+fn complex_multi_module_readiness_rule_codes_degraded_contracts_and_clippy_zero_warnings() {
+    let tmp = Scratch::new();
+
+    // 1. Complex convertible multi-module crate (nested crate with non-.rs #[path],
+    //    #[inline]/#[must_use] --checked contracts, non-ASCII module, fn main() -> u8,
+    //    and untouched compatible .rs module) converts with --checked, reports exact rule codes
+    //    & degraded runtime-only checks, and passes offline cargo clippy --all-targets -D warnings.
+    let checked_out = tmp.0.join("multi_checked_out");
+    let checked_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("edges/multi_module_checked").to_str().unwrap(),
+            "--out",
+            checked_out.to_str().unwrap(),
+            "--checked",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(checked_json.clone());
+    assert!(checked_json.stderr.is_empty());
+    let checked_stdout = String::from_utf8_lossy(&checked_json.stdout);
+    assert!(
+        checked_stdout.contains("\"write\":true")
+            && checked_stdout.contains("\"ready_to_compile\":true")
+            && checked_stdout.contains("\"convertible_pct\":100")
+            && checked_stdout.contains("\"degraded_items\":2")
+            && checked_stdout.contains("\"code\":\"UR2102\"")
+            && checked_stdout.contains("\"category\":\"contract\"")
+            && checked_stdout.contains("\"code\":\"UR4004\"")
+            && checked_stdout.contains("\"code\":\"UR4009\"")
+            && checked_stdout.contains("\"code\":\"UR3204\"")
+            && checked_stdout.contains("crates/ledger/src/parts/rates.in")
+            && checked_stdout.contains(
+                "## Degraded proof/contract checks (runtime-only — formal proofs NOT preserved)"
+            )
+            && checked_stdout.contains("## Automated rewrites & review items")
+            && checked_stdout.contains("## Compatible files (no edits needed)"),
+        "{checked_stdout}"
+    );
+    let migration_md = fs::read_to_string(checked_out.join("MIGRATION.md")).unwrap();
+    assert!(
+        migration_md.contains(
+            "2 degraded proof/contract check(s) (runtime-only, formal proofs NOT preserved)"
+        ) && migration_md.contains("rule: UR2102 (contract) | loc: src/main.rt:9:5")
+            && migration_md.contains("rule: UR2102 (contract) | loc: src/main.rt:10:5")
+            && migration_md.contains("rule: UR4004 (module) | loc: src/main.rt:4:5"),
+        "{migration_md}"
+    );
+    assert!(
+        checked_out
+            .join("crates/ledger/src/parts/rates.in")
+            .is_file()
+    );
+    cargo_clippy_or_check(&checked_out);
+    success(cargo(&checked_out, "test", &[]));
+    success(cargo(&checked_out, "run", &["--quiet"]));
+
+    // 2. Mixed multi-module crate (compatible + manual-review + multi-category blockers
+    //    including bare Rust 2024 #[no_mangle], AnTT proof, #[total], ghost, ensures,
+    //    unsafe block, missing module, and BUILD.bazel debug_assertions) reports every
+    //    category, rule code, exact file:line:col, snippet, and actionable Rust fix.
+    let mixed_out = tmp.0.join("multi_mixed_out");
+    let mixed_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            fixture("rejected/multi_module_mixed").to_str().unwrap(),
+            "--out",
+            mixed_out.to_str().unwrap(),
+            "--audit",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(mixed_json.clone());
+    assert!(mixed_json.stderr.is_empty());
+    let mixed_stdout = String::from_utf8_lossy(&mixed_json.stdout);
+    for needle in [
+        "\"compatible_files\":1",
+        "\"code\":\"UR2001\"",
+        "\"code\":\"UR2002\"",
+        "\"code\":\"UR2003\"",
+        "\"code\":\"UR2101\"",
+        "\"code\":\"UR3001\"",
+        "\"code\":\"UR3002\"",
+        "\"code\":\"UR4001\"",
+        "\"code\":\"UR5003\"",
+        "\"category\":\"proof\"",
+        "\"category\":\"contract\"",
+        "\"category\":\"unsafe\"",
+        "\"category\":\"module\"",
+        "\"category\":\"build\"",
+        "#[unsafe(...)]",
+        "\"categories\":[",
+        "Rule: `UR3002` (`unsafe`)",
+        "Rule: `UR2001` (`proof`)",
+    ] {
+        assert!(
+            mixed_stdout.contains(needle),
+            "missing {needle} in:\n{mixed_stdout}"
+        );
+    }
+    let mixed_md = fs::read_to_string(mixed_out.join("MIGRATION.md")).unwrap();
+    assert!(
+        mixed_md.contains("rule: UR3002 (unsafe) | loc: src/audited.rt:2:1")
+            && mixed_md.contains("rule: UR4001 (module) | loc: src/main.rt:6:5")
+            && mixed_md.contains("rule: UR5003 (build) | loc: BUILD.bazel:3:5"),
+        "{mixed_md}"
+    );
+
+    // 3. Bare Rust 2024 unsafe FFI/linker attributes (#[export_name], #[link_section])
+    //    are rejected with UR3002 instead of silently emitting broken Edition 2024 code.
+    for attr in ["#[export_name = \"c_api\"]", "#[link_section = \".text\"]"] {
+        let f = tmp.0.join("bare_unsafe_attr.rt");
+        fs::write(&f, format!("#![dialect(Rust)]\n{attr}\npub fn f() {{}}\n")).unwrap();
+        let out = tmp.0.join("bare_unsafe_out");
+        let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                f.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(1), "{attr}");
+        assert!(!out.exists(), "{attr}");
+        let stdout = String::from_utf8_lossy(&res.stdout);
+        assert!(
+            stdout.contains("\"code\":\"UR3002\"")
+                && stdout.contains("\"category\":\"unsafe\"")
+                && stdout.contains("#[unsafe(...)]"),
+            "{attr}: {stdout}"
+        );
+    }
+
+    // 4. Duplicate #[path] module loading emits UR4011 (`clippy::duplicate_mod`) advisory
+    //    while keeping the diamond DAG convertible.
+    let dup_dir = tmp.0.join("dup_mod_advisory");
+    fs::create_dir_all(dup_dir.join("src")).unwrap();
+    fs::write(
+        dup_dir.join("src/main.rs"),
+        "mod a;\nmod b;\nfn main() { assert_eq!(a::shared::X + b::shared::X, 2); }\n",
+    )
+    .unwrap();
+    fs::write(
+        dup_dir.join("src/a.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(
+        dup_dir.join("src/b.rs"),
+        "#[path = \"shared.rs\"]\npub mod shared;\n",
+    )
+    .unwrap();
+    fs::write(dup_dir.join("src/shared.rs"), "pub const X: u8 = 1;\n").unwrap();
+    let dup_out = tmp.0.join("dup_mod_out");
+    let dup_json = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            dup_dir.to_str().unwrap(),
+            "--out",
+            dup_out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(dup_json.clone());
+    let dup_stdout = String::from_utf8_lossy(&dup_json.stdout);
+    assert!(
+        dup_stdout.contains("\"write\":true")
+            && dup_stdout.contains("\"code\":\"UR4011\"")
+            && dup_stdout.contains("clippy::duplicate_mod")
+            && dup_stdout.contains("use crate::..."),
+        "{dup_stdout}"
+    );
+}

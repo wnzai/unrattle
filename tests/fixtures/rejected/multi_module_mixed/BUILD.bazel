@@ -1,0 +1,5 @@
+program_test(
+    name = "multi_module_mixed",
+    debug_assertions = False,
+    deps = ["//library/std"],
+)

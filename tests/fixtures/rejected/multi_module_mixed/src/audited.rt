@@ -1,0 +1,7 @@
+#[total]
+#[no_mangle]
+pub fn compute(x: u8) -> u8
+    ensures { result ≡ specs.ok x }
+{
+    unsafe { x }
+}

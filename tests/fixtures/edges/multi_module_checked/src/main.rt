@@ -1,0 +1,23 @@
+#![dialect(Rust)]
+
+mod domain;
+mod 报表;
+
+#[inline]
+#[must_use]
+fn verified_principal(amount: u32) -> u32
+    requires { amount ≡ 100 }
+    ensures { result ≡ 100 }
+{
+    amount
+}
+
+fn main() -> u8 {
+    let base = verified_principal(100);
+    let acct = domain::account::Account::new("ops", base);
+    let total = acct.total_with_fee(ledger::rates::FEE_BPS);
+    let line = 报表::format_line(&acct, total);
+    assert!(line.contains("ops"));
+    assert_eq!(total, 125);
+    0
+}

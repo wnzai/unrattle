@@ -136,6 +136,8 @@
       <div class="readiness-row">
         <div class="readiness-metrics">
           <span id="readiness-pct" class="pill status-pill"></span>
+          <span id="readiness-compatible" class="pill ok" hidden></span>
+          <button type="button" id="readiness-degraded" class="pill pill-btn info" aria-pressed="false" hidden></button>
           <button type="button" id="readiness-blockers" class="pill pill-btn" aria-pressed="true" aria-expanded="false"></button>
           <button type="button" id="readiness-reviews" class="pill pill-btn" aria-pressed="false" aria-expanded="false"></button>
         </div>
@@ -146,6 +148,7 @@
         </div>
       </div>
     </div>
+    <div id="problem-filters" class="problem-filters" role="group" aria-label="Filter diagnostics by category" hidden></div>
     <ul id="problems" class="problems"></ul>
     <div class="output-view" id="output-view">
       <pre class="gutter out-gutter" id="out-gutter" aria-hidden="true" hidden></pre>

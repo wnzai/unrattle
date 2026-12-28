@@ -1618,6 +1618,74 @@ try {
   await send('Fetch.disable');
   ws.removeEventListener('message', onGhHuge);
 
+  // Run 10: Multi-module readiness summary (compatible + degraded runtime-only + multi-category
+  // blockers), rule codes, category filter chips, 8-language completeness, and 320/390/1024/1440
+  // light/dark zero-overflow & >=4.5:1 contrast.
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['mix/BUILD.bazel', 'program_test(name = "mix", debug_assertions = False, deps = ["//library/std"])\\n'],
+      ['mix/specs/safety.antt', 'theorem safety : True\\n'],
+      ['mix/src/main.rt', '#![dialect(Rust)]\\nmod clean;\\nmod audited;\\nmod missing_helper;\\nfn main() { let _ = clean::ready(); let _ = audited::compute(7); }\\n'],
+      ['mix/src/clean.rs', 'pub fn ready() -> u32 { 42 }\\n'],
+      ['mix/src/audited.rt', '#[total]\\n#[no_mangle]\\npub fn compute(x: u8) -> u8\\n    ensures { result ≡ specs.ok x }\\n{\\n    let raw = unsafe { x };\\n    ghost { let _ = raw; }\\n    raw\\n}\\n'],
+    ])], 'multi-mixed.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until(`document.querySelector('#status.bad') && !document.getElementById('problem-filters').hidden && document.querySelectorAll('#problem-filters .cat-chip').length >= 5`, 'multi-module mixed ZIP renders category filter bar');
+  check(await js(`!document.getElementById('readiness-compatible').hidden && document.getElementById('readiness-compatible').textContent.includes('1')`), 'multi-module mixed project displays clean compatible file pill');
+  check(await js(`document.querySelectorAll('#problems li .entry-code').length >= 6 && document.querySelector('#problems li[data-code="UR3002"]') && document.querySelector('#problems li[data-code="UR2001"]') && document.querySelector('#problems li[data-code="UR4001"]')`), 'diagnostic items display stable URxxxx rule codes and categories');
+  await js(`document.querySelector('#problem-filters .cat-chip[data-cat="unsafe"]').click()`);
+  await until(`document.querySelectorAll('#problems li').length === 2 && [...document.querySelectorAll('#problems li')].every(li => li.dataset.category === 'unsafe')`, 'category chip filters diagnostics to unsafe items (UR3001 + UR3002)');
+  await js(`document.querySelector('#problems li[data-code="UR3002"]').click()`);
+  await until(`!document.getElementById('source-jump-bar').hidden && document.querySelector('#source-jump-bar .sjb-code')?.textContent === 'UR3002' && document.querySelector('#source-jump-bar .sjb-pos')?.textContent === '1/2'`, 'clicking filtered UR3002 shows code badge and filtered 1/2 stepper in source jump bar');
+  await checkContrast(['#readiness-compatible', '#problem-filters .cat-chip', '#problems .entry-code', '#problems .entry-cat', '#source-jump-bar .sjb-code'], 'Run 10 readiness & category filter chips');
+  await js(`document.querySelector('#problem-filters .cat-chip[data-cat="all"]').click()`);
+  await until(`document.querySelectorAll('#problems li').length >= 7`, 'clicking All restores full blocker list');
+
+  // Verify all 8 languages localize category chips and compatible/blocker labels cleanly.
+  const expectedLangCompat = {
+    en: 'clean', 'zh-CN': '兼容', 'zh-TW': '相容', ja: '正常',
+    ko: '호환', es: 'Limpios', de: 'Bereit', fr: 'Prêts',
+  };
+  for (const [langCode, compatWord] of Object.entries(expectedLangCompat)) {
+    await js(`(() => { const s = document.getElementById('lang'); s.value = ${JSON.stringify(langCode)}; s.dispatchEvent(new Event('change')); })()`);
+    await until(`document.documentElement.lang === ${JSON.stringify(langCode)}`, `switch to ${langCode}`);
+    check(await js(`document.getElementById('readiness-compatible').textContent.includes(${JSON.stringify(compatWord)}) && document.querySelectorAll('#problem-filters .cat-chip').length >= 5`), `${langCode} renders localized compatible pill (${compatWord}) and category filter chips`);
+  }
+  await js(`(() => { const s = document.getElementById('lang'); s.value = 'en'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.documentElement.lang === 'en'`, 'return to en after 8-language check');
+
+  // Verify 320 / 390 / 1024 / 1440px x light/dark zero horizontal overflow with category filters open.
+  for (const [w, h] of [[1440, 900], [1024, 768], [390, 844], [320, 640]]) {
+    for (const scheme of ['light', 'dark']) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 });
+      await sleep(50);
+      check(await js(`document.documentElement.scrollWidth <= innerWidth`), `multi-module readiness + category filters zero overflow at ${w}px ${scheme}`);
+    }
+  }
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+
+  // Drop a multi-module --checked crate and verify honest degraded runtime-only pill (UR2102).
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
+  await js(`(async () => {
+    const { zip } = await import('./zip.js');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([zip([
+      ['chk/src/main.rt', '#![dialect(Rust)]\\nmod clean;\\n#[inline]\\nfn only_seven(x: u8) -> u8\\n    requires { x ≡ 7 }\\n    ensures { result ≡ 7 }\\n{ x }\\nfn main() -> u8 { u8::from(only_seven(7) != clean::SEVEN) }\\n'],
+      ['chk/src/clean.rs', 'pub const SEVEN: u8 = 7;\\n'],
+    ])], 'checked-multi.zip'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
+  })()`);
+  await until(`document.querySelector('#status.ok') && !document.getElementById('readiness-degraded').hidden && document.getElementById('readiness-degraded').textContent.includes('2')`, 'checked multi-module ZIP shows 2 degraded runtime-only checks pill');
+  await js(`document.getElementById('readiness-degraded').click()`);
+  await until(`document.querySelectorAll('#problems li[data-code="UR2102"]').length === 2 && document.querySelector('#problems li .entry-tag.degraded')?.textContent === 'runtime-only'`, 'clicking degraded pill filters directly to UR2102 runtime-only contract items');
+  await checkContrast(['#readiness-degraded', '#problems li .entry-tag.degraded'], 'degraded runtime-only pill and badge');
+  await js(`(() => { const r = document.querySelector('input[name=mode][value=strict]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
+
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).

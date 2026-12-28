@@ -18,7 +18,7 @@ const state = {
   lang: 'en',
   example: null, files: {}, current: '', directory: true, build: null, name: 'playground',
   crates: null, crateIndex: 0, crateResults: null, batchSummary: '',
-  mode: 'strict', tab: 'rust', result: null, problemView: 'blockers', selectedProblem: null,
+  mode: 'strict', tab: 'rust', result: null, problemView: 'blockers', problemCategory: 'all', selectedProblem: null,
   fileFilter: 'all', importSummary: null,
 };
 let problemSuggestions = new Map();
@@ -359,6 +359,7 @@ function conversionError() {
   $('out').textContent = '';
   if ($('out-gutter')) { $('out-gutter').textContent = ''; $('out-gutter').hidden = true; }
   if ($('readiness')) $('readiness').hidden = true;
+  if ($('problem-filters')) { $('problem-filters').hidden = true; $('problem-filters').replaceChildren(); }
   $('problems').replaceChildren();
   $('generated').hidden = true;
 }
@@ -436,11 +437,23 @@ function highlightLine(line, colPin = null) {
       return out;
     });
 }
+function categoryLabel(cat) {
+  const key = 'cat_' + cat;
+  return t()[key] || TEXT.en[key] || cat;
+}
+function isDegradedEntry(entry) {
+  return entry?.label === 'lowered' && entry?.code === 'UR2102';
+}
 function diagnosticSequenceFor(sel) {
   const entries = state.result?.entries ?? [];
   if (!sel) return [];
   const isBlocker = sel.label === 'rejected';
-  return entries.filter((e) => (isBlocker ? e.label === 'rejected' : (e.label === 'lowered' || e.label === 'retained')));
+  const list = entries.filter((e) => (isBlocker ? e.label === 'rejected' : (e.label === 'lowered' || e.label === 'retained')));
+  if (state.problemCategory && state.problemCategory !== 'all') {
+    const filtered = list.filter((e) => e.category === state.problemCategory);
+    if (filtered.includes(sel)) return filtered;
+  }
+  return list;
 }
 function renderSourceJumpBar() {
   const bar = $('source-jump-bar');
@@ -452,13 +465,17 @@ function renderSourceJumpBar() {
     return;
   }
   const isReview = sel.label !== 'rejected';
+  const isDegraded = isDegradedEntry(sel);
   const tagText = sel.label === 'rejected'
     ? (t().tagBlocker || 'blocker')
-    : sel.label === 'lowered'
-      ? (t().tagLowered || 'lowered')
-      : (t().tagRetained || 'retained');
+    : isDegraded
+      ? (t().tagDegraded || 'runtime-only')
+      : sel.label === 'lowered'
+        ? (t().tagLowered || 'lowered')
+        : (t().tagRetained || 'retained');
+  const codeHtml = sel.code ? `<span class="sjb-code">${escape(sel.code)}</span>` : '';
   const loc = `${sel.file}:${sel.line ?? '-'}${Number.isInteger(sel.col) && sel.col > 0 ? ':' + sel.col : ''}`;
-  const msg = isReview ? sel.message : diagnostic(sel.message);
+  const msg = isReview ? sel.message : diagnostic(sel);
   const hasFix = typeof sel.suggestion === 'string' && sel.suggestion.trim().length > 0;
   const fixHeading = isReview ? (t().nextLabel || 'Next') : (t().fixLabel || 'Fix');
   const fixHtml = hasFix
@@ -473,7 +490,7 @@ function renderSourceJumpBar() {
     ? `<span class="sjb-nav"><button type="button" id="sjb-prev" class="sjb-step" aria-label="${escape(t().prevDiagnostic || 'Previous diagnostic')}">‹</button><span class="sjb-pos">${seqIdx + 1}/${seq.length}</span><button type="button" id="sjb-next" class="sjb-step" aria-label="${escape(t().nextDiagnostic || 'Next diagnostic')}">›</button></span>`
     : '';
   bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
-  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span><b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
   bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {
@@ -509,8 +526,27 @@ function renderCurrentSource() {
 
 // ---------- conversion ----------
 // Keep the original diagnostic in the downloadable, CLI-identical report.
-function diagnostic(message) {
+const CODE_MESSAGES = {
+  UR1002: 'dialect', UR1003: 'dialect',
+  UR2001: 'antt', UR2002: 'attribute', UR2003: 'ghostCode',
+  UR2101: 'contract', UR2103: 'contract',
+  UR3001: 'unsafeCode', UR3002: 'unsafeCode',
+  UR3101: 'dynAsync', UR3102: 'asyncSend',
+  UR3201: 'dropDerive', UR3202: 'pin', UR3203: 'namedImpl',
+  UR3205: 'exitStatus', UR3206: 'attribute', UR3207: 'nestingLimit', UR3208: 'syntax',
+  UR4001: 'module', UR4002: 'ambiguousModule', UR4003: 'circularModule',
+  UR4005: 'pathAttr', UR4006: 'pathAttr', UR4008: 'noEntry',
+  UR5001: 'buildMacro', UR5005: 'edition',
+};
+function diagnostic(entryOrMsg) {
+  const isObj = entryOrMsg && typeof entryOrMsg === 'object';
+  const message = isObj ? entryOrMsg.message : String(entryOrMsg ?? '');
   if (state.lang === 'en') return message;
+  const code = isObj ? entryOrMsg.code : null;
+  if (code && CODE_MESSAGES[code]) {
+    const localized = t()[CODE_MESSAGES[code]];
+    if (localized) return localized;
+  }
   if (message.startsWith("Rattle's Drop derive")) return t().dropDerive;
   if (message.startsWith('Unsafe Rust requires review') || message.startsWith('Unsafe attribute')) return t().unsafeCode;
   if (message.startsWith('Unsupported Rattle attribute')) return t().attribute;
@@ -601,14 +637,20 @@ function outputTarget() {
 function renderProblemsAndReadiness() {
   const r = state.result;
   const strip = $('readiness');
+  const filterBar = $('problem-filters');
   if (!r) {
     if (strip) strip.hidden = true;
+    if (filterBar) { filterBar.hidden = true; filterBar.replaceChildren(); }
     $('problems').replaceChildren();
     return;
   }
   const problems = r.entries.filter((e) => e.label === 'rejected');
   const reviews = r.entries.filter((e) => e.label === 'lowered' || e.label === 'retained');
   const info = computeReadiness(r);
+  const degradedCount = typeof info.degraded_items === 'number'
+    ? info.degraded_items
+    : reviews.filter(isDegradedEntry).length;
+  const compatibleCount = typeof info.compatible_files === 'number' ? info.compatible_files : 0;
 
   if (state.problemView === 'blockers' && problems.length === 0) {
     state.problemView = 'none';
@@ -618,15 +660,29 @@ function renderProblemsAndReadiness() {
     state.problemView = problems.length > 0 ? 'blockers' : 'none';
   }
 
-  const active = state.problemView === 'blockers'
+  const activeAll = state.problemView === 'blockers'
     ? problems
     : state.problemView === 'reviews'
       ? reviews
       : [];
 
+  const catCounts = new Map();
+  for (const e of activeAll) {
+    const cat = e.category || 'syntax';
+    catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
+  }
+  if (state.problemCategory !== 'all' && !catCounts.has(state.problemCategory)) {
+    state.problemCategory = 'all';
+  }
+  const active = state.problemCategory === 'all'
+    ? activeAll
+    : activeAll.filter((e) => (e.category || 'syntax') === state.problemCategory);
+
   if (strip) {
     const fillEl = $('readiness-fill');
     const pctEl = $('readiness-pct');
+    const compatEl = $('readiness-compatible');
+    const degradedBtn = $('readiness-degraded');
     const blockBtn = $('readiness-blockers');
     const revBtn = $('readiness-reviews');
     const collapseBtn = $('readiness-collapse');
@@ -639,6 +695,27 @@ function renderProblemsAndReadiness() {
 
     pctEl.textContent = format(t().readyPct, [info.convertible_pct, info.convertible_files, info.total_source_files]);
     pctEl.className = `pill status-pill ${readinessTone}`;
+
+    if (compatEl) {
+      if (compatibleCount > 0 && info.total_source_files >= 2) {
+        compatEl.textContent = format(t().compatibleCount || TEXT.en.compatibleCount, [compatibleCount]);
+        compatEl.hidden = false;
+      } else {
+        compatEl.hidden = true;
+      }
+    }
+
+    if (degradedBtn) {
+      if (degradedCount > 0) {
+        const degradedOpen = state.problemView === 'reviews' && state.problemCategory === 'contract';
+        degradedBtn.textContent = format(t().degradedCount || TEXT.en.degradedCount, [degradedCount]);
+        degradedBtn.title = t().degradedTitle || TEXT.en.degradedTitle;
+        degradedBtn.setAttribute('aria-pressed', String(degradedOpen));
+        degradedBtn.hidden = false;
+      } else {
+        degradedBtn.hidden = true;
+      }
+    }
 
     const blockersOpen = state.problemView === 'blockers' && problems.length > 0;
     blockBtn.textContent = format(t().blockersCount, [problems.length]);
@@ -655,12 +732,28 @@ function renderProblemsAndReadiness() {
     revBtn.setAttribute('aria-expanded', String(reviewsOpen));
 
     if (collapseBtn) {
-      collapseBtn.hidden = active.length === 0;
+      collapseBtn.hidden = activeAll.length === 0;
       collapseBtn.setAttribute('aria-label', t().collapseList || 'Collapse list');
       collapseBtn.title = t().collapseList || 'Collapse list';
     }
 
     strip.hidden = false;
+  }
+
+  if (filterBar) {
+    filterBar.setAttribute('aria-label', t().filterCategoriesAria || TEXT.en.filterCategoriesAria);
+    if (activeAll.length > 0 && catCounts.size >= 2) {
+      const chips = [
+        `<button type="button" class="cat-chip" data-cat="all" aria-pressed="${state.problemCategory === 'all'}">${escape(t().filterAll || 'All')} (${activeAll.length})</button>`,
+        ...[...catCounts.entries()].map(([cat, count]) =>
+          `<button type="button" class="cat-chip" data-cat="${escape(cat)}" aria-pressed="${state.problemCategory === cat}">${escape(categoryLabel(cat))} (${count})</button>`),
+      ];
+      filterBar.innerHTML = chips.join('');
+      filterBar.hidden = false;
+    } else {
+      filterBar.hidden = true;
+      filterBar.replaceChildren();
+    }
   }
 
   const indices = new Map(r.entries.map((e, i) => [e, i]));
@@ -671,13 +764,16 @@ function renderProblemsAndReadiness() {
     const isGroupStart = prevFile !== null && prevFile !== e.file;
     prevFile = e.file;
     const isReview = e.label !== 'rejected';
+    const isDegraded = isDegradedEntry(e);
     const key = problemKey(e);
     const isSelected = state.selectedProblem === e;
     const cls = [isReview ? 'review' : '', isGroupStart ? 'group-start' : '', isSelected ? 'selected' : ''].filter(Boolean).join(' ');
     const badge = isReview
-      ? `<span class="entry-tag">${escape(e.label === 'lowered' ? t().tagLowered : t().tagRetained)}</span>`
+      ? `<span class="entry-tag${isDegraded ? ' degraded' : ''}">${escape(isDegraded ? (t().tagDegraded || 'runtime-only') : (e.label === 'lowered' ? t().tagLowered : t().tagRetained))}</span>`
       : '';
-    const msg = isReview ? e.message : diagnostic(e.message);
+    const codeBadge = e.code ? `<span class="entry-code">${escape(e.code)}</span>` : '';
+    const catBadge = e.category ? `<span class="entry-cat">${escape(categoryLabel(e.category))}</span>` : '';
+    const msg = isReview ? e.message : diagnostic(e);
     const colHtml = Number.isInteger(e.col) && e.col > 0 ? `<span class="entry-col">:${e.col}</span>` : '';
     const snippetHtml = e.snippet ? `<code class="entry-snippet">${escape(e.snippet)}</code>` : '';
     let fixHtml = '';
@@ -688,8 +784,10 @@ function renderProblemsAndReadiness() {
       fixHtml = `<div class="entry-fix"><span class="entry-fix-text"><span class="entry-fix-label">${escape(fixHeading)}</span>${escape(e.suggestion)}</span><button type="button" class="entry-fix-copy" data-fix-idx="${idx}">${escape(copyLabel)}</button></div>`;
     }
     const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
+    const codeAttr = e.code ? ` data-code="${escape(e.code)}"` : '';
+    const catAttr = e.category ? ` data-category="${escape(e.category)}"` : '';
     const safeLine = Number.isInteger(e.line) ? e.line : 1;
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}><span class="entry-main"><span class="entry-head">${badge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}${codeAttr}${catAttr}><span class="entry-main"><span class="entry-head">${badge}${codeBadge}${catBadge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
   }).join('');
 }
 
@@ -1015,6 +1113,7 @@ function selectCrate(index) {
   state.build = c.build;
   state.name = c.name;
   state.problemView = 'blockers';
+  state.problemCategory = 'all';
   state.selectedProblem = null;
   state.fileFilter = 'all';
   loadFiles(c.files, current);
@@ -1034,6 +1133,7 @@ function loadExample(id) {
   state.build = ex.build;
   state.name = ex.name;
   state.problemView = 'blockers';
+  state.problemCategory = 'all';
   state.selectedProblem = null;
   state.fileFilter = 'all';
   state.importSummary = null;
@@ -1061,6 +1161,7 @@ function loadImportedDraft() {
   state.crateIndex = state.crates ? importedDraft.crateIndex : 0;
   state.batchSummary = '';
   state.problemView = 'blockers';
+  state.problemCategory = 'all';
   state.selectedProblem = null;
   state.fileFilter = 'all';
   fillCrates();
@@ -1229,6 +1330,7 @@ function enableImports() {
         crateIndex: 0,
         batchSummary: '',
         problemView: 'blockers',
+        problemCategory: 'all',
         selectedProblem: null,
         fileFilter: 'all',
         importSummary: data.importSummary ?? null,
@@ -1739,8 +1841,10 @@ async function main() {
       const sel = state.selectedProblem;
       if (sel) {
         const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';
-        if (state.problemView !== wantView) {
+        const needResetCat = state.problemCategory !== 'all' && sel.category !== state.problemCategory;
+        if (state.problemView !== wantView || needResetCat) {
           state.problemView = wantView;
+          if (needResetCat) state.problemCategory = 'all';
           renderProblemsAndReadiness();
         }
       } else if (state.problemView === 'collapsed' || state.problemView === 'none') {
@@ -1806,17 +1910,41 @@ async function main() {
       if (item) { e.preventDefault(); activateProblem(item); }
     }
   });
+  $('readiness-degraded')?.addEventListener('click', () => {
+    const alreadyOpen = state.problemView === 'reviews' && state.problemCategory === 'contract';
+    if (alreadyOpen) {
+      state.problemView = 'collapsed';
+      state.problemCategory = 'all';
+    } else {
+      state.problemView = 'reviews';
+      state.problemCategory = 'contract';
+    }
+    renderProblemsAndReadiness();
+    renderSourceJumpBar();
+  });
   $('readiness-blockers')?.addEventListener('click', () => {
     state.problemView = state.problemView === 'blockers' ? 'collapsed' : 'blockers';
+    state.problemCategory = 'all';
     renderProblemsAndReadiness();
+    renderSourceJumpBar();
   });
   $('readiness-reviews')?.addEventListener('click', () => {
     state.problemView = state.problemView === 'reviews' ? 'collapsed' : 'reviews';
+    state.problemCategory = 'all';
     renderProblemsAndReadiness();
+    renderSourceJumpBar();
   });
   $('readiness-collapse')?.addEventListener('click', () => {
     state.problemView = 'collapsed';
+    state.problemCategory = 'all';
     renderProblemsAndReadiness();
+  });
+  $('problem-filters')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-cat]');
+    if (!btn) return;
+    state.problemCategory = btn.dataset.cat;
+    renderProblemsAndReadiness();
+    renderSourceJumpBar();
   });
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
