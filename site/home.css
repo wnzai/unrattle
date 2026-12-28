@@ -368,3 +368,4 @@ footer a:hover{color:var(--ink)}
   a,button,select,input,textarea,[role="button"]{min-width:44px!important;min-height:44px!important}
 }
 @media(max-width:600px){a{display:inline-flex;align-items:center}}
+@media(max-width:600px){select{height:44px!important}}

@@ -350,3 +350,4 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
   button,select,input,textarea,[role="button"],.modes label,.tabs button,a{min-width:44px!important;min-height:44px!important}
 }
 @media(max-width:600px){a{display:inline-flex;align-items:center}}
+@media(max-width:600px){select{height:44px!important}}
