@@ -77,6 +77,8 @@ button:disabled{cursor:default;opacity:.55}
 #url{font:inherit;font-size:.86rem;flex:1 1 17rem;min-width:0;border-radius:8px;border:1px solid var(--line-strong);background:var(--bg);color:var(--fg);padding:.45rem .7rem}
 #url::placeholder{color:var(--mut);opacity:1}
 #imports [type=submit]{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:650}
+#progress:not([hidden]){width:7rem;height:8px;accent-color:var(--acc);flex:none}
+.progress-text:not([hidden]){font:600 .76rem/1 var(--mono);color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pane{border-radius:16px!important}button,select,#url{border-radius:999px!important}#imports{border-radius:14px!important}.tabs,.modes{border-radius:999px!important}.tabs button,.modes label{border-radius:999px!important}
 .privacy{margin:.45rem 0 0;color:var(--mut);font-size:.78rem;overflow-wrap:anywhere}
 

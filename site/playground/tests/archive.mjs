@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { github, local, formatRateLimitWait } from '../import.js';
+import { github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
 import { zip } from '../zip.js';
-import { MiB, bounded } from '../archive.js';
+import { MiB, bounded, ImportError } from '../archive.js';
+import { TEXT } from '../messages.js';
 
 const read = bytes => local([['sample.zip', new File([bytes], 'sample.zip')]]);
 const file = ['demo/src/main.rs', 'fn main() {}'];
@@ -143,7 +144,10 @@ const controller = new AbortController();
 controller.abort();
 await assert.rejects(local([['main.rs', new File([''], 'main.rs')]], controller.signal), { name: 'AbortError' });
 globalThis.fetch = async () => new Response(new Uint8Array(8 * MiB + 1));
-await assert.rejects(github('https://github.com/a/b'), /Size limit/);
+await assert.rejects(github('https://github.com/a/b'), {
+  key: 'githubTreeTooLarge',
+  args: [TREE_LIMIT_LABEL, 'https://github.com/a/b'],
+});
 
 globalThis.fetch = async () => new Response('rate limit', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
 await assert.rejects(github('https://github.com/a/b/tree/main/sub'), { key: 'githubRateLimit', args: ['403'] });
@@ -361,6 +365,120 @@ try {
     github('https://github.com/acme/demo/tree/main/sub'),
     (err) => err.key === 'githubAccessDenied' && err.args[0] === '403',
   );
+
+  // 6. Oversized GitHub tree WITH Content-Length > TREE_LIMIT rejects immediately without reading body.
+  let pulledOversizedBody = false;
+  let cancelledOversizedBody = false;
+  const oversizedHeaderStream = new ReadableStream({
+    pull() {
+      pulledOversizedBody = true;
+      throw new Error('should not read body when Content-Length exceeds limit');
+    },
+    cancel() {
+      cancelledOversizedBody = true;
+    },
+  }, { highWaterMark: 0 });
+  globalThis.fetch = async () => new Response(oversizedHeaderStream, {
+    status: 200,
+    headers: { 'content-length': String(19 * MiB + 12345) },
+  });
+  await assert.rejects(
+    github('https://github.com/anthropics/rattle'),
+    (err) => err instanceof ImportError
+      && err.key === 'githubTreeTooLarge'
+      && err.args[0] === '8 MiB'
+      && err.args[1] === 'https://github.com/anthropics/rattle',
+  );
+  assert.equal(pulledOversizedBody, false, 'Content-Length > 8 MiB must not download body');
+  assert.equal(cancelledOversizedBody, true, 'Content-Length > 8 MiB must cancel stream');
+
+  // 7. Oversized GitHub tree WITHOUT Content-Length reports live tree byte progress and aborts at > 8 MiB.
+  let chunksEmitted = 0;
+  let chunkedCancelled = false;
+  const chunkSize = MiB;
+  const oversizedChunkedStream = new ReadableStream({
+    pull(ctrl) {
+      if (chunksEmitted >= 12) { ctrl.close(); return; }
+      chunksEmitted++;
+      ctrl.enqueue(new Uint8Array(chunkSize));
+    },
+    cancel() {
+      chunkedCancelled = true;
+    },
+  }, { highWaterMark: 0 });
+  const treeProgressEvents = [];
+  globalThis.fetch = async () => new Response(oversizedChunkedStream, { status: 200 });
+  await assert.rejects(
+    github('https://github.com/anthropics/rattle', undefined, (value, max, info) => {
+      treeProgressEvents.push({ value, max, info });
+    }),
+    (err) => err instanceof ImportError
+      && err.key === 'githubTreeTooLarge'
+      && err.args[0] === '8 MiB'
+      && err.args[1] === 'https://github.com/anthropics/rattle',
+  );
+  assert.equal(chunkedCancelled, true, 'oversized chunked stream must be cancelled at limit');
+  assert.ok(chunksEmitted <= 9, `must stop once exceeding 8 MiB (emitted ${chunksEmitted} chunks)`);
+  const byteUpdates = treeProgressEvents.filter((e) => e.info?.phase === 'tree' && e.info.loaded > 0);
+  assert.ok(byteUpdates.length >= 2, 'must report live loaded bytes during chunked tree download');
+  assert.equal(byteUpdates.at(-1).info.loaded, TREE_LIMIT);
+  assert.equal(byteUpdates.at(-1).info.total, null);
+
+  // 8. Normal tree WITH Content-Length reports determinate loaded/total bytes and subdir import succeeds.
+  const subMain = '#![dialect(Rust)]\nfn main() { println!("subdir_ok"); }\n';
+  const subTreeJson = JSON.stringify({
+    truncated: false,
+    tree: [{ path: 'src/main.rt', mode: '100644', type: 'blob', size: subMain.length }],
+  });
+  const subProgress = [];
+  globalThis.fetch = async (url) => {
+    if (url.includes('/git/trees/main%3Arattle%2Fword_frequency?recursive=1')) {
+      return new Response(subTreeJson, {
+        status: 200,
+        headers: { 'content-length': String(Buffer.byteLength(subTreeJson)) },
+      });
+    }
+    if (url === 'https://raw.githubusercontent.com/anthropics/rattle/main/rattle/word_frequency/src/main.rt') {
+      return new Response(subMain, { status: 200 });
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+  const subResult = await github(
+    'https://github.com/anthropics/rattle/tree/main/rattle/word_frequency',
+    undefined,
+    (value, max, info) => subProgress.push({ value, max, info }),
+  );
+  assert.equal(subResult.current, 'src/main.rt');
+  assert.ok(subResult.files['src/main.rt'].includes('subdir_ok'));
+  const detTreeUpdate = subProgress.find((e) => e.info?.phase === 'tree' && e.info.loaded > 0);
+  assert.ok(detTreeUpdate, 'determinate tree progress emitted');
+  assert.equal(detTreeUpdate.info.loaded, Buffer.byteLength(subTreeJson));
+  assert.equal(detTreeUpdate.info.total, Buffer.byteLength(subTreeJson));
+
+  // 9. GitHub git/trees response with truncated: true produces the same actionable error.
+  globalThis.fetch = async () => new Response(JSON.stringify({ truncated: true, tree: [] }), { status: 200 });
+  await assert.rejects(
+    github('https://github.com/anthropics/rattle'),
+    (err) => err instanceof ImportError
+      && err.key === 'githubTreeTooLarge'
+      && err.args[0] === '8 MiB'
+      && err.args[1] === 'https://github.com/anthropics/rattle',
+  );
+
+  // 10. All 8 languages define synchronized oversized-tree and tree-progress copy matching TREE_LIMIT_LABEL.
+  const langs = Object.keys(TEXT);
+  assert.equal(langs.length, 8);
+  for (const lang of langs) {
+    const msg = TEXT[lang].githubTreeTooLarge;
+    assert.equal(typeof msg, 'string', `${lang}.githubTreeTooLarge missing`);
+    assert.ok(msg.includes('{0}'), `${lang}.githubTreeTooLarge must interpolate actual limit`);
+    assert.ok(msg.includes('/tree/<ref>/'), `${lang}.githubTreeTooLarge must mention /tree/<ref>/<subdir>`);
+    assert.ok(msg.includes('unrattle convert {1}'), `${lang}.githubTreeTooLarge must include CLI command`);
+    assert.ok(!msg.includes('1 MiB'), `${lang}.githubTreeTooLarge must not mention 1 MiB`);
+    for (const k of ['readingTree', 'readingTreeBytes', 'readingTreeProgress']) {
+      assert.ok(typeof TEXT[lang][k] === 'string' && TEXT[lang][k].length > 0, `${lang}.${k} missing`);
+    }
+  }
 } finally {
   globalThis.fetch = origFetch;
 }

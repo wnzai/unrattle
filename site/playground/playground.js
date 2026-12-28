@@ -1122,15 +1122,34 @@ function downloadText(filename, content, mime = 'text/markdown;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+function formatImportBytes(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+  return `${bytes} B`;
+}
+
 function enableImports() {
   let request = 0;
   let controller = null;
+  function clearProgress() {
+    const bar = $('progress');
+    bar.removeAttribute('value');
+    bar.removeAttribute('max');
+    bar.removeAttribute('aria-valuetext');
+    bar.hidden = true;
+    const label = $('progress-text');
+    if (label) {
+      label.hidden = true;
+      label.textContent = '';
+    }
+    $('cancel').hidden = true;
+  }
   function cancelImport(showCancelled = false) {
     if (!controller && $('progress').hidden) return;
     controller?.abort();
     controller = null;
     request++;
-    $('progress').hidden = $('cancel').hidden = true;
+    clearProgress();
     if (showCancelled) {
       $('status').className = 'status';
       $('status').textContent = t().importCancelled || TEXT.en.importCancelled;
@@ -1142,15 +1161,53 @@ function enableImports() {
     cancelPendingConvert();
     controller?.abort();
     controller = new AbortController();
-    $('progress').removeAttribute('value');
+    clearProgress();
     $('progress').hidden = $('cancel').hidden = false;
     const id = ++request;
     flash(t().busy);
     try {
-      const data = await start(controller.signal, (value, max) => {
+      const data = await start(controller.signal, (value, max, info) => {
         if (id !== request) return;
-        $('progress').max = max;
-        $('progress').value = value;
+        const bar = $('progress');
+        const label = $('progress-text');
+        if (info?.phase === 'tree') {
+          if (info.loaded > 0 && info.total && info.loaded <= info.total) {
+            bar.max = info.total;
+            bar.value = info.loaded;
+            const loadedText = formatImportBytes(info.loaded);
+            const totalText = formatImportBytes(info.total);
+            const detail = `${loadedText} / ${totalText}`;
+            bar.setAttribute('aria-valuetext', detail);
+            if (label) { label.textContent = detail; label.hidden = false; }
+            flash(format(t().readingTreeProgress || TEXT.en.readingTreeProgress, [loadedText, totalText]));
+          } else if (info.loaded > 0) {
+            bar.removeAttribute('value');
+            bar.removeAttribute('max');
+            const detail = formatImportBytes(info.loaded);
+            bar.setAttribute('aria-valuetext', detail);
+            if (label) { label.textContent = detail; label.hidden = false; }
+            flash(format(t().readingTreeBytes || TEXT.en.readingTreeBytes, [detail]));
+          } else {
+            bar.removeAttribute('value');
+            bar.removeAttribute('max');
+            bar.removeAttribute('aria-valuetext');
+            if (label) { label.textContent = ''; label.hidden = true; }
+            flash(t().readingTree || TEXT.en.readingTree);
+          }
+          return;
+        }
+        if (typeof value === 'number' && typeof max === 'number' && max > 0) {
+          if (value > 0) {
+            bar.max = max;
+            bar.value = value;
+          } else {
+            bar.removeAttribute('value');
+            bar.removeAttribute('max');
+          }
+          const detail = `${value}/${max}`;
+          bar.setAttribute('aria-valuetext', detail);
+          if (label) { label.textContent = detail; label.hidden = false; }
+        }
       });
       if (id !== request) return;
       const existingImport = state.example === null ? state : importedDraft;
@@ -1200,7 +1257,7 @@ function enableImports() {
     } finally {
       if (id === request) {
         controller = null;
-        $('progress').hidden = $('cancel').hidden = true;
+        clearProgress();
       }
     }
   }

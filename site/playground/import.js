@@ -12,6 +12,8 @@ import {
   ImportError,
 } from './archive.js';
 export { safePath };
+export const TREE_LIMIT = 8 * limit;
+export const TREE_LIMIT_LABEL = `${TREE_LIMIT / limit} MiB`;
 
 function buildBazelHasRattleRule(text) {
   if (!text) return false;
@@ -147,11 +149,14 @@ export async function github(value, signal, progress = () => {}) {
   const repo = rawRepo?.replace(/\.git$/, '');
   if (!repo) throw Error('Use a public GitHub repo, /tree/<ref>/<subdir>, or blob/raw .rt URL');
   const raw = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/';
+  const repoUrl = 'https://github.com/' + owner + '/' + repo;
+  const treeTooLarge = () => new ImportError('githubTreeTooLarge', TREE_LIMIT_LABEL, repoUrl);
   const timeout = AbortSignal.timeout(60000);
-  async function get(target, max) {
+  async function get(target, max, { checkContentLength = false, onTooLarge, onProgress } = {}) {
+    const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
     const response = await fetch(target, {
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      signal: combinedSignal,
     });
     if (response.status === 429 || response.status === 403) {
       const remaining = response.headers.get('x-ratelimit-remaining')?.trim();
@@ -160,7 +165,7 @@ export async function github(value, signal, progress = () => {}) {
       let bodyMentionsLimit = false;
       if (response.status === 403 && remaining !== '0' && !retryAfter) {
         try {
-          const snippetBytes = response.body ? await bounded(response.body, 4096, signal) : new Uint8Array(0);
+          const snippetBytes = response.body ? await bounded(response.body, 4096, combinedSignal) : new Uint8Array(0);
           const snippet = new TextDecoder().decode(snippetBytes).toLowerCase();
           bodyMentionsLimit = snippet.includes('rate limit') || snippet.includes('secondary rate') || snippet.includes('abuse');
         } catch {}
@@ -174,7 +179,34 @@ export async function github(value, signal, progress = () => {}) {
       throw new ImportError('githubAccessDenied', String(response.status));
     }
     if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
-    return bounded(response.body, max, signal);
+    const rawLength = response.headers.get('content-length')?.trim();
+    const contentLength = rawLength && /^\d+$/.test(rawLength) ? Number.parseInt(rawLength, 10) : null;
+    if (checkContentLength && contentLength !== null && contentLength > max) {
+      try { await response.body?.cancel?.(); } catch {}
+      throw onTooLarge ? onTooLarge() : Error('Size limit exceeded');
+    }
+    if (onProgress) {
+      onProgress(0, contentLength !== null && contentLength > 0 && contentLength <= max ? contentLength : null);
+    }
+    if (!response.body) return new Uint8Array(0);
+    try {
+      return await bounded(
+        response.body,
+        max,
+        combinedSignal,
+        onProgress ? (loaded) => {
+          const total = contentLength !== null && contentLength > 0 && loaded <= contentLength
+            ? contentLength
+            : null;
+          onProgress(loaded, total);
+        } : undefined,
+      );
+    } catch (err) {
+      if (onTooLarge && err?.message === 'Size limit exceeded') {
+        throw onTooLarge();
+      }
+      throw err;
+    }
   }
   if (match[1] !== 'github.com' || rest[0] === 'blob') {
     if (match[1] === 'github.com') rest.shift();
@@ -192,10 +224,23 @@ export async function github(value, signal, progress = () => {}) {
   const effectiveRef = ref || 'HEAD';
   const api = 'https://api.github.com/repos/' + owner + '/' + repo;
   const treeSpec = dir.length ? effectiveRef + ':' + dir.join('/') : effectiveRef;
-  const treeBytes = await get(api + '/git/trees/' + encodeURIComponent(treeSpec) + '?recursive=1', 8 * limit);
+  progress(null, null, { phase: 'tree', loaded: 0, total: null });
+  const treeBytes = await get(
+    api + '/git/trees/' + encodeURIComponent(treeSpec) + '?recursive=1',
+    TREE_LIMIT,
+    {
+      checkContentLength: true,
+      onTooLarge: treeTooLarge,
+      onProgress: (loaded, total) => progress(
+        total ? loaded : null,
+        total,
+        { phase: 'tree', loaded, total },
+      ),
+    },
+  );
   const tree = JSON.parse(new TextDecoder().decode(treeBytes));
   if (tree.truncated) {
-    throw Error('Repo tree too large for browser API; paste a /tree/<ref>/<subdir> link or use the CLI');
+    throw treeTooLarge();
   }
   if (!Array.isArray(tree.tree)) throw Error('Incomplete Git tree');
 
