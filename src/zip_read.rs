@@ -23,6 +23,9 @@ impl Default for Limits {
 
 pub const MAX_PATH_DEPTH: usize = 32;
 
+/// Upper bound on the DEFLATE expansion ratio (RFC 1951 caps it near 1032:1).
+const MAX_DEFLATE_RATIO: u64 = 1_032;
+
 #[derive(Debug, Clone)]
 pub struct ZipEntry {
     pub name: String,
@@ -333,6 +336,23 @@ impl<R: Read + Seek> ZipArchive<R> {
                 entry.name
             ));
         }
+        // DEFLATE cannot expand by more than ~1032:1 (a 258-byte match costs at
+        // least 2 bits), so a larger declared ratio is a forged header. Rejecting
+        // it before allocation bounds the output buffer by the compressed bytes
+        // actually present; `inflate_raw` then enforces the declared size as a
+        // hard streaming cap on the real decompressed output.
+        if entry.method == 8
+            && entry.uncompressed_size
+                > entry
+                    .compressed_size
+                    .saturating_mul(MAX_DEFLATE_RATIO)
+                    .saturating_add(1024)
+        {
+            return Err(format!(
+                "ZIP entry '{}' declares an impossible expansion ratio (possible ZIP bomb)",
+                entry.name
+            ));
+        }
 
         let compressed_size_usize = usize::try_from(entry.compressed_size)
             .map_err(|_| format!("ZIP entry '{}' compressed payload too large", entry.name))?;
@@ -534,14 +554,54 @@ fn u64_le(b: &[u8]) -> u64 {
     u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
 }
 
-pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+/// Slicing-by-8 CRC-32 tables (IEEE 802.3), built at compile time.
+const CRC32_TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0u32; 256]; 8];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            bit += 1;
         }
+        tables[0][i] = crc;
+        i += 1;
+    }
+    let mut t = 1;
+    while t < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let prev = tables[t - 1][i];
+            tables[t][i] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
+            i += 1;
+        }
+        t += 1;
+    }
+    tables
+};
+
+pub fn crc32(data: &[u8]) -> u32 {
+    let t = &CRC32_TABLES;
+    let mut crc = 0xFFFF_FFFFu32;
+    let split = data.len() - data.len() % 8;
+    let (body, tail) = data.split_at(split);
+    let mut i = 0;
+    while i < body.len() {
+        let c = &body[i..i + 8];
+        let lo = crc ^ u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        crc = t[7][(lo & 0xFF) as usize]
+            ^ t[6][((lo >> 8) & 0xFF) as usize]
+            ^ t[5][((lo >> 16) & 0xFF) as usize]
+            ^ t[4][(lo >> 24) as usize]
+            ^ t[3][c[4] as usize]
+            ^ t[2][c[5] as usize]
+            ^ t[1][c[6] as usize]
+            ^ t[0][c[7] as usize];
+        i += 8;
+    }
+    for &byte in tail {
+        crc = (crc >> 8) ^ t[0][((crc ^ byte as u32) & 0xFF) as usize];
     }
     !crc
 }
@@ -590,6 +650,27 @@ impl<'a> BitReader<'a> {
         Ok(val)
     }
 
+    /// Returns the next `n` bits without consuming them, plus how many of
+    /// those bits really exist (the rest read as zero at end of input).
+    #[inline]
+    fn peek(&mut self, n: u32) -> (u32, u32) {
+        // Top up to at least 56 buffered bits so the following length/distance
+        // reads rarely need to touch the input slice again.
+        while self.bits <= 56 && self.pos < self.data.len() {
+            self.buf |= (self.data[self.pos] as u64) << self.bits;
+            self.pos += 1;
+            self.bits += 8;
+        }
+        ((self.buf & ((1u64 << n) - 1)) as u32, self.bits.min(n))
+    }
+
+    #[inline]
+    fn consume(&mut self, n: u32) {
+        debug_assert!(n <= self.bits);
+        self.buf >>= n;
+        self.bits -= n;
+    }
+
     fn align_byte(&mut self) {
         let drop = self.bits & 7;
         self.buf >>= drop;
@@ -619,9 +700,17 @@ impl<'a> BitReader<'a> {
     }
 }
 
+/// Number of low-order stream bits resolved by one `Huffman::fast` lookup.
+const FAST_BITS: u32 = 9;
+
 struct Huffman {
     counts: [u16; 16],
     symbols: Vec<u16>,
+    /// Indexed by the next `FAST_BITS` stream bits (LSB-first). Each slot is
+    /// `(symbol << 4) | code_len` for codes no longer than `FAST_BITS`, or 0
+    /// when the code is longer (or the prefix is unused) and the canonical
+    /// bit-by-bit decoder must resolve it.
+    fast: Vec<u16>,
 }
 
 impl Huffman {
@@ -651,11 +740,61 @@ impl Huffman {
                 offsets[len as usize] += 1;
             }
         }
-        Ok(Self { counts, symbols })
+
+        // Canonical codes in symbol order (RFC 1951 section 3.2.2). Only
+        // complete, non-oversubscribed prefixes are cached; anything else is
+        // left to the slow path, which reports invalid codes exactly as before.
+        let mut fast = vec![0u16; 1 << FAST_BITS];
+        let mut next_code = [0u32; 16];
+        let mut code = 0u32;
+        let mut oversubscribed = false;
+        for bits in 1..=15 {
+            code = (code + counts[bits - 1] as u32) << 1;
+            next_code[bits] = code;
+            if code + counts[bits] as u32 > (1u32 << bits) {
+                oversubscribed = true;
+            }
+        }
+        if !oversubscribed {
+            for (sym, &len) in lengths.iter().enumerate() {
+                let len = len as u32;
+                if len == 0 || len > FAST_BITS {
+                    continue;
+                }
+                let code = next_code[len as usize];
+                next_code[len as usize] += 1;
+                // Stream bits arrive LSB-first, so index by the bit-reversed code.
+                let rev = code.reverse_bits() >> (32 - len);
+                let entry = ((sym as u16) << 4) | len as u16;
+                let mut idx = rev as usize;
+                while idx < fast.len() {
+                    fast[idx] = entry;
+                    idx += 1 << len;
+                }
+            }
+        }
+        Ok(Self {
+            counts,
+            symbols,
+            fast,
+        })
     }
 
     #[inline]
     fn decode(&self, reader: &mut BitReader<'_>) -> Result<u16, &'static str> {
+        // `peek` never fails: near the end of the stream missing bits read as
+        // zero, and a hit is only taken when the code fits in the real bits.
+        let (window, available) = reader.peek(FAST_BITS);
+        let entry = self.fast[window as usize];
+        let len = (entry & 0xF) as u32;
+        if entry != 0 && len <= available {
+            reader.consume(len);
+            return Ok(entry >> 4);
+        }
+        self.decode_slow(reader)
+    }
+
+    fn decode_slow(&self, reader: &mut BitReader<'_>) -> Result<u16, &'static str> {
         let mut code: i32 = 0;
         let mut first: i32 = 0;
         let mut index: i32 = 0;
@@ -757,7 +896,10 @@ const DIST_EXTRA: [u8; 30] = [
 
 pub fn inflate_raw(input: &[u8], max_output: usize) -> Result<Vec<u8>, &'static str> {
     let mut reader = BitReader::new(input);
-    let mut out = Vec::with_capacity(max_output.min(64 * 1024));
+    // Exact preallocation is safe: callers bound `max_output` by the per-file
+    // limit and the declared-ratio check, so a hostile size cannot balloon.
+    let mut out = Vec::with_capacity(max_output.min(16 * 1024 * 1024));
+    let mut fixed: Option<(Huffman, Huffman)> = None;
     loop {
         let bfinal = reader.read_bits(1)?;
         let btype = reader.read_bits(2)?;
@@ -775,10 +917,13 @@ pub fn inflate_raw(input: &[u8], max_output: usize) -> Result<Vec<u8>, &'static 
                 reader.read_bytes_aligned(len, &mut out)?;
             }
             1 | 2 => {
+                let dynamic;
                 let (lit_tree, dist_tree) = if btype == 1 {
-                    fixed_tables()
+                    let tables = fixed.get_or_insert_with(fixed_tables);
+                    (&tables.0, &tables.1)
                 } else {
-                    dynamic_tables(&mut reader)?
+                    dynamic = dynamic_tables(&mut reader)?;
+                    (&dynamic.0, &dynamic.1)
                 };
                 loop {
                     let sym = lit_tree.decode(&mut reader)?;
@@ -806,9 +951,14 @@ pub fn inflate_raw(input: &[u8], max_output: usize) -> Result<Vec<u8>, &'static 
                             return Err("deflate output exceeds declared size");
                         }
                         let start = out.len() - dist;
-                        for i in 0..length {
-                            let byte = out[start + i];
-                            out.push(byte);
+                        if dist >= length {
+                            out.extend_from_within(start..start + length);
+                        } else {
+                            // Overlapping run (e.g. dist 1 = repeat last byte).
+                            for i in 0..length {
+                                let byte = out[start + i];
+                                out.push(byte);
+                            }
                         }
                     } else {
                         return Err("invalid literal/length symbol");
@@ -943,6 +1093,18 @@ mod tests {
         // Duplicate entries after backslash normalization are rejected
         let dup_sep = make_stored_zip(&[("a\\b.rt", b"1"), ("a/b.rt", b"2")]);
         assert!(ZipArchive::open(Cursor::new(dup_sep), Limits::default()).is_err());
+
+        // Case-only differences are distinct ZIP entries. Entries are never
+        // extracted to disk; `project::migrate` reports case-colliding *output*
+        // paths as a located blocker instead of aborting the whole archive.
+        let case_pair = make_stored_zip(&[("a/Main.rt", b"1"), ("a/main.rt", b"2")]);
+        assert_eq!(
+            ZipArchive::open(Cursor::new(case_pair), Limits::default())
+                .unwrap()
+                .entries()
+                .len(),
+            2
+        );
 
         // Deeply nested path exceeding MAX_PATH_DEPTH is rejected
         let deep = format!("{}main.rt", "d/".repeat(MAX_PATH_DEPTH));

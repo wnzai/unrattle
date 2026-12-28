@@ -1975,7 +1975,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         if parallel {
             // Size workers to non-dominant work so skewed crates (one large file
             // + a few small modules) do not spawn unnecessary threads/arenas.
-            let workers = (1 + rest_bytes / 32_768)
+            // ~4 KiB of source is ~0.3 ms of parsing, far above the cost of a
+            // scoped thread, so typical 50-file crates (~55 KiB) now use the
+            // full worker pool instead of 2 threads.
+            let workers = (1 + rest_bytes / 4_096)
                 .clamp(2, avail.min(8))
                 .min(jobs.len());
             // Longest-processing-time-first work queue for balanced multi-core scaling

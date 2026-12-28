@@ -15,7 +15,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -259,6 +259,60 @@ fn load_state_with_fallback(cache: &Path, config: Option<&Path>) -> UpdateState 
     UpdateState::default()
 }
 
+/// Upper bound for `config.toml` / `update-state.toml`. Real files are a few
+/// hundred bytes; anything larger is corrupt and treated as absent.
+const SMALL_FILE_LIMIT: u64 = 64 * 1024;
+
+/// Reads a small UTF-8 settings file without ever blocking or panicking.
+///
+/// Returns `None` for missing files, non-regular files (a FIFO would block
+/// `read_to_string` forever, a device could stream endlessly), files over
+/// [`SMALL_FILE_LIMIT`], unreadable files, and invalid UTF-8. The file is
+/// opened non-blocking on Unix so a FIFO swapped in after the metadata check
+/// cannot hang the CLI either.
+fn read_small_text_file(path: &Path) -> Option<String> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK: 0x0004 on Apple/FreeBSD, 0o4000 on Linux/Android for the
+        // architectures listed (MIPS/SPARC/Alpha use other values and rely on
+        // the regular-file metadata checks alone).
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        opts.custom_flags(0x0004);
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64",
+                target_arch = "riscv64",
+                target_arch = "powerpc64",
+                target_arch = "s390x",
+                target_arch = "loongarch64"
+            )
+        ))]
+        opts.custom_flags(0o4000);
+    }
+    let file = opts.open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(SMALL_FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > SMALL_FILE_LIMIT {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn config_file_path(dir: &Path) -> PathBuf {
     dir.join("config.toml")
 }
@@ -311,7 +365,7 @@ fn format_toml_string(val: &str) -> String {
 }
 
 pub fn load_config_from(dir: &Path) -> UserConfig {
-    let Ok(text) = fs::read_to_string(config_file_path(dir)) else {
+    let Some(text) = read_small_text_file(&config_file_path(dir)) else {
         return UserConfig::default();
     };
     parse_config_text(&text)
@@ -356,7 +410,13 @@ fn parse_config_text(text: &str) -> UserConfig {
 pub fn save_config_to(dir: &Path, cfg: &UserConfig) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let path = config_file_path(dir);
-    let existing = fs::read_to_string(&path).unwrap_or_default();
+    if fs::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file() && !meta.is_symlink()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    let existing = read_small_text_file(&path).unwrap_or_default();
     let rendered = render_config_preserving(&existing, cfg);
     atomic_write(&path, rendered.as_bytes())
 }
@@ -408,7 +468,7 @@ fn render_config_preserving(existing: &str, cfg: &UserConfig) -> String {
 }
 
 pub fn load_state_from(dir: &Path) -> UpdateState {
-    let Ok(text) = fs::read_to_string(state_file_path(dir)) else {
+    let Some(text) = read_small_text_file(&state_file_path(dir)) else {
         return UpdateState::default();
     };
     let mut state = UpdateState::default();
