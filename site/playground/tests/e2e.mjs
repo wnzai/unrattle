@@ -1117,7 +1117,7 @@ try {
   check(await js(`(async () => {
     const { TEXT } = await import('./messages.js');
     const langs = Object.keys(TEXT);
-    const keys = ['badZip', 'unsafePath', 'pathDepth', 'caseCollision', 'zipBomb', 'emptyZip', 'noSourceFiles', 'importCancelled', 'importSummary', 'importSummarySkipped', 'importRootStripped', 'prevDiagnostic', 'nextDiagnostic'];
+    const keys = ['badZip', 'unsafePath', 'pathDepth', 'caseCollision', 'zipBomb', 'emptyZip', 'noSourceFiles', 'importCancelled', 'importSummary', 'importSummarySkipped', 'importRootStripped', 'prevDiagnostic', 'nextDiagnostic', 'githubTreeTooLarge', 'readingTree', 'readingTreeBytes', 'readingTreeProgress'];
     return langs.length === 8 && langs.every((l) => keys.every((k) => typeof TEXT[l][k] === 'string' && TEXT[l][k].length > 0) && (l === 'en' || !TEXT[l].badZip.includes('Unsafe, oversized')));
   })()`), 'all 8 languages define localized import boundary & stepper messages');
   for (const [lang, expected] of [
@@ -1402,6 +1402,138 @@ try {
   await send('Fetch.disable');
   ws.removeEventListener('message', onGhRateLimit);
 
+  // 14. Oversized GitHub repository tree (with Content-Length, without Content-Length, and truncated: true)
+  // gives actionable 8 MiB + /tree/<ref>/<subdir> + CLI guidance while preserving draft/URL and allowing subdir import.
+  const ghHugeTree = 'https://api.github.com/repos/acme/huge/git/trees/HEAD?recursive=1';
+  const ghSubTree = 'https://api.github.com/repos/acme/huge/git/trees/main%3Apkg%2Fsub?recursive=1';
+  const ghSubRaw = 'https://raw.githubusercontent.com/acme/huge/main/pkg/sub/src/main.rt';
+  const ghSubBody = '#![dialect(Rust)]\nfn main() { println!("SUBDIR_IMPORT_OK"); }\n';
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("OVERSIZED_TREE_DRAFT_KEEP"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`document.getElementById('out').textContent.includes('OVERSIZED_TREE_DRAFT_KEEP')`, 'draft ready before oversized tree check');
+  let hugeStep = 0;
+  const onGhHuge = (e) => {
+    const { method, params } = JSON.parse(e.data);
+    if (method !== 'Fetch.requestPaused') return;
+    if (params.request.url === ghHugeTree) {
+      hugeStep++;
+      if (hugeStep === 1) {
+        // Case 1: Content-Length > 8 MiB — rejected immediately from headers without downloading body.
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+            { name: 'Content-Length', value: String(19 * 1024 * 1024 + 54321) },
+          ],
+          body: '',
+        });
+      } else if (hugeStep === 2) {
+        // Case 2: No Content-Length header, streamed body > 8 MiB.
+        const hugePayload = Buffer.alloc(8 * 1024 * 1024 + 64, 0x20);
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+          ],
+          body: hugePayload.toString('base64'),
+        });
+      } else {
+        // Case 3: GitHub Git Trees API truncated: true.
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+          ],
+          body: Buffer.from(JSON.stringify({ truncated: true, tree: [] })).toString('base64'),
+        });
+      }
+    } else if (params.request.url === ghSubTree) {
+      const treeJson = JSON.stringify({
+        truncated: false,
+        tree: [{ path: 'src/main.rt', mode: '100644', type: 'blob', size: Buffer.byteLength(ghSubBody) }],
+      });
+      send('Fetch.fulfillRequest', {
+        requestId: params.requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: 'Access-Control-Allow-Origin', value: '*' },
+          { name: 'Content-Type', value: 'application/json' },
+          { name: 'Content-Length', value: String(Buffer.byteLength(treeJson)) },
+        ],
+        body: Buffer.from(treeJson).toString('base64'),
+      });
+    } else if (params.request.url === ghSubRaw) {
+      send('Fetch.fulfillRequest', {
+        requestId: params.requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
+        body: Buffer.from(ghSubBody).toString('base64'),
+      });
+    }
+  };
+  ws.addEventListener('message', onGhHuge);
+  await send('Fetch.enable', { patterns: [{ urlPattern: ghHugeTree }, { urlPattern: ghSubTree }, { urlPattern: ghSubRaw }] });
+
+  // Attempt 1: Content-Length > 8 MiB.
+  await js(`(() => {
+    document.getElementById('import-tools').open = true;
+    document.getElementById('url').value = 'https://github.com/acme/huge';
+    document.getElementById('imports').requestSubmit();
+  })()`);
+  await until(`document.querySelector('#status.bad')?.textContent.includes('8 MiB') && document.getElementById('progress').hidden`, 'oversized tree with Content-Length shows 8 MiB guidance');
+  check(await js(`(() => {
+    const s = document.querySelector('#status.bad')?.textContent || '';
+    return s.includes('8 MiB') && !s.includes('1 MiB') && s.includes('/tree/<ref>/<subdir>')
+      && s.includes('unrattle convert https://github.com/acme/huge')
+      && document.getElementById('url').value === 'https://github.com/acme/huge'
+      && document.getElementById('input').value.includes('OVERSIZED_TREE_DRAFT_KEEP')
+      && document.getElementById('progress-text').hidden;
+  })()`), 'oversized tree (Content-Length) shows CLI + subdir guidance and preserves URL and draft');
+
+  // Attempt 2: Streamed body > 8 MiB without Content-Length (in-place retry).
+  await js("document.getElementById('imports').requestSubmit()");
+  await until(`document.querySelector('#status.bad')?.textContent.includes('8 MiB') && document.getElementById('progress').hidden`, 'oversized tree without Content-Length shows 8 MiB guidance');
+  check(await js(`(() => {
+    const s = document.querySelector('#status.bad')?.textContent || '';
+    return s.includes('8 MiB') && !s.includes('1 MiB') && s.includes('/tree/<ref>/<subdir>')
+      && s.includes('unrattle convert https://github.com/acme/huge')
+      && document.getElementById('url').value === 'https://github.com/acme/huge'
+      && document.getElementById('input').value.includes('OVERSIZED_TREE_DRAFT_KEEP');
+  })()`), 'oversized tree (no Content-Length) shows CLI + subdir guidance and preserves URL and draft');
+
+  // Attempt 3: truncated: true in zh-CN verifies localized copy and accurate 8 MiB limit.
+  await js(`(() => { const s = document.getElementById('lang'); s.value = 'zh-CN'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.documentElement.lang === 'zh-CN'`, 'switch to zh-CN for truncated tree check');
+  await js("document.getElementById('imports').requestSubmit()");
+  await until(`document.querySelector('#status.bad')?.textContent.includes('8 MiB') && document.getElementById('progress').hidden`, 'truncated tree shows localized zh-CN 8 MiB guidance');
+  check(await js(`(() => {
+    const s = document.querySelector('#status.bad')?.textContent || '';
+    return s.includes('8 MiB') && !s.includes('1 MiB') && s.includes('/tree/<ref>/<子目录>')
+      && s.includes('unrattle convert https://github.com/acme/huge')
+      && document.getElementById('url').value === 'https://github.com/acme/huge'
+      && document.getElementById('input').value.includes('OVERSIZED_TREE_DRAFT_KEEP');
+  })()`), 'truncated tree shows zh-CN CLI + subdir guidance and preserves URL and draft');
+  await js(`(() => { const s = document.getElementById('lang'); s.value = 'en'; s.dispatchEvent(new Event('change')); })()`);
+  await until(`document.documentElement.lang === 'en'`, 'switch back to en after truncated tree check');
+
+  // Attempt 4: Narrowing URL to /tree/<ref>/<subdir> succeeds immediately in place.
+  await js(`(() => {
+    document.getElementById('url').value = 'https://github.com/acme/huge/tree/main/pkg/sub';
+    document.getElementById('imports').requestSubmit();
+  })()`);
+  await until(`document.querySelector('#status.ok') && document.getElementById('out').textContent.includes('SUBDIR_IMPORT_OK') && document.getElementById('progress').hidden`, 'narrowed /tree/<ref>/<subdir> link imports cleanly');
+  await send('Fetch.disable');
+  ws.removeEventListener('message', onGhHuge);
+
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
@@ -1456,7 +1588,7 @@ try {
   }
 
   check(cspViolations.length === 0, `no Content-Security-Policy violations (${cspViolations.join('; ')})`);
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== releaseApi && r !== ghRateLimitTree && r !== ghRateLimitRaw);
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== releaseApi && r !== ghRateLimitTree && r !== ghRateLimitRaw && r !== ghHugeTree && r !== ghSubTree && r !== ghSubRaw);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
   console.log(`# ${passed} checks passed`);

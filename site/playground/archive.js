@@ -296,7 +296,7 @@ export function discoverPathTargets(sourcePath, text) {
   return [...out];
 }
 
-export async function bounded(stream, max, signal) {
+export async function bounded(stream, max, signal, onProgress) {
   const reader = stream.getReader();
   const chunks = [];
   let n = 0;
@@ -314,6 +314,7 @@ export async function bounded(stream, max, signal) {
       if (n + value.length > max) throw Error('Size limit exceeded');
       chunks.push(value);
       n += value.length;
+      onProgress?.(n);
     }
   } finally { await reader.cancel(); }
 }
