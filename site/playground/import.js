@@ -179,14 +179,20 @@ export async function github(value, signal, progress = () => {}) {
       throw new ImportError('githubAccessDenied', String(response.status));
     }
     if (response.status !== 200) throw Error('GitHub HTTP ' + response.status);
-    const rawLength = response.headers.get('content-length')?.trim();
+    const encodings = (response.headers.get('content-encoding') || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const isEncoded = encodings.some((enc) => enc !== 'identity');
+    const rawLength = isEncoded ? null : response.headers.get('content-length')?.trim();
     const contentLength = rawLength && /^\d+$/.test(rawLength) ? Number.parseInt(rawLength, 10) : null;
     if (checkContentLength && contentLength !== null && contentLength > max) {
       try { await response.body?.cancel?.(); } catch {}
       throw onTooLarge ? onTooLarge() : Error('Size limit exceeded');
     }
+    let knownTotal = contentLength !== null && contentLength > 0 && contentLength <= max ? contentLength : null;
     if (onProgress) {
-      onProgress(0, contentLength !== null && contentLength > 0 && contentLength <= max ? contentLength : null);
+      onProgress(0, knownTotal);
     }
     if (!response.body) return new Uint8Array(0);
     try {
@@ -195,10 +201,8 @@ export async function github(value, signal, progress = () => {}) {
         max,
         combinedSignal,
         onProgress ? (loaded) => {
-          const total = contentLength !== null && contentLength > 0 && loaded <= contentLength
-            ? contentLength
-            : null;
-          onProgress(loaded, total);
+          if (knownTotal !== null && loaded > knownTotal) knownTotal = null;
+          onProgress(loaded, knownTotal);
         } : undefined,
       );
     } catch (err) {

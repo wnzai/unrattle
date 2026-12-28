@@ -1444,8 +1444,24 @@ try {
           ],
           body: hugePayload.toString('base64'),
         });
+      } else if (hugeStep === 3) {
+        // Case 3: Content-Encoding: gzip with compressed Content-Length (~2.5 MiB < 8 MiB), decompressed > 8 MiB.
+        // CDP Fetch.fulfillRequest delivers the decoded body stream directly while exposing response headers.
+        const uncompressed = Buffer.alloc(8 * 1024 * 1024 + 4096, 0x20);
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Access-Control-Expose-Headers', value: 'Content-Encoding, Content-Length' },
+            { name: 'Content-Type', value: 'application/json' },
+            { name: 'Content-Encoding', value: 'gzip' },
+            { name: 'Content-Length', value: String(Math.round(2.5 * 1024 * 1024)) },
+          ],
+          body: uncompressed.toString('base64'),
+        });
       } else {
-        // Case 3: GitHub Git Trees API truncated: true.
+        // Case 4: GitHub Git Trees API truncated: true.
         send('Fetch.fulfillRequest', {
           requestId: params.requestId,
           responseCode: 200,
@@ -1510,7 +1526,75 @@ try {
       && document.getElementById('input').value.includes('OVERSIZED_TREE_DRAFT_KEEP');
   })()`), 'oversized tree (no Content-Length) shows CLI + subdir guidance and preserves URL and draft');
 
-  // Attempt 3: truncated: true in zh-CN verifies localized copy and accurate 8 MiB limit.
+  // Attempt 3: Content-Encoding: gzip with compressed Content-Length (~2.5 MiB) and > 8 MiB decompressed body.
+  // Re-chunk the CDP-fulfilled response into 1 MiB chunks while preserving the exact browser Response headers
+  // so progress updates exercise every step past 2.5 MiB up to 8.0 MiB.
+  await js(`(() => {
+    const bar = document.getElementById('progress');
+    const label = document.getElementById('progress-text');
+    const log = window.__gzipTreeLog = { hadDeterminate: false, hadSlash: false, labels: [] };
+    const record = (records) => {
+      if (!bar.hidden && bar.hasAttribute('value')) log.hadDeterminate = true;
+      for (const r of records) {
+        if (r.type === 'attributes' && r.attributeName === 'value' && (r.oldValue !== null || bar.hasAttribute('value'))) {
+          log.hadDeterminate = true;
+        }
+        if (r.type === 'attributes' && r.attributeName === 'aria-valuetext') {
+          for (const v of [r.oldValue, bar.getAttribute('aria-valuetext')]) {
+            if (!v) continue;
+            if (v.includes('/')) log.hadSlash = true;
+            log.labels.push(v);
+          }
+        }
+        if (r.type === 'childList') {
+          for (const node of r.addedNodes) {
+            const txt = node.textContent || '';
+            if (!txt) continue;
+            if (txt.includes('/')) log.hadSlash = true;
+            log.labels.push(txt);
+          }
+        }
+      }
+    };
+    window.__gzipObs = new MutationObserver(record);
+    window.__gzipObs.observe(bar, { attributes: true, attributeOldValue: true, attributeFilter: ['value', 'max', 'aria-valuetext', 'hidden'] });
+    if (label) window.__gzipObs.observe(label, { childList: true, characterData: true, subtree: true });
+    const origFetch = window.fetch;
+    window.__restoreGzipFetch = () => { window.fetch = origFetch; };
+    window.fetch = async (...args) => {
+      const res = await origFetch(...args);
+      if (String(args[0]) !== ${JSON.stringify(ghHugeTree)}) return res;
+      window.fetch = origFetch;
+      const full = new Uint8Array(await res.arrayBuffer());
+      const chunkSize = 1024 * 1024;
+      let offset = 0;
+      const stream = new ReadableStream({
+        pull(ctrl) {
+          if (offset >= full.length) { ctrl.close(); return; }
+          const end = Math.min(offset + chunkSize, full.length);
+          ctrl.enqueue(full.subarray(offset, end));
+          offset = end;
+        },
+      }, { highWaterMark: 0 });
+      return new Response(stream, { status: res.status, headers: res.headers });
+    };
+    document.getElementById('imports').requestSubmit();
+  })()`);
+  await until(`document.querySelector('#status.bad')?.textContent.includes('8 MiB') && document.getElementById('progress').hidden`, 'gzip oversized tree shows 8 MiB guidance');
+  check(await js(`(() => {
+    window.__gzipObs?.disconnect();
+    window.__restoreGzipFetch?.();
+    const log = window.__gzipTreeLog;
+    const s = document.querySelector('#status.bad')?.textContent || '';
+    return !log.hadDeterminate && !log.hadSlash
+      && log.labels.includes('1.0 MiB') && log.labels.includes('8.0 MiB')
+      && s.includes('8 MiB') && !s.includes('1 MiB') && s.includes('/tree/<ref>/<subdir>')
+      && s.includes('unrattle convert https://github.com/acme/huge')
+      && document.getElementById('url').value === 'https://github.com/acme/huge'
+      && document.getElementById('input').value.includes('OVERSIZED_TREE_DRAFT_KEEP');
+  })()`), 'gzip oversized tree uses indeterminate progress + decompressed bytes (never compressed Content-Length denominator)');
+
+  // Attempt 4: truncated: true in zh-CN verifies localized copy and accurate 8 MiB limit.
   await js(`(() => { const s = document.getElementById('lang'); s.value = 'zh-CN'; s.dispatchEvent(new Event('change')); })()`);
   await until(`document.documentElement.lang === 'zh-CN'`, 'switch to zh-CN for truncated tree check');
   await js("document.getElementById('imports').requestSubmit()");
