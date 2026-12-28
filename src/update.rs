@@ -15,7 +15,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -259,6 +259,60 @@ fn load_state_with_fallback(cache: &Path, config: Option<&Path>) -> UpdateState 
     UpdateState::default()
 }
 
+/// Upper bound for `config.toml` / `update-state.toml`. Real files are a few
+/// hundred bytes; anything larger is corrupt and treated as absent.
+const SMALL_FILE_LIMIT: u64 = 64 * 1024;
+
+/// Reads a small UTF-8 settings file without ever blocking or panicking.
+///
+/// Returns `None` for missing files, non-regular files (a FIFO would block
+/// `read_to_string` forever, a device could stream endlessly), files over
+/// [`SMALL_FILE_LIMIT`], unreadable files, and invalid UTF-8. The file is
+/// opened non-blocking on Unix so a FIFO swapped in after the metadata check
+/// cannot hang the CLI either.
+fn read_small_text_file(path: &Path) -> Option<String> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK: 0x0004 on Apple/FreeBSD, 0o4000 on Linux/Android for the
+        // architectures listed (MIPS/SPARC/Alpha use other values and rely on
+        // the regular-file metadata checks alone).
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        opts.custom_flags(0x0004);
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64",
+                target_arch = "riscv64",
+                target_arch = "powerpc64",
+                target_arch = "s390x",
+                target_arch = "loongarch64"
+            )
+        ))]
+        opts.custom_flags(0o4000);
+    }
+    let file = opts.open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(SMALL_FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > SMALL_FILE_LIMIT {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn config_file_path(dir: &Path) -> PathBuf {
     dir.join("config.toml")
 }
@@ -311,7 +365,7 @@ fn format_toml_string(val: &str) -> String {
 }
 
 pub fn load_config_from(dir: &Path) -> UserConfig {
-    let Ok(text) = fs::read_to_string(config_file_path(dir)) else {
+    let Some(text) = read_small_text_file(&config_file_path(dir)) else {
         return UserConfig::default();
     };
     parse_config_text(&text)
@@ -356,7 +410,9 @@ fn parse_config_text(text: &str) -> UserConfig {
 pub fn save_config_to(dir: &Path, cfg: &UserConfig) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let path = config_file_path(dir);
-    let existing = fs::read_to_string(&path).unwrap_or_default();
+    // Refuse FIFOs, dangling links, etc. before reading or rendering anything.
+    resolve_write_target(&path)?;
+    let existing = read_small_text_file(&path).unwrap_or_default();
     let rendered = render_config_preserving(&existing, cfg);
     atomic_write(&path, rendered.as_bytes())
 }
@@ -408,7 +464,7 @@ fn render_config_preserving(existing: &str, cfg: &UserConfig) -> String {
 }
 
 pub fn load_state_from(dir: &Path) -> UpdateState {
-    let Ok(text) = fs::read_to_string(state_file_path(dir)) else {
+    let Some(text) = read_small_text_file(&state_file_path(dir)) else {
         return UpdateState::default();
     };
     let mut state = UpdateState::default();
@@ -463,8 +519,48 @@ pub fn save_state_to(dir: &Path, state: &UpdateState) -> io::Result<()> {
     atomic_write(&path, content.as_bytes())
 }
 
+/// Chooses the file `atomic_write` should replace for `path`.
+///
+/// A symlinked settings file (GNU Stow, Nix/Home Manager, dotfile repos) is
+/// resolved so the real target is updated and the link itself survives.
+/// Dangling links, link loops, and anything that is not a regular file (or
+/// a link to one), such as a FIFO, socket, device, or directory, are refused
+/// with an error instead of being replaced or opened.
+fn resolve_write_target(path: &Path) -> io::Result<PathBuf> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(path.to_path_buf()),
+        Err(err) => return Err(err),
+    };
+    let target = if meta.file_type().is_symlink() {
+        fs::canonicalize(path).map_err(|err| {
+            io::Error::new(
+                err.kind(),
+                format!(
+                    "{} is a dangling or looping symlink ({err}); fix or remove the link",
+                    path.display()
+                ),
+            )
+        })?
+    } else {
+        path.to_path_buf()
+    };
+    if !fs::metadata(&target)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", target.display()),
+        ));
+    }
+    Ok(target)
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let target = resolve_write_target(path)?;
+    let path = target.as_path();
+    // Keep an existing file's mode (e.g. 0600) on the replacement.
+    #[cfg(unix)]
+    let existing_perms = fs::metadata(path).ok().map(|meta| meta.permissions());
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path
         .file_name()
@@ -477,6 +573,11 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
             Ok(mut file) => {
                 let res = file.write_all(bytes).and_then(|()| file.sync_all());
                 drop(file);
+                #[cfg(unix)]
+                let res = res.and_then(|()| match &existing_perms {
+                    Some(perms) => fs::set_permissions(&tmp, perms.clone()),
+                    None => Ok(()),
+                });
                 if let Err(err) = res {
                     let _ = fs::remove_file(&tmp);
                     return Err(err);
@@ -1285,6 +1386,149 @@ fn print_upgrade_instructions(current: SemVer, info: &ReleaseInfo, dir: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(tag: &str) -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = env::temp_dir().join(format!(
+                "unrattle-update-{tag}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_through_symlinks_updates_the_target_and_keeps_the_link() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = TestDir::new("symlink");
+        let store = dir.0.join("dotfiles");
+        fs::create_dir(&store).unwrap();
+
+        let real_cfg = store.join("real.toml");
+        fs::write(&real_cfg, "# mine\nauto_update_check = false\n").unwrap();
+        fs::set_permissions(&real_cfg, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real_cfg, config_file_path(&dir.0)).unwrap();
+        save_config_to(
+            &dir.0,
+            &UserConfig {
+                auto_update_check: true,
+                skip_version: None,
+            },
+        )
+        .unwrap();
+        let link_meta = fs::symlink_metadata(config_file_path(&dir.0)).unwrap();
+        assert!(link_meta.file_type().is_symlink());
+        let text = fs::read_to_string(&real_cfg).unwrap();
+        assert!(text.contains("# mine") && text.contains("auto_update_check = true"));
+        assert_eq!(
+            fs::metadata(&real_cfg).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        // Relative link targets resolve against the link's directory.
+        fs::write(store.join("real-state.toml"), "last_checked_unix = 1\n").unwrap();
+        symlink("dotfiles/real-state.toml", state_file_path(&dir.0)).unwrap();
+        let state = UpdateState {
+            last_checked_unix: 42,
+            latest_version: SemVer::parse_stable("9.8.7"),
+            latest_url: None,
+        };
+        save_state_to(&dir.0, &state).unwrap();
+        assert!(
+            fs::symlink_metadata(state_file_path(&dir.0))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(load_state_from(&dir.0), state);
+        assert!(
+            fs::read_to_string(store.join("real-state.toml"))
+                .unwrap()
+                .contains("last_checked_unix = 42")
+        );
+        // No temp files are left beside either the link or the target.
+        for d in [&dir.0, &store] {
+            assert!(
+                fs::read_dir(d)
+                    .unwrap()
+                    .flatten()
+                    .all(|e| !e.file_name().to_string_lossy().contains(".tmp-")),
+                "{}",
+                d.display()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_looping_and_fifo_symlinks_are_refused_without_replacing_them() {
+        use std::os::unix::fs::{FileTypeExt, symlink};
+        let dir = TestDir::new("badlink");
+        let fifo = dir.0.join("pipe");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let cases: [(&str, PathBuf); 4] = [
+            ("dangling", dir.0.join("missing.toml")),
+            ("loop", dir.0.join("loop-b")),
+            ("fifo", fifo.clone()),
+            ("directory", dir.0.clone()),
+        ];
+        symlink(dir.0.join("loop-a"), dir.0.join("loop-b")).unwrap();
+        symlink(dir.0.join("loop-b"), dir.0.join("loop-a")).unwrap();
+        for (name, target) in cases {
+            let sub = dir.0.join(name);
+            fs::create_dir(&sub).unwrap();
+            symlink(&target, config_file_path(&sub)).unwrap();
+            symlink(&target, state_file_path(&sub)).unwrap();
+            assert!(
+                save_config_to(&sub, &UserConfig::default()).is_err(),
+                "{name}"
+            );
+            assert!(
+                save_state_to(&sub, &UpdateState::default()).is_err(),
+                "{name}"
+            );
+            for path in [config_file_path(&sub), state_file_path(&sub)] {
+                let meta = fs::symlink_metadata(&path).unwrap();
+                assert!(meta.file_type().is_symlink(), "{name}: link replaced");
+                assert_eq!(fs::read_link(&path).unwrap(), target, "{name}");
+            }
+        }
+        // A FIFO in place of the file itself is refused, not opened.
+        let direct = dir.0.join("direct");
+        fs::create_dir(&direct).unwrap();
+        assert!(
+            Command::new("mkfifo")
+                .arg(config_file_path(&direct))
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(save_config_to(&direct, &UserConfig::default()).is_err());
+        assert!(
+            fs::symlink_metadata(config_file_path(&direct))
+                .unwrap()
+                .file_type()
+                .is_fifo()
+        );
+    }
 
     #[test]
     fn semver_accepts_only_strict_stable_versions() {
