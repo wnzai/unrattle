@@ -2397,6 +2397,7 @@ fn analyze_source(
         ty_range: Range<usize>,
         open_end: usize,
         close_start: usize,
+        literal_tail_return: Option<(Range<usize>, Range<usize>)>,
         sig_eligible: bool,
         has_clause: bool,
     }
@@ -2493,11 +2494,24 @@ fn analyze_source(
                             let has_clause = clauses.iter().any(|c| {
                                 ty_range.end <= c.range.start && c.range.end <= open_start
                             });
+                            let literal_tail_return = match f.block.stmts.last() {
+                                Some(syn::Stmt::Expr(syn::Expr::Return(ret), Some(semi)))
+                                    if ret.attrs.is_empty()
+                                        && matches!(ret.expr.as_deref(), Some(syn::Expr::Lit(lit)) if lit.attrs.is_empty() && matches!(lit.lit, syn::Lit::Int(_))) =>
+                                {
+                                    Some((
+                                        ret.return_token.span.byte_range(),
+                                        semi.span.byte_range(),
+                                    ))
+                                }
+                                _ => None,
+                            };
                             tmp_main_cands.push(MainRetCandidate {
                                 item_range: item_start..item_end,
                                 ty_range,
                                 open_end: f.block.brace_token.span.open().byte_range().end,
                                 close_start: f.block.brace_token.span.close().byte_range().start,
+                                literal_tail_return,
                                 sig_eligible,
                                 has_clause,
                             });
@@ -2816,6 +2830,17 @@ fn analyze_source(
                     cand.close_start..cand.close_start,
                     format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
                 ));
+                // A literal has no temporaries whose drop order could change.
+                // Keep early returns inside the helper and preserve comments.
+                if let Some((keyword, semicolon)) = cand.literal_tail_return {
+                    let end = keyword.end;
+                    let space = source.as_bytes()[end..]
+                        .iter()
+                        .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
+                        .count();
+                    changes.push((keyword.start..end + space, String::new()));
+                    changes.push((semicolon, String::new()));
+                }
                 edited_item_ranges.push(cand.item_range);
                 findings.push(finding(
                     source,

@@ -119,13 +119,13 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 El [editor en línea](https://unrattle.online/playground/?lang=es) ejecuta el mismo conversor que la CLI, compilado a WebAssembly. Pega código Rattle para ver al instante el Rust, el informe `MIGRATION.md` y las líneas rechazadas. Descarga el proyecto Cargo en un `.zip`. No se sube nada.
 
-Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.toml` a la derecha. Se resaltan las líneas rechazadas. Se usa `unrattle::project::migrate` de la CLI (`wasm/`). Prueba los tres modos con 12 ejemplos, 6 programas de `first_programs` y 4 casos de rechazo. Comparte el código en el fragmento de la URL. La interfaz ofrece ocho idiomas, sigue el idioma del navegador y el tema del sistema y recuerda la selección del menú o de `?lang=es`.
+Edita Rattle a la izquierda para actualizar el Rust, `MIGRATION.md` y `Cargo.toml` a la derecha. Se resaltan las líneas rechazadas. Se usa `unrattle::project::migrate` de la CLI (`wasm/`). Prueba los tres modos con 14 ejemplos, 6 programas de `first_programs` y 5 casos de rechazo. Comparte el código en el fragmento de la URL. La interfaz ofrece ocho idiomas, sigue el idioma del navegador y el tema del sistema y recuerda la selección del menú o de `?lang=es`.
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux x86_64 (Rust 1.88) · versión actual · `unrattle_wasm_bg.wasm` · 593,687 B → **221 KB** (221,137 B, gzip -9) + 2,776 B JS
+- Linux x86_64 (Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
-- El informe, `Cargo.toml` y los archivos fuente coinciden byte a byte con la CLI en los tres modos. Se verificaron 201/201 ejecuciones con todos los casos de CI y 2,070/2,070 con los 690 crates originales.
+- El informe, `Cargo.toml` y los archivos fuente coinciden byte a byte con la CLI en los tres modos. Se verificaron 213/213 ejecuciones con todos los casos de CI y 2,070/2,070 con los 690 crates originales.
 
 ### Cómo reproducir las medidas
 
@@ -150,7 +150,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **Plataformas destino** | `x86_64-linux` oficial (ports comunitarios sin prueba completa) | Cualquier destino Rust | **Proyecto Cargo estándar para macOS, Linux, Windows y ARM64** |
 | **Qué necesitas instalar** | Bazel + repo Rattle + toolchain C++/Rust | Editor + port manual | **Nada en navegador (WASM)** · o **1 CLI sin conexión** |
-| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **221 KB** WASM gzip · **705 KB** CLI macOS · **814 KB** CLI Linux · **403 KB** APK |
+| **Tamaño de descarga** | Binario Bazel + repo Rattle + caché | N/A | **222 KB** WASM gzip · **705 KB** CLI macOS · **814 KB** CLI Linux · **403 KB** APK |
 | **Velocidad de conversión** | Configuración + build Bazel (minutos) | Horas o días a mano | **3,92 s** para **690 crates (76.595 líneas)** · WASM **21,0 ms / 1k líneas** |
 | **`first_programs` oficiales** | Solo toolchain Rattle | Pruebas manuales | **26/26 (100%)** directo a Rust ejecutable, **idéntico byte a byte** |
 | **Corpus upstream ejecutable** | Solo toolchain Rattle | Propenso a omisiones | **84/97** byte a byte · **0** fallos de compilación · **0** desvíos |
@@ -249,7 +249,7 @@ contracts.rt:4: requires requires migration because strict conversion cannot pre
 
 ## Pruebas sin conexión
 
-Rust 1.88 o posterior. Las dependencias se incluyen para compilar sin conexión. Las dependencias están en `vendor/` y `.cargo/config.toml` redirige allí crates.io. Las 18 pruebas de integración de `tests/cli.rs` compilan y ejecutan los proyectos sin conexión. Comparan la salida estándar de 26 originales sin modificar y 12 ejemplos por área con `expected.txt` byte a byte. Los 10 rechazos deben indicar línea y motivo sin escribir archivos. También se comprueban ayuda, versión, uso incorrecto, códigos de salida, `new` y protección contra sobrescritura.
+Rust 1.88 o posterior. Las dependencias se incluyen para compilar sin conexión. Las dependencias están en `vendor/` y `.cargo/config.toml` redirige allí crates.io. Las 18 pruebas de integración de `tests/cli.rs` compilan y ejecutan los proyectos sin conexión. Comparan la salida estándar de 26 originales sin modificar y 14 ejemplos por área con `expected.txt` byte a byte. Los 10 rechazos deben indicar línea y motivo sin escribir archivos. También se comprueban ayuda, versión, uso incorrecto, códigos de salida, `new` y protección contra sobrescritura.
 
 ```sh
 cargo fmt --check

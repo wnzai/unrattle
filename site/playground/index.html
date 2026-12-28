@@ -68,7 +68,9 @@
   <input id="url" type="url" placeholder="https://github.com/owner/repo/tree/main/subdir" aria-label="GitHub URL" autocomplete="off" required>
   <button type="submit" data-i18n="importURL">Import</button>
   <button type="button" id="sample" data-i18n="sample">GitHub: word_frequency</button>
-  <button type="button" id="cancel" aria-label="Cancel import" hidden>×</button>
+  <button type="button" id="cancel" data-i18n="cancelImport" hidden>Cancel import</button>
+  <button type="button" id="import-retry" data-i18n="retryImport" hidden>Retry import</button>
+  <span id="import-slow" role="status" data-i18n="githubSlow" hidden></span>
   <progress id="progress" hidden></progress>
   <span id="progress-text" class="progress-text" hidden></span>
 </form>
@@ -90,6 +92,8 @@
   <div id="recovery" hidden>
     <button type="button" id="retry" data-first="retry">Retry conversion</button>
     <a href="pkg/word_frequency-rs.zip" download data-first="zip">Download the sample Cargo ZIP</a>
+    <a id="wasm-mirror" href="https://unrattle.pages.dev/playground/" data-i18n="wasmMirror">Playground mirror</a>
+    <a id="wasm-cli" href="../#install" data-i18n="wasmCLI">Offline CLI</a>
   </div>
   <div class="panes">
   <section id="source-pane" class="pane source" aria-labelledby="source-title">

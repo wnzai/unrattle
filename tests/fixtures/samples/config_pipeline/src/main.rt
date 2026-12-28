@@ -1,0 +1,13 @@
+#![dialect(Rust)]
+mod config;
+
+fn main() -> u8 {
+    match config::workers("workers=8\nworkers=16") {
+        Ok(workers) => println!("Workers: {workers:?}"),
+        Err(message) => {
+            eprintln!("{message}");
+            return 2;
+        }
+    }
+    return 0;
+}

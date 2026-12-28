@@ -21,6 +21,17 @@ export const EXAMPLES = [
   "build": null
  },
  {
+  "id": "samples/config_pipeline",
+  "group": "UnRattle samples",
+  "name": "config_pipeline",
+  "directory": true,
+  "files": {
+   "src/config.rt": "use std::num::NonZeroU16;\n\npub fn workers(input: &str) -> Result<Vec<NonZeroU16>, String> {\n    input.lines().enumerate().map(|(index, line)| {\n        let value = line.strip_prefix(\"workers=\").ok_or_else(|| {\n            format!(\"Line {}: expected workers=\", index + 1)\n        })?;\n        let count = value.parse::<NonZeroU16>().map_err(|error| {\n            format!(\"Line {}: {error}\", index + 1)\n        })?;\n        match count.get() {\n            1..=64 => Ok(count),\n            _ => Err(format!(\"Line {}: at most 64 workers\", index + 1)),\n        }\n    }).collect()\n}\n\n#[cfg(test)]\nmod tests {\n    use super::workers;\n\n    #[test]\n    fn rejects_zero_and_out_of_range_counts() {\n        assert!(workers(\"workers=0\").is_err());\n        assert!(workers(\"workers=65\").is_err());\n    }\n}\n",
+   "src/main.rt": "#![dialect(Rust)]\nmod config;\n\nfn main() -> u8 {\n    match config::workers(\"workers=8\\nworkers=16\") {\n        Ok(workers) => println!(\"Workers: {workers:?}\"),\n        Err(message) => {\n            eprintln!(\"{message}\");\n            return 2;\n        }\n    }\n    return 0;\n}\n"
+  },
+  "build": null
+ },
+ {
   "id": "samples/const_arrays",
   "group": "UnRattle samples",
   "name": "const_arrays",
@@ -87,7 +98,7 @@ export const EXAMPLES = [
   "directory": true,
   "files": {
    "src/geometry/mod.rt": "#![dialect(Rust)]\n\npub mod shapes;\n\npub trait Area {\n    fn name(&self) -> &'static str;\n    fn area(&self) -> f64;\n}\n",
-   "src/geometry/shapes.rs": "use super::Area;\n\npub struct Square(pub f64);\npub struct Circle(pub f64);\n\nimpl Area for Square {\n    fn name(&self) -> &'static str {\n        \"square\"\n    }\n    fn area(&self) -> f64 {\n        self.0 * self.0\n    }\n}\n\nimpl Area for Circle {\n    fn name(&self) -> &'static str {\n        \"circle\"\n    }\n    fn area(&self) -> f64 {\n        3.14159 * self.0 * self.0\n    }\n}\n",
+   "src/geometry/shapes.rs": "use super::Area;\n\npub struct Square(pub f64);\npub struct Circle(pub f64);\n\nimpl Area for Square {\n    fn name(&self) -> &'static str {\n        \"square\"\n    }\n    fn area(&self) -> f64 {\n        self.0 * self.0\n    }\n}\n\nimpl Area for Circle {\n    fn name(&self) -> &'static str {\n        \"circle\"\n    }\n    fn area(&self) -> f64 {\n        ::std::f64::consts::PI * self.0 * self.0\n    }\n}\n",
    "src/main.rt": "#![dialect(Rust)]\n\nmod geometry;\nmod report;\n\nuse geometry::shapes::{Circle, Square};\nuse geometry::Area;\n\nfn main() {\n    let shapes: Vec<Box<dyn Area>> = vec![Box::new(Square(2.0)), Box::new(Circle(1.0))];\n    report::print(&shapes);\n}\n",
    "src/report.rt": "#![dialect(Rust)]\n\nuse crate::geometry::Area;\n\npub fn print(shapes: &[Box<dyn Area>]) {\n    let mut total = 0.0;\n    for shape in shapes {\n        println!(\"{:>6}: {:.2}\", shape.name(), shape.area());\n        total += shape.area();\n    }\n    println!(\" total: {total:.2}\");\n}\n"
   },
@@ -109,7 +120,7 @@ export const EXAMPLES = [
   "name": "strings",
   "directory": true,
   "files": {
-   "src/main.rt": "#![dialect(Rust)]\n\nfn caesar(text: &str, shift: u8) -> String {\n    text.chars()\n        .map(|c| match c {\n            'a'..='z' => (b'a' + (c as u8 - b'a' + shift) % 26) as char,\n            'A'..='Z' => (b'A' + (c as u8 - b'A' + shift) % 26) as char,\n            _ => c,\n        })\n        .collect()\n}\n\nfn is_palindrome(text: &str) -> bool {\n    let letters: Vec<char> = text\n        .chars()\n        .filter(|c| c.is_alphanumeric())\n        .map(|c| c.to_ascii_lowercase())\n        .collect();\n    letters.iter().eq(letters.iter().rev())\n}\n\nfn main() {\n    let secret = caesar(\"Hello, Rattle!\", 3);\n    println!(\"{secret} -> {}\", caesar(&secret, 23));\n    for text in [\"A man, a plan, a canal: Panama\", \"Rust\"] {\n        println!(\"{text:?} palindrome: {}\", is_palindrome(text));\n    }\n    let csv = \"name,score\\nada,92\\nalan,87\";\n    for line in csv.lines().skip(1) {\n        if let Some((name, score)) = line.split_once(',') {\n            println!(\"{:<5}|{:>4}\", name, score);\n        }\n    }\n    let mut owned = String::with_capacity(8);\n    owned.push_str(\"ab\");\n    owned.push('c');\n    owned.insert(0, '>');\n    println!(\"{owned} {} {:?}\", owned.len(), owned.find('b'));\n    println!(\"{}\", \"é\".len());\n}\n"
+   "src/main.rt": "#![dialect(Rust)]\n\nfn caesar(text: &str, shift: u8) -> String {\n    text.chars()\n        .map(|c| match c {\n            'a'..='z' => (b'a' + (c as u8 - b'a' + shift) % 26) as char,\n            'A'..='Z' => (b'A' + (c as u8 - b'A' + shift) % 26) as char,\n            _ => c,\n        })\n        .collect()\n}\n\nfn is_palindrome(text: &str) -> bool {\n    let letters: Vec<char> = text\n        .chars()\n        .filter(|c| c.is_alphanumeric())\n        .map(|c| c.to_ascii_lowercase())\n        .collect();\n    letters.iter().eq(letters.iter().rev())\n}\n\nfn main() {\n    let secret = caesar(\"Hello, Rattle!\", 3);\n    println!(\"{secret} -> {}\", caesar(&secret, 23));\n    for text in [\"A man, a plan, a canal: Panama\", \"Rust\"] {\n        println!(\"{text:?} palindrome: {}\", is_palindrome(text));\n    }\n    let csv = \"name,score\\nada,92\\nalan,87\";\n    for line in csv.lines().skip(1) {\n        if let Some((name, score)) = line.split_once(',') {\n            println!(\"{name:<5}|{score:>4}\");\n        }\n    }\n    let mut owned = String::with_capacity(8);\n    owned.push_str(\"ab\");\n    owned.push('c');\n    owned.insert(0, '>');\n    println!(\"{owned} {} {:?}\", owned.len(), owned.find('b'));\n    println!(\"{}\", \"é\".len());\n}\n"
   },
   "build": null
  },
@@ -120,6 +131,18 @@ export const EXAMPLES = [
   "directory": true,
   "files": {
    "src/main.rt": "#![dialect(Rust)]\n\nuse std::fmt;\n\n#[derive(Debug, Clone, Copy, PartialEq)]\nstruct Point {\n    x: i32,\n    y: i32,\n}\n\nimpl Point {\n    fn new(x: i32, y: i32) -> Self {\n        Point { x, y }\n    }\n\n    fn manhattan(&self, other: &Point) -> u32 {\n        self.x.abs_diff(other.x) + self.y.abs_diff(other.y)\n    }\n}\n\nimpl fmt::Display for Point {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"({}, {})\", self.x, self.y)\n    }\n}\n\ntrait Describe {\n    fn describe(&self) -> String;\n\n    fn shout(&self) -> String {\n        self.describe().to_uppercase()\n    }\n}\n\nimpl Describe for Point {\n    fn describe(&self) -> String {\n        format!(\"point at {self}\")\n    }\n}\n\nfn main() {\n    let a = Point::new(1, -2);\n    let b = Point { x: 4, ..a };\n    println!(\"{a} {b} {:?}\", a == b);\n    println!(\"distance {}\", a.manhattan(&b));\n    println!(\"{}\", b.shout());\n}\n"
+  },
+  "build": null
+ },
+ {
+  "id": "samples/telemetry",
+  "group": "UnRattle samples",
+  "name": "telemetry",
+  "directory": true,
+  "files": {
+   "src/main.rt": "#![dialect(Rust)]\nmod model;\n\nuse model::{Reading, summarize};\n\nfn main() {\n    let readings = [Reading::Sample(4_u64), Reading::Missing, Reading::Sample(9)];\n    let summary = summarize(&readings);\n    println!(\"{} readings, peak {:?}\", summary.count, summary.peak);\n}\n",
+   "src/model/mod.rt": "mod summary;\n\npub use summary::summarize;\n\n#[derive(Clone, Copy)]\npub enum Reading<T> {\n    Sample(T),\n    Missing,\n}\n\npub trait Measure {\n    fn magnitude(self) -> u64;\n}\n\nimpl Measure for u64 {\n    fn magnitude(self) -> u64 {\n        self\n    }\n}\n",
+   "src/model/summary.rt": "use super::{Measure, Reading};\n\npub struct Summary {\n    pub count: usize,\n    pub peak: Option<u64>,\n}\n\npub fn summarize<T: Copy + Measure>(readings: &[Reading<T>]) -> Summary {\n    readings.iter().fold(\n        Summary { count: 0, peak: None },\n        |mut summary, &reading| {\n            if let Reading::Sample(value) = reading {\n                let value = value.magnitude();\n                summary.count += 1;\n                summary.peak = Some(summary.peak.map_or(value, |peak| peak.max(value)));\n            }\n            summary\n        },\n    )\n}\n"
   },
   "build": null
  },

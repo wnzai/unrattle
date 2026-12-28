@@ -248,6 +248,7 @@ fn upstream_corpus() {
             && early_report.contains("[lowered]"),
         "{early_report}"
     );
+    cargo_clippy_or_check(&early);
     let early_run = cargo(&early, "run", &["--quiet"]);
     success(early_run.clone());
     assert_eq!(String::from_utf8_lossy(&early_run.stdout), "done");
@@ -335,6 +336,7 @@ fn samples_convert_build_and_match_expected_output() {
     for name in &names {
         let project = temp.0.join(name);
         success(migrate(&samples.join(name), &project, None));
+        cargo_clippy_or_check(&project);
         let run = cargo(&project, "run", &["--quiet"]);
         let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
         success(run);

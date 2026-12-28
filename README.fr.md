@@ -119,13 +119,13 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 L’[éditeur en ligne](https://unrattle.online/playground/?lang=fr) exécute le même convertisseur que la CLI, compilé en WebAssembly. Collez du code Rattle pour voir immédiatement le Rust, `MIGRATION.md` et les lignes refusées. Téléchargez le projet Cargo au format `.zip`. Aucun code n’est envoyé.
 
-Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` et `Cargo.toml`. Les lignes refusées sont surlignées. L’éditeur utilise `unrattle::project::migrate` de la CLI (`wasm/`). Essayez les trois modes avec 12 exemples, 6 programmes de `first_programs` et 4 cas de refus. Partagez le code dans le fragment de l’URL. L’interface propose huit langues, suit la langue du navigateur et le thème du système et mémorise le choix du menu ou de `?lang=fr`.
+Modifiez le Rattle à gauche pour actualiser à droite le Rust, `MIGRATION.md` et `Cargo.toml`. Les lignes refusées sont surlignées. L’éditeur utilise `unrattle::project::migrate` de la CLI (`wasm/`). Essayez les trois modes avec 14 exemples, 6 programmes de `first_programs` et 5 cas de refus. Partagez le code dans le fragment de l’URL. L’interface propose huit langues, suit la langue du navigateur et le thème du système et mémorise le choix du menu ou de `?lang=fr`.
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- Linux x86_64 (Rust 1.88) · version actuelle · `unrattle_wasm_bg.wasm` · 593,687 B → **221 KB** (221,137 B, gzip -9) + 2,776 B JS
+- Linux x86_64 (Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
-- Le rapport, `Cargo.toml` et les sources sont identiques à ceux de la CLI à l’octet près dans les trois modes. Résultats sur tous les cas de CI : 201/201 exécutions, et sur les 690 crates d’origine : 2,070/2,070.
+- Le rapport, `Cargo.toml` et les sources sont identiques à ceux de la CLI à l’octet près dans les trois modes. Résultats sur tous les cas de CI : 213/213 exécutions, et sur les 690 crates d’origine : 2,070/2,070.
 
 ### Reproduire les mesures
 
@@ -150,7 +150,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **Plateformes cibles** | `x86_64-linux` officiel (portages communautaires non prouvés) | Toute cible Rust | **Projet Cargo standard pour macOS, Linux, Windows et ARM64** |
 | **Ce qu’il faut installer** | Bazel + dépôt Rattle + chaîne C++/Rust | Éditeur + portage manuel | **Rien dans le navigateur (WASM)** · ou **1 CLI hors ligne** |
-| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **221 Ko** WASM gzip · **705 Ko** CLI macOS · **814 Ko** CLI Linux · **403 Ko** APK |
+| **Taille de téléchargement** | Binaire Bazel + dépôt Rattle + cache | N/A | **222 Ko** WASM gzip · **705 Ko** CLI macOS · **814 Ko** CLI Linux · **403 Ko** APK |
 | **Vitesse de conversion** | Installation + build Bazel à froid (minutes) | Heures ou jours à la main | **3,92 s** pour **690 crates (76 595 lignes)** · WASM **21,0 ms / 1k lignes** |
 | **`first_programs` officiels** | Chaîne Rattle uniquement | Tests manuels | **26/26 (100 %)** vers Rust exécutable, **identique octet par octet** |
 | **Corpus amont exécutable** | Chaîne Rattle uniquement | Risque d’omissions | **84/97** octet par octet · **0** échec de build · **0** divergence |
@@ -249,7 +249,7 @@ contracts.rt:4: requires requires migration because strict conversion cannot pre
 
 ## Tests hors ligne
 
-Rust 1.88 ou ultérieur. Les dépendances sont incluses pour permettre la compilation hors ligne. Les dépendances sont fournies dans `vendor/` et `.cargo/config.toml` y redirige crates.io. Les 18 tests d’intégration de `tests/cli.rs` compilent et exécutent les projets hors ligne. Ils comparent la sortie standard de 26 originaux inchangés et de 12 exemples thématiques à `expected.txt` octet par octet. Les 10 refus doivent préciser ligne et motif sans écrire de fichier. Les tests couvrent aussi l’aide, la version, les erreurs d’utilisation, les codes de sortie, `new` et la protection contre l’écrasement.
+Rust 1.88 ou ultérieur. Les dépendances sont incluses pour permettre la compilation hors ligne. Les dépendances sont fournies dans `vendor/` et `.cargo/config.toml` y redirige crates.io. Les 18 tests d’intégration de `tests/cli.rs` compilent et exécutent les projets hors ligne. Ils comparent la sortie standard de 26 originaux inchangés et de 14 exemples thématiques à `expected.txt` octet par octet. Les 10 refus doivent préciser ligne et motif sans écrire de fichier. Les tests couvrent aussi l’aide, la version, les erreurs d’utilisation, les codes de sortie, `new` et la protection contre l’écrasement.
 
 ```sh
 cargo fmt --check

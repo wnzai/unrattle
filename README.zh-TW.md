@@ -121,7 +121,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 `unrattle::project::migrate` 程式碼，編譯為 WebAssembly（`wasm/`），在本機處理原始碼。
 
 - 左側編輯 Rattle 原始碼，右側即時顯示產生的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒絕的行會高亮並給出原因。
-- 可切換 strict、checked、audit；內建 12 個範例、6 個上游 `first_programs` 和 4 個故意被拒絕的輸入。
+- 可切換 strict、checked、audit；內建 14 個範例、6 個上游 `first_programs` 和 5 個故意被拒絕的輸入。
 - 可把產生的 Cargo 專案下載為 `.zip`，或用 URL hash 分享程式碼。
 - 官網和線上試用支援八種語言，預設跟隨瀏覽器。選單選擇或 `?lang=zh-TW` 指定的語言會被記住，亮暗主題跟隨系統。
 
@@ -129,9 +129,9 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | Linux x86_64（Rust 1.88）· 目前版本 · `unrattle_wasm_bg.wasm` · 593,687 B → **221 KB** (221,137 B, gzip -9) + 2,776 B JS |
+| WebAssembly 體積 | Linux x86_64（Rust 1.88、Binaryen 134） · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 30.2 ms） |
-| wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 201/201 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
+| wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 213/213 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 
 復現命令如下。
 
@@ -156,7 +156,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
 | --- | --- | --- | --- |
 | **目標平台** | 官方僅 `x86_64-linux`（社群移植未完整證明） | 任意 Rust 平台 | **標準 Cargo 專案，可用 `cargo` 建置 macOS / Linux / Windows / ARM64** |
 | **需要安裝的項目** | Bazel + Rattle 儲存庫 + C++/Rust 建置工具鏈 | 編輯器 + 人工移植 | **瀏覽器免安裝（WASM）** · 或 **單一離線 CLI 執行檔** |
-| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **221 KB** gzip WASM · **705 KB** macOS CLI · **814 KB** Linux CLI · **403 KB** APK |
+| **下載體積** | Bazel 執行檔 + 完整 Rattle 儲存庫 + 建置快取 | 不適用 | **222 KB** gzip WASM · **705 KB** macOS CLI · **814 KB** Linux CLI · **403 KB** APK |
 | **轉換速度** | 環境設定 + Bazel 冷建置（數分鐘） | 數小時至數天人工改寫 | **3.92 s** 掃完 **690 個 crate（76,595 行）** · WASM **21.0 ms / 千行** |
 | **官方 `first_programs`** | 僅限 Rattle 工具鏈 | 需手動寫回歸測試 | **26/26 (100%)** 直轉可執行 Rust，**輸出逐位元組一致** |
 | **上游可執行程式實測** | 僅限 Rattle 工具鏈 | 人工核對易遺漏 | **84/97** 逐位元組一致 · **0** 編譯失敗 · **0** 輸出偏差 |
@@ -182,7 +182,7 @@ node site/playground/tests/e2e.mjs "<chrome>" http://127.0.0.1:8770/ target/rele
   成功轉換、建置且輸出逐位元組一致，**0** 編譯失敗，**0** 結果偏差，其餘 **13 個**因包含
   形式化證明、`unsafe` 或 Rattle 專屬非 Rust 語意而被精準按行攔截（含 `many_awaits` 在
   `src/main.rs:41` 提前攔截）。`tests/cli.rs` 的 18 個整合測試涵蓋全部 26 個官方
-  `first_programs`、12 個範例 crate 和 10 個必須被拒絕的輸入。詳情見 [上游實測](#上游實測)。
+  `first_programs`、14 個範例 crate 和 10 個必須被拒絕的輸入。詳情見 [上游實測](#上游實測)。
 
 ## 上游實測
 

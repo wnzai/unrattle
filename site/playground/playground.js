@@ -25,8 +25,11 @@ let problemSuggestions = new Map();
 const t = () => TEXT[state.lang];
 const first = () => FIRST[state.lang];
 let wasm;
-let wasmPromise = null;
-let attempt = 0;
+const WASM_SLOW_MS = 8_000;
+const WASM_TIMEOUT_MS = 20_000;
+let wasmAttempt = 0;
+let engineStatus = 'loading';
+let engineController;
 let updater = null;
 let pendingConvert = 0;
 let cancelActiveImport = () => {};
@@ -328,20 +331,6 @@ function saveExampleDraft() {
   exampleDrafts.set(state.example, { files: { ...state.files }, current: state.current });
 }
 
-function startWasmFetch() {
-  const url = './pkg/unrattle_wasm.js' + (attempt ? '?retry=' + attempt : '');
-  attempt++;
-  wasmPromise = (async () => {
-    const engine = await import(url);
-    await engine.default();
-    return engine;
-  })();
-  // Prevent unhandled rejection before loadConverter awaits it.
-  wasmPromise.catch(() => {});
-  return wasmPromise;
-}
-startWasmFetch();
-
 function syncModeLabels() {
   document.querySelectorAll('.modes label').forEach((label) => {
     const input = label.querySelector('input[name=mode]');
@@ -349,12 +338,21 @@ function syncModeLabels() {
   });
 }
 
-function conversionError() {
-  state.failed = true;
+function renderEngineStatus() {
+  const failed = engineStatus === 'failed' || engineStatus === 'wasmTimeout';
+  $('status').className = failed ? 'status bad' : 'status';
+  let message = t()[engineStatus];
+  if (engineStatus === 'failed') message = first().failed;
+  if (failed && android) message = t().androidFailed;
+  $('status').textContent = message;
+  $('recovery').hidden = !failed && engineStatus !== 'wasmSlow';
+}
+
+function conversionError(reason = 'failed') {
+  engineStatus = reason;
+  wasm = undefined;
   state.result = null;
-  $('status').className = 'status bad';
-  $('status').textContent = android ? t().androidFailed : first().failed;
-  $('recovery').hidden = false;
+  renderEngineStatus();
   $('copy').disabled = $('download').disabled = true;
   $('out').textContent = '';
   if ($('out-gutter')) { $('out-gutter').textContent = ''; $('out-gutter').hidden = true; }
@@ -365,25 +363,52 @@ function conversionError() {
 }
 
 async function loadConverter() {
-  $('retry').disabled = true;
-  $('status').className = 'status';
-  $('status').textContent = t().loading;
+  engineController?.abort();
+  const controller = new AbortController();
+  engineController = controller;
+  const asset = new URL('./pkg/unrattle_wasm_bg.wasm', import.meta.url);
+  const glue = new URL('./pkg/unrattle_wasm.js', import.meta.url);
+  if (wasmAttempt) {
+    asset.searchParams.set('retry', wasmAttempt);
+    glue.searchParams.set('retry', wasmAttempt);
+  }
+  wasmAttempt++;
+  engineStatus = 'loading';
+  renderEngineStatus();
+  const slow = setTimeout(() => {
+    if (engineController !== controller) return;
+    engineStatus = 'wasmSlow';
+    renderEngineStatus();
+  }, WASM_SLOW_MS);
+  let deadline;
   try {
-    const pendingEngine = wasmPromise || startWasmFetch();
-    wasmPromise = null;
-    const engine = await pendingEngine;
+    const load = async () => {
+      const engine = await import(glue.href);
+      const response = await fetch(asset, { signal: controller.signal });
+      await engine.default({ module_or_path: response });
+      return engine;
+    };
+    const engine = await Promise.race([
+      load(),
+      new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(new Error('wasmTimeout')), WASM_TIMEOUT_MS);
+      }),
+    ]);
+    if (engineController !== controller) return;
+    const ver = engine.version();
     wasm = engine;
-    state.failed = false;
-    const ver = wasm.version();
     $('version').textContent = `v${ver}`;
     if (state.crates) fillCrates();
     convert();
-    updater?.onWasmReady(ver);
-  } catch {
-    wasmPromise = null;
-    conversionError();
+    if (wasm) updater?.onWasmReady(ver);
+  } catch (cause) {
+    if (engineController === controller) {
+      conversionError(cause.message === 'wasmTimeout' ? 'wasmTimeout' : 'failed');
+    }
   } finally {
-    $('retry').disabled = false;
+    clearTimeout(slow);
+    clearTimeout(deadline);
+    controller.abort();
   }
 }
 
@@ -1019,13 +1044,15 @@ function applyLanguage() {
   $('file').setAttribute('aria-label', t().file);
   $('input').setAttribute('aria-label', t().source);
   document.querySelector('.brand').href = '../?lang=' + state.lang;
+  const mirror = location.hostname === 'unrattle.pages.dev' ? 'unrattle.online' : 'unrattle.pages.dev';
+  $('wasm-mirror').href = `https://${mirror}/playground/?lang=${state.lang}`;
+  $('wasm-cli').href = `../?lang=${state.lang}#install`;
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t()[el.dataset.i18n]; });
   document.querySelectorAll('[data-first]').forEach(el => { el.textContent = first()[el.dataset.first]; });
   if ($('draft-dismiss')) $('draft-dismiss').setAttribute('aria-label', t().updateDismiss);
   renderDraftBanner();
   renderImportBanner();
-  if (state.failed) conversionError();
-  else if (!state.result) $('status').textContent = t().loading;
+  if (!wasm) renderEngineStatus();
   fillExamples();
   updater?.refreshLabels();
   if (state.result) convert();
@@ -1232,7 +1259,11 @@ function formatImportBytes(bytes) {
 function enableImports() {
   let request = 0;
   let controller = null;
+  let slowTimer;
+  let retryUrl;
   function clearProgress() {
+    clearTimeout(slowTimer);
+    $('import-slow').hidden = true;
     const bar = $('progress');
     bar.removeAttribute('value');
     bar.removeAttribute('max');
@@ -1258,13 +1289,14 @@ function enableImports() {
   }
   cancelActiveImport = () => cancelImport(false);
   $('cancel').onclick = () => cancelImport(true);
-  async function open(start, error) {
-    cancelPendingConvert();
+  async function open(start, error, remoteUrl = null) {
+    $('import-retry').hidden = true;
     controller?.abort();
     controller = new AbortController();
     clearProgress();
     $('progress').hidden = $('cancel').hidden = false;
     const id = ++request;
+    if (remoteUrl !== null) slowTimer = setTimeout(() => { $('import-slow').hidden = false; }, 8000);
     flash(t().busy);
     try {
       const data = await start(controller.signal, (value, max, info) => {
@@ -1349,12 +1381,16 @@ function enableImports() {
       }
     } catch (cause) {
       if (id !== request) return;
+      if (remoteUrl !== null) {
+        retryUrl = remoteUrl;
+        $('import-retry').hidden = false;
+      }
       $('status').className = 'status bad';
       if (cause instanceof ImportError) {
         const template = t()[cause.key] || TEXT.en[cause.key] || t()[error];
         $('status').textContent = format(template, cause.args);
       } else {
-        $('status').textContent = t()[error] + (cause.message ? ' · ' + cause.message : '');
+        $('status').textContent = (remoteUrl !== null && cause.name === 'TimeoutError' ? t().githubTimeout : t()[error]) + (cause.message && cause.name !== 'TimeoutError' ? ' · ' + cause.message : '');
       }
     } finally {
       if (id === request) {
@@ -1371,7 +1407,10 @@ function enableImports() {
       e.target.value = '';
     };
   }
-  $('imports').onsubmit = e => { e.preventDefault(); open((signal, progress) => github($('url').value, signal, progress), 'badURL'); };
+  const openGithub = (url) => open((signal, progress) => github(url, signal, progress), 'badURL', url);
+  $('imports').onsubmit = e => { e.preventDefault(); openGithub($('url').value); };
+  $('import-retry').onclick = () => openGithub(retryUrl);
+  $('url').oninput = () => { $('import-retry').hidden = true; };
   $('sample').onclick = () => { $('url').value = sample; $('imports').requestSubmit(); };
   document.addEventListener('dragover', e => { e.preventDefault(); $('imports').classList.add('over'); });
   document.addEventListener('dragleave', () => $('imports').classList.remove('over'));
@@ -2028,4 +2067,4 @@ async function main() {
   });
   await loadConverter();
 }
-main().catch(conversionError);
+main().catch(() => conversionError());

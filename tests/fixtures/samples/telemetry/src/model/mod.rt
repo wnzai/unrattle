@@ -1,0 +1,19 @@
+mod summary;
+
+pub use summary::summarize;
+
+#[derive(Clone, Copy)]
+pub enum Reading<T> {
+    Sample(T),
+    Missing,
+}
+
+pub trait Measure {
+    fn magnitude(self) -> u64;
+}
+
+impl Measure for u64 {
+    fn magnitude(self) -> u64 {
+        self
+    }
+}

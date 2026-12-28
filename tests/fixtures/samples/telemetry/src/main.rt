@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+mod model;
+
+use model::{Reading, summarize};
+
+fn main() {
+    let readings = [Reading::Sample(4_u64), Reading::Missing, Reading::Sample(9)];
+    let summary = summarize(&readings);
+    println!("{} readings, peak {:?}", summary.count, summary.peak);
+}

@@ -1,4 +1,5 @@
-// node sw-upgrade.mjs <chrome> [old Pages root] [new Pages root]
+// node sw-upgrade.mjs <chrome> [current site or CI artifact root]
+// node sw-upgrade.mjs <chrome> <previous Pages root> <current Pages root>
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +10,9 @@ import { launchChrome } from './chrome.mjs';
 import { local } from '../import.js';
 import { TEXT } from '../messages.js';
 
-const [chrome, previous, current] = process.argv.slice(2);
+const [chrome, input, target] = process.argv.slice(2);
+const previous = target ? input : undefined;
+const current = target || input;
 if (!chrome) throw new Error('Missing Chrome executable');
 const root = path.resolve(import.meta.dirname, '../../..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-upgrade-'));
@@ -25,7 +28,21 @@ const css = 'playground/playground.css';
 const color = "getComputedStyle(document.documentElement).getPropertyValue('--cm').trim()";
 const ready = "navigator.serviceWorker.controller && document.querySelector('#status.ok')";
 const edit = "document.querySelector('#input').value.includes('Upgraded words:') && document.querySelector('#out').textContent.includes('Upgraded words:')";
-const preferences = "document.documentElement.lang === 'zh-CN' && !document.querySelector('#update-auto').checked";
+async function checkPreferences(client, stage) {
+  const actual = await client.js(`({
+    marker: localStorage.getItem('other-site-key'),
+    language: document.documentElement.lang,
+    selected: document.querySelector('#lang').value,
+    autoCheck: document.querySelector('#update-auto').checked,
+    storedLanguage: localStorage.getItem('unrattle-lang'),
+    storedAutoCheck: JSON.parse(localStorage.getItem('unrattle-update-prefs') || '{}').autoCheck,
+  })`);
+  assert.deepEqual(actual, {
+    marker: 'keep',
+    language: 'zh-CN', selected: 'zh-CN', autoCheck: false,
+    storedLanguage: 'zh-CN', storedAutoCheck: false,
+  }, `${stage}: language and automatic update preferences: ${JSON.stringify(actual)}`);
+}
 const data = "localStorage.getItem('other-site-key') === 'keep' && caches.match('/marker').then(r => r.text()).then(s => s === 'keep')";
 const types = { '.json': 'application/json', '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 let site = oldSite;
@@ -62,7 +79,7 @@ try {
   fs.mkdirSync(downloads);
   fs.cpSync(current || path.join(root, 'site'), newSite, { recursive: true });
   const newCache = stamp(newSite);
-  if (current) assert.equal(cacheName(current), newCache, 'Pages worker must match its assets');
+  if (current) assert.equal(cacheName(current), newCache, 'Staged worker must match its assets');
   assert.equal(stamp(newSite), newCache, 'stamping is reproducible');
   if (previous) {
     fs.cpSync(previous, oldSite, { recursive: true });
@@ -88,26 +105,32 @@ try {
     await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
     await browser.send('Page.navigate', { url });
     await browser.until(ready, 'controlled page with conversion');
+    assert.equal(await browser.js('location.origin'), new URL(url).origin);
   }
 
   await open();
-  assert.equal(await browser.js(color), '#6b6b7b');
+  // A real previous deployment has its own theme, whereas CI synthesizes a distinct CSS marker.
+  const oldColor = await browser.js(color);
+  if (previous) assert.ok(oldColor, 'Expected the previous deployment to define --cm');
+  else assert.equal(oldColor, '#6b6b7b');
   await browser.js(`(async () => {
     const lang = document.querySelector('#lang');
+    if (!lang.querySelector('option[value="zh-CN"]')) throw Error('Missing zh-CN language option');
     lang.value = 'zh-CN';
     lang.dispatchEvent(new Event('change'));
-    document.querySelector('#update-auto').click();
+    const auto = document.querySelector('#update-auto');
+    if (auto.checked) auto.click();
     localStorage.setItem('other-site-key', 'keep');
     await (await caches.open('other-app-cache')).put('/marker', new Response('keep'));
   })()`);
-  assert.ok(await browser.js(preferences));
+  await checkPreferences(browser, 'initial preference change');
   assert.ok((await browser.js('caches.keys()')).includes(oldCache));
-  await browser.close();
+  await browser.close({ preserveProfile: true });
   browser = null;
   await open();
   const { js, until, send } = browser;
-  assert.equal(await js(color), '#6b6b7b');
-  assert.ok(await js(preferences));
+  assert.equal(await js(color), oldColor);
+  await checkPreferences(browser, 'online profile restart');
   assert.ok(await js(data));
   console.log('ok - online reopen kept the original cache and profile');
 
@@ -128,8 +151,8 @@ try {
   await js('window.beforeReload = true');
   await send('Page.reload');
   await until('!window.beforeReload && ' + ready, 'offline reload after failed installation');
-  assert.equal(await js(color), '#6b6b7b');
-  assert.ok(await js(preferences));
+  assert.equal(await js(color), oldColor);
+  await checkPreferences(browser, 'offline fallback');
   console.log('ok - interrupted installation kept the old offline conversion and preferences');
 
   failCss = false;
@@ -147,7 +170,7 @@ try {
   assert.ok(await js('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'));
   assert.ok(await js("document.querySelector('#update-message').textContent.includes('新版本')"));
   await js('new Promise(resolve => setTimeout(resolve, 300))');
-  assert.equal(await js(color), '#6b6b7b');
+  assert.equal(await js(color), oldColor);
   assert.ok(await js('window.editing && ' + edit));
   console.log('ok - waiting update prompts without interrupting edits');
 
@@ -156,7 +179,7 @@ try {
   assert.equal(await js(color), '#9da3b4');
   assert.ok(await js(edit));
   assert.ok(await js("document.querySelector('input[name=mode]:checked').value === 'checked'"));
-  assert.ok(await js(preferences));
+  await checkPreferences(browser, 'explicit upgrade');
   assert.ok(await js(data));
   assert.deepEqual((await js('caches.keys()')).sort(), [newCache, 'other-app-cache'].sort());
   console.log('ok - explicit refresh preserved edits, mode, preferences and unrelated data');
@@ -251,12 +274,12 @@ try {
   assert.ok(await js("document.querySelector('#out').textContent.includes('中文编辑 src/report.rt')"));
   console.log('ok - source ZIP restored both edits through the Playground file picker');
 
-  await browser.close();
+  await browser.close({ preserveProfile: true });
   browser = null;
   await new Promise(resolve => server.close(resolve));
   await open();
   assert.equal(await browser.js(color), '#9da3b4');
-  assert.ok(await browser.js(preferences));
+  await checkPreferences(browser, 'offline restart');
   assert.ok(await browser.js(data));
   assert.ok(await browser.js("document.querySelector('input[name=mode]:checked').value === 'strict'"));
   assert.ok(await browser.js("document.querySelector('#out').textContent.includes('count_words')"));

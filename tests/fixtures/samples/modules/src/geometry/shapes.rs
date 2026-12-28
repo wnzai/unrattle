@@ -17,6 +17,6 @@ impl Area for Circle {
         "circle"
     }
     fn area(&self) -> f64 {
-        3.14159 * self.0 * self.0
+        ::std::f64::consts::PI * self.0 * self.0
     }
 }
