@@ -1,6 +1,6 @@
 :root{
   color-scheme:light;
-  --bg:#ffffff;--canvas:#f8fafc;--ink:#0a0a0a;--paper:#ffffff;--panel:#ffffff;--code:#f4f6f8;--code-fg:#0a0a0a;--line:#e5e7eb;--line-strong:#d4d7dd;
+  --bg:#ffffff;--canvas:#f8fafc;--ink:#0a0a0a;--paper:#ffffff;--panel:#ffffff;--code:#f8fafc;--code-fg:#0a0a0a;--line:#e5e7eb;--line-strong:#d4d7dd;
   --fg:#0a0a0a;--mut:#52525b;--faint:#52525b;--acc:#2563eb;--acc-soft:rgb(37 99 235/.09);--acc-ink:#ffffff;
   --ok:#047857;--ok-soft:#ecfdf5;--bad:#b91c1c;--bad-soft:#fef2f2;--kw:#6d28d9;--cm:#52525b;
   --glass:rgb(255 255 255/.92);--fade-edge:rgb(15 23 42/.22);
@@ -62,6 +62,8 @@ nav a:hover{color:var(--ink)}
 #lang{font:inherit;font-size:.8rem;color:var(--fg);background:var(--panel);border:1px solid var(--line-strong);border-radius:999px;padding:.28rem .6rem;min-height:34px;max-width:100%}
 @media(max-width:860px){header.bar{position:static}nav{order:3;width:100%}nav ul{gap:.2rem .9rem}}
 @media(max-width:600px){
+  a,button,select,input,textarea,[role="button"]{min-width:44px;min-height:44px}
+  .hero-links a,.skip{min-height:44px}
   header.bar{gap:.4rem .5rem;padding:.55rem 0}
   .bar-end{gap:.35rem;min-width:0;max-width:100%}
   .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:32px}
@@ -75,6 +77,10 @@ nav a:hover{color:var(--ink)}
   .brand img{width:24px;height:24px}
   .star-btn{padding:.22rem .42rem;font-size:.72rem}
   #lang{max-width:6.2rem;font-size:.72rem;padding:.22rem .36rem}
+}
+
+@media(max-width:600px){
+  a,button,select,input,textarea,[role="button"]{min-width:44px;min-height:44px}
 }
 
 /* Hero */
@@ -357,3 +363,8 @@ footer a:hover{color:var(--ink)}
 
 @media (max-width:800px){.compare,.two{grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.btn,.conv,.pane,.scenes button,.star-btn{border:2px solid CanvasText}.btn.primary,.scenes button[aria-pressed=true]{background:ButtonText;color:ButtonFace}:focus-visible{outline:3px solid Highlight}}
+
+@media(max-width:600px){
+  a,button,select,input,textarea,[role="button"]{min-width:44px!important;min-height:44px!important}
+}
+@media(max-width:600px){a{display:inline-flex;align-items:center}}
