@@ -129,7 +129,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 | | |
 | --- | --- |
-| WebAssembly 體積 | macOS arm64（Rust 1.88、Binaryen 134） · `unrattle_wasm_bg.wasm` · 594,046 B → **222 KB** (221,523 B, gzip -9) + 2,776 B JS |
+| WebAssembly 體積 | Linux x86_64（Rust 1.88、Binaryen 134） · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS |
 | 瀏覽器內速度 | `rattle/library/std`，76,975 行：1.61 秒，**每千行 21.0 ms**（CLI 為 30.2 ms） |
 | wasm 與 CLI 一致性 | 三種模式下報告、`Cargo.toml` 和原始碼逐位元組一致：全部 fixture 共 213/213 次（CI 中檢查），690 個上游 crate 目錄共 2,070/2,070 次 |
 

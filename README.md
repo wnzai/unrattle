@@ -133,7 +133,7 @@ Build sizes and conversion measurements:
 
 | | |
 | --- | --- |
-| WebAssembly size | macOS arm64 (Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,046 B → **222 KB** (221,523 B, gzip -9) + 2,776 B JS |
+| WebAssembly size | Linux x86_64 (Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS |
 | Speed in the browser | `rattle/library/std`, 76,975 lines: 1.61 s, **21.0 ms per 1,000 lines** (CLI: 30.2 ms) |
 | wasm vs CLI | Byte-identical report, `Cargo.toml` and sources in all 3 modes: 213/213 runs over every fixture (checked in CI) and 2,070/2,070 runs over all 690 upstream crate directories |
 

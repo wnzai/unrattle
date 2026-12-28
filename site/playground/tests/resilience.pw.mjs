@@ -1,13 +1,18 @@
-// NODE_PATH=<node_modules> node site/playground/tests/resilience.pw.mjs <site-url>
+// NODE_PATH=<node_modules> node site/playground/tests/resilience.pw.mjs <site-root-or-playground-url> [chromium|firefox|webkit]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { TEXT, FIRST } from '../messages.js';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium, firefox, webkit } = createRequire(import.meta.url)('playwright');
+const engine = process.argv[3] || 'chromium';
+const browserType = { chromium, firefox, webkit }[engine];
+assert.ok([chromium, firefox, webkit].includes(browserType), `Unsupported engine: ${engine}`);
 const base = new URL(process.argv[2]);
+base.search = base.hash = '';
+base.pathname = base.pathname.replace(/(?:\/playground(?:\/index\.html)?|\/index\.html)?\/?$/, '/');
 const playground = new URL('playground/?lang=en', base).href;
 const draft = '#![dialect(Rust)]\nfn main() { println!("RESILIENCE_DRAFT"); }\n';
-const browser = await chromium.launch();
+const browser = await browserType.launch();
 
 async function contrast(page, selectors) {
   const values = await page.evaluate((selectors) => {
@@ -70,7 +75,10 @@ try {
     }
   });
   await page.clock.install();
-  await page.goto(playground, { waitUntil: 'domcontentloaded' });
+  const wasmStarted = page.waitForRequest(wasmRoute);
+  const response = await page.goto(playground, { waitUntil: 'domcontentloaded' });
+  assert.ok(response.ok(), `Playground ${playground} returned HTTP ${response.status()}`);
+  await wasmStarted;
   await page.locator('#tab-source').click();
   await page.locator('#input').fill(draft);
   await page.clock.fastForward(8_000);
@@ -84,18 +92,27 @@ try {
   assert.equal(await page.locator('#input').inputValue(), draft);
   assert.equal(await page.locator('#download').isDisabled(), true);
 
-  await home.goto(new URL('?lang=en', base).href);
+  // The CI offline bundle includes the Playground shell and language.js only.
+  const homeResponse = await home.goto(new URL('index.html?lang=en', base).href);
+  const hasHome = homeResponse.ok();
+  if (hasHome) {
+    await home.waitForSelector('#lang option[value="en"]', { state: 'attached' });
+  } else {
+    assert.equal(homeResponse.status(), 404, 'Expected a homepage or the Playground-only CI artifact');
+    console.log('skip - homepage absent from the Playground-only artifact');
+  }
+  const pages = hasHome ? [page, home] : [page];
   for (const theme of ['light', 'dark']) {
-    await Promise.all([page, home].map((p) => p.emulateMedia({ colorScheme: theme })));
+    await Promise.all(pages.map((p) => p.emulateMedia({ colorScheme: theme })));
     for (const width of [1440, 1024, 390, 320]) {
-      await Promise.all([page, home].map((p) => p.setViewportSize({ width, height: 900 })));
+      await Promise.all(pages.map((p) => p.setViewportSize({ width, height: 900 })));
       for (const lang of Object.keys(TEXT)) {
-        await Promise.all([page, home].map((p) => p.locator('#lang').selectOption(lang)));
+        await Promise.all(pages.map((p) => p.locator('#lang').selectOption(lang)));
         assert.equal(await page.locator('#status').textContent(), FIRST[lang].failed);
-        for (const [p, label] of [[home, 'Home'], [page, 'Playground']]) {
-          await noOverflow(p, `${label} ${theme} ${width}px ${lang}`);
+        for (const p of pages) {
+          await noOverflow(p, `${p === home ? 'Home' : 'Playground'} ${theme} ${width}px ${lang}`);
         }
-        await contrast(home, ['h1', '.btn.primary', 'footer a']);
+        if (hasHome) await contrast(home, ['h1', '.btn.primary', 'footer a']);
         await contrast(page, ['#status', '#retry', '#recovery a', '#copy-source']);
       }
     }
@@ -108,7 +125,7 @@ try {
   assert.match(await page.locator('#out').textContent(), /RESILIENCE_DRAFT/);
   assert.equal(await page.locator('#download').isEnabled(), true);
   console.log('ok - WASM slow, timeout, HTTP failure and retry preserve edits');
-  console.log('ok - Home and Playground 4 widths × 2 themes × 8 languages, no page overflow and selected text contrast ≥ 4.5');
+  console.log(`ok - ${engine}: ${hasHome ? 'Home and Playground' : 'Playground'} 4 widths × 2 themes × 8 languages, no page overflow and selected text contrast ≥ 4.5`);
 
   const tree = 'https://api.github.com/repos/example/project/git/trees/main%3Anested?recursive=1';
   const raw = 'https://raw.githubusercontent.com/example/project/main/nested/src/main.rt';

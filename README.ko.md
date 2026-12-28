@@ -123,7 +123,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 **Apple M5 · Chrome (headless) · WebAssembly**
 
-- macOS arm64(Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,046 B → **222 KB** (221,523 B, gzip -9) + 2,776 B JS
+- Linux x86_64(Rust 1.88, Binaryen 134) · `unrattle_wasm_bg.wasm` · 594,259 B → **222 KB** (221,753 B, gzip -9) + 2,776 B JS
 - `rattle/library/std` · 76,975 LOC · 1.61 s · **21.0 ms / 1,000 LOC** (CLI 30.2 ms)
 - 세 모드 모두 보고서, `Cargo.toml`, 소스가 CLI와 바이트 단위로 일치했습니다. CI의 전체 테스트 입력에서 213/213회, 원본 크레이트 690개에서 2,070/2,070회입니다.
 
