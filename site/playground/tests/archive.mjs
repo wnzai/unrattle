@@ -465,6 +465,81 @@ try {
       && err.args[1] === 'https://github.com/anthropics/rattle',
   );
 
+  // 9b. Compressed responses (Content-Encoding: gzip/br) ignore Content-Length for both progress denominator
+  // and early Content-Length fast-reject, reporting indeterminate progress + decompressed bytes read.
+  let gzipChunks = 0;
+  const gzipOversizedStream = new ReadableStream({
+    pull(ctrl) {
+      if (gzipChunks >= 10) { ctrl.close(); return; }
+      gzipChunks++;
+      ctrl.enqueue(new Uint8Array(MiB));
+    },
+  }, { highWaterMark: 0 });
+  const gzipProgress = [];
+  globalThis.fetch = async () => new Response(gzipOversizedStream, {
+    status: 200,
+    headers: {
+      'content-encoding': 'gzip',
+      'content-length': String(Math.round(2.5 * MiB)),
+    },
+  });
+  await assert.rejects(
+    github('https://github.com/anthropics/rattle', undefined, (value, max, info) => {
+      gzipProgress.push({ value, max, info });
+    }),
+    (err) => err instanceof ImportError
+      && err.key === 'githubTreeTooLarge'
+      && err.args[0] === '8 MiB'
+      && err.args[1] === 'https://github.com/anthropics/rattle',
+  );
+  const gzipTreeUpdates = gzipProgress.filter((e) => e.info?.phase === 'tree');
+  assert.ok(gzipTreeUpdates.some((e) => e.info.loaded > 0), 'gzip tree reports decompressed bytes read');
+  assert.ok(gzipTreeUpdates.every((e) => e.value === null && e.max === null && e.info.total === null),
+    'gzip tree must never use compressed Content-Length as progress denominator');
+
+  // Content-Encoding: br with Content-Length > 8 MiB does NOT fast-reject on compressed length when body fits.
+  const brMain = '#![dialect(Rust)]\nfn main() { println!("br_ok"); }\n';
+  const brTreeJson = JSON.stringify({
+    truncated: false,
+    tree: [{ path: 'src/main.rt', mode: '100644', type: 'blob', size: brMain.length }],
+  });
+  const brProgress = [];
+  globalThis.fetch = async (url) => {
+    if (url.includes('/git/trees/')) {
+      return new Response(brTreeJson, {
+        status: 200,
+        headers: {
+          'content-encoding': 'br',
+          'content-length': String(9 * MiB),
+        },
+      });
+    }
+    return new Response(brMain, { status: 200 });
+  };
+  const brResult = await github('https://github.com/acme/br-demo', undefined, (value, max, info) => {
+    brProgress.push({ value, max, info });
+  });
+  assert.equal(brResult.current, 'src/main.rt');
+  assert.ok(brProgress.filter((e) => e.info?.phase === 'tree').every((e) => e.info.total === null),
+    'br tree must not use Content-Length as denominator');
+
+  // Content-Encoding: identity still fast-rejects when Content-Length > 8 MiB without reading body.
+  let identityPulled = false;
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    pull() { identityPulled = true; },
+  }, { highWaterMark: 0 }), {
+    status: 200,
+    headers: {
+      'content-encoding': 'identity',
+      'content-length': String(19 * MiB),
+    },
+  });
+  await assert.rejects(
+    github('https://github.com/anthropics/rattle'),
+    (err) => err instanceof ImportError && err.key === 'githubTreeTooLarge',
+  );
+  assert.equal(identityPulled, false, 'identity Content-Encoding still fast-rejects on Content-Length > 8 MiB');
+
   // 10. All 8 languages define synchronized oversized-tree and tree-progress copy matching TREE_LIMIT_LABEL.
   const langs = Object.keys(TEXT);
   assert.equal(langs.length, 8);
