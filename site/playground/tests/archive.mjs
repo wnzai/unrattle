@@ -309,6 +309,8 @@ assert.equal(formatRateLimitWait('180', null, 1_000_000), '~3 min');
 assert.equal(formatRateLimitWait(null, '1300', 1_000_000), '~5 min');
 assert.equal(formatRateLimitWait(null, '1060', 1_000_000), '60s');
 assert.equal(formatRateLimitWait('Wed, 21 Oct 2026 07:28:00 GMT', null, Date.parse('Wed, 21 Oct 2026 07:26:30 GMT')), '90s');
+assert.equal(formatRateLimitWait('Wed, 21 Oct 2026 07:20:00 GMT', null, Date.parse('Wed, 21 Oct 2026 07:26:30 GMT')), '');
+assert.equal(formatRateLimitWait('Wed, 21 Oct 2026 07:20:00 GMT', String(Math.floor(Date.parse('Wed, 21 Oct 2026 07:29:30 GMT') / 1000)), Date.parse('Wed, 21 Oct 2026 07:26:30 GMT')), '~3 min');
 assert.equal(formatRateLimitWait(null, null, 1_000_000), '');
 
 const origFetch = globalThis.fetch;

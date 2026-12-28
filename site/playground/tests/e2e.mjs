@@ -1149,7 +1149,7 @@ try {
     ['win_app\\\\README.md', '# notes\\n'],
     ['__MACOSX/win_app/src/._main.rt', 'appledouble'],
   ])], 'win_app.zip')`);
-  await until("document.querySelector('#status.ok') && !document.getElementById('import-banner').hidden", 'Windows-backslash ZIP converts and shows import summary banner');
+  await until("document.querySelector('#status.ok') && !document.getElementById('import-banner').hidden && document.getElementById('import-banner-message').textContent.includes('win_app.zip') && document.getElementById('file').value === 'src/main.rt'", 'Windows-backslash ZIP converts and shows import summary banner');
   check(await js(`(() => {
     const text = document.getElementById('import-banner-message').textContent;
     return text.includes('2') && text.includes('win_app.zip') && text.includes('win_app/') && document.getElementById('file').value === 'src/main.rt' && document.documentElement.scrollWidth <= innerWidth;

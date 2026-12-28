@@ -37,8 +37,10 @@ fi
 tarball="binaryen-${BINARYEN_VERSION}-${platform}.tar.gz"
 url="https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/${tarball}"
 
+mkdir -p "$(dirname "$DEST")"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/unrattle-binaryen.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
+stage="${DEST}.stage.$$"
+trap 'rm -rf "$tmp" "$stage"' EXIT INT TERM
 
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$tmp/$tarball"
 
@@ -63,12 +65,18 @@ if [ ! -x "$extracted/bin/wasm-opt" ]; then
     exit 1
 fi
 
-mkdir -p "$(dirname "$DEST")"
-rm -rf "$DEST"
-mkdir -p "$DEST/bin" "$DEST/lib"
-cp -R "$extracted/bin/wasm-opt" "$DEST/bin/wasm-opt"
-cp -R "$extracted/lib/." "$DEST/lib/"
-chmod +x "$DEST/bin/wasm-opt"
+rm -rf "$stage"
+mkdir -p "$stage/bin" "$stage/lib"
+cp -R "$extracted/bin/wasm-opt" "$stage/bin/wasm-opt"
+cp -R "$extracted/lib/." "$stage/lib/"
+chmod +x "$stage/bin/wasm-opt"
 
-"$bin_dir/wasm-opt" --version >&2
+if ! version_out=$("$stage/bin/wasm-opt" --version 2>&1) || ! printf '%s\n' "$version_out" | grep -Fq "($BINARYEN_VERSION)"; then
+    printf 'Staged wasm-opt verification failed: %s\n' "${version_out:-no output}" >&2
+    exit 1
+fi
+printf '%s\n' "$version_out" >&2
+
+rm -rf "$DEST"
+mv "$stage" "$DEST"
 printf '%s\n' "$bin_dir"

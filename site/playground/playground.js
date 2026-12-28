@@ -1074,7 +1074,7 @@ function loadImportedDraft() {
 function flash(message) {
   const status = $('status');
   status.textContent = message;
-  status.className = 'status ok';
+  status.className = 'status';
 }
 function announce(message) {
   const toast = $('toast');

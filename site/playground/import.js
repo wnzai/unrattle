@@ -113,12 +113,16 @@ export function formatRateLimitWait(retryAfter, resetHeader, nowMs = Date.now())
       if (secs > 0) return secs <= 120 ? `${secs}s` : `~${Math.ceil(secs / 60)} min`;
     } else {
       const parsedMs = Date.parse(retry);
-      if (Number.isFinite(parsedMs) && parsedMs > nowMs) {
-        const secs = Math.max(1, Math.ceil((parsedMs - nowMs) / 1000));
-        return secs <= 120 ? `${secs}s` : `~${Math.ceil(secs / 60)} min`;
+      if (Number.isFinite(parsedMs)) {
+        if (parsedMs > nowMs) {
+          const secs = Math.max(1, Math.ceil((parsedMs - nowMs) / 1000));
+          return secs <= 120 ? `${secs}s` : `~${Math.ceil(secs / 60)} min`;
+        }
+        // Past HTTP-date: fall through to resetHeader / empty string.
+      } else {
+        const safe = retry.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 64);
+        if (safe) return safe;
       }
-      const safe = retry.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 64);
-      if (safe) return safe;
     }
   }
   const reset = typeof resetHeader === 'string' ? resetHeader.trim() : '';
