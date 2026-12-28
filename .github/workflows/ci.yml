@@ -42,9 +42,14 @@ jobs:
         run: |
           rustup toolchain install 1.88 --profile minimal --component clippy --target wasm32-unknown-unknown
           rustup default 1.88
-      - name: Install wasm-bindgen-cli 0.2.130
-        run: cargo install --locked wasm-bindgen-cli --version 0.2.130
+      - name: Install wasm-bindgen-cli 0.2.130 and pinned Binaryen wasm-opt
+        run: |
+          cargo install --locked wasm-bindgen-cli --version 0.2.130
+          wasm_opt_bin="$(sh scripts/install-wasm-opt.sh "$RUNNER_TEMP/binaryen")"
+          echo "$wasm_opt_bin" >> "$GITHUB_PATH"
       - name: Build CLI and wasm (offline, vendored dependencies)
+        env:
+          UNRATTLE_REQUIRE_WASM_OPT: '1'
         run: |
           cargo build --release --offline --locked
           sh scripts/build-wasm.sh

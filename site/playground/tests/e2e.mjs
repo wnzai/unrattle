@@ -1261,6 +1261,147 @@ try {
   })()`), 'multi-crate draft sanitizes prototype current and non-string file values');
   await js("document.getElementById('draft-reset').click()");
   await until("document.querySelector('#status.ok') && document.querySelector('#crate').hidden", 'draft reset clears multi-crate prototype test state');
+
+  // 11. Draft > 256 KiB cap: non-destructive preservation of prior valid storage, ZIP download, and clean recovery.
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("SMALL_VALID_SAVED_DRAFT"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('SMALL_VALID_SAVED_DRAFT') && document.getElementById('draft-banner').hidden`, 'small draft persisted before 256 KiB test');
+  await js(`(() => {
+    const a = document.getElementById('input');
+    const pad = '// ' + 'a'.repeat(270 * 1024) + '\\n';
+    a.value = '#![dialect(Rust)]\\n' + pad + 'fn main() { println!("OVER_256K_MARKER"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`!document.getElementById('draft-banner').hidden && document.getElementById('draft-banner').classList.contains('warn') && !document.getElementById('draft-save').hidden && document.getElementById('draft-message').textContent.includes('256 KiB')`, 'over-256 KiB cap shows non-destructive localized notice');
+  await until(`document.getElementById('out').textContent.includes('OVER_256K_MARKER') && document.querySelector('#status.ok')`, 'over-256 KiB draft converts cleanly in memory');
+  check(await js(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('SMALL_VALID_SAVED_DRAFT')`), 'over-256 KiB edit preserves prior valid sessionStorage without wiping or corrupting it');
+  check(await js(`(() => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; })()`), 'over-256 KiB draft arms beforeunload');
+  await js("document.getElementById('draft-dismiss').click()");
+  check(await js("document.getElementById('draft-banner').hidden"), 'dismiss hides 256 KiB warning');
+  // Shrink back under 256 KiB -> recovers auto-save and resets dismissed state.
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("RECOVERED_UNDER_256K"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('RECOVERED_UNDER_256K') && document.getElementById('draft-banner').hidden`, 'shrinking draft under 256 KiB restores auto-save');
+  check(await js(`(() => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return !ev.defaultPrevented; })()`), 'beforeunload disarms after shrinking under 256 KiB');
+  // Exceed 256 KiB a second time -> banner re-appears because dismiss flag cleared on recovery.
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\n// ' + 'b'.repeat(270 * 1024) + '\\nfn main() {}\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`!document.getElementById('draft-banner').hidden && document.getElementById('draft-message').textContent.includes('256 KiB')`, 're-exceeding 256 KiB after recovery re-displays warning');
+  await js(`(() => {
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("BEFORE_QUOTA_VALID"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('BEFORE_QUOTA_VALID') && document.getElementById('draft-banner').hidden`, 'valid draft saved prior to mid-session QuotaExceededError');
+
+  // 12. Mid-session QuotaExceededError: non-destructive preservation of prior storage + clean recovery.
+  await js(`(() => {
+    window.__origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function() {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    };
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("DURING_QUOTA_EDIT"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`!document.getElementById('draft-banner').hidden && document.getElementById('draft-banner').classList.contains('warn') && document.getElementById('out').textContent.includes('DURING_QUOTA_EDIT')`, 'mid-session QuotaExceededError shows warning while keeping edits convertible');
+  check(await js(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('BEFORE_QUOTA_VALID')`), 'QuotaExceededError does not wipe or corrupt prior valid sessionStorage');
+  await js(`(() => {
+    Storage.prototype.setItem = window.__origSetItem;
+    delete window.__origSetItem;
+    const a = document.getElementById('input');
+    a.value = '#![dialect(Rust)]\\nfn main() { println!("AFTER_QUOTA_RECOVERED"); }\\n';
+    a.dispatchEvent(new Event('input'));
+  })()`);
+  await until(`(sessionStorage.getItem('unrattle-tab-draft') || '').includes('AFTER_QUOTA_RECOVERED') && document.getElementById('out').textContent.includes('AFTER_QUOTA_RECOVERED') && document.getElementById('draft-banner').hidden`, 'auto-save recovers cleanly once QuotaExceededError clears');
+
+  // 13. GitHub API 403 / 429 rate-limit recovery: preserves active draft and supports immediate retry without reload.
+  const ghRateLimitTree = 'https://api.github.com/repos/acme/ratelimit/git/trees/main%3Asub?recursive=1';
+  const ghRateLimitRaw = 'https://raw.githubusercontent.com/acme/ratelimit/main/sub/src/main.rt';
+  const ghRawBody = '#![dialect(Rust)]\nfn main() { println!("GH_RETRY_SUCCEEDED"); }\n';
+  let ghStep = 0;
+  const onGhRateLimit = (e) => {
+    const { method, params } = JSON.parse(e.data);
+    if (method !== 'Fetch.requestPaused') return;
+    if (params.request.url === ghRateLimitTree) {
+      ghStep++;
+      if (ghStep === 1) {
+        const resetEpoch = String(Math.floor(Date.now() / 1000) + 300);
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 403,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Access-Control-Expose-Headers', value: 'X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After' },
+            { name: 'Content-Type', value: 'application/json' },
+            { name: 'X-RateLimit-Remaining', value: '0' },
+            { name: 'X-RateLimit-Reset', value: resetEpoch },
+          ],
+          body: Buffer.from('{"message":"API rate limit exceeded"}').toString('base64'),
+        });
+      } else if (ghStep === 2) {
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 429,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Access-Control-Expose-Headers', value: 'X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After' },
+            { name: 'Retry-After', value: '45' },
+          ],
+          body: Buffer.from('Too Many Requests').toString('base64'),
+        });
+      } else {
+        const treeJson = JSON.stringify({
+          truncated: false,
+          tree: [{ path: 'src/main.rt', mode: '100644', type: 'blob', size: Buffer.byteLength(ghRawBody) }],
+        });
+        send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Access-Control-Allow-Origin', value: '*' },
+            { name: 'Content-Type', value: 'application/json' },
+          ],
+          body: Buffer.from(treeJson).toString('base64'),
+        });
+      }
+    } else if (params.request.url === ghRateLimitRaw) {
+      send('Fetch.fulfillRequest', {
+        requestId: params.requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }],
+        body: Buffer.from(ghRawBody).toString('base64'),
+      });
+    }
+  };
+  ws.addEventListener('message', onGhRateLimit);
+  await send('Fetch.enable', { patterns: [{ urlPattern: ghRateLimitTree }, { urlPattern: ghRateLimitRaw }] });
+  await js(`(() => {
+    document.getElementById('import-tools').open = true;
+    document.getElementById('url').value = 'https://github.com/acme/ratelimit/tree/main/sub';
+    document.getElementById('imports').requestSubmit();
+  })()`);
+  await until(`document.querySelector('#status.bad')?.textContent.includes('HTTP 403') && document.querySelector('#status.bad')?.textContent.includes('min') && document.getElementById('progress').hidden`, 'GitHub 403 rate limit surfaces wait hint and actionable workaround');
+  check(await js(`document.getElementById('input').value.includes('AFTER_QUOTA_RECOVERED') && document.querySelector('#status.bad').textContent.includes('GITHUB_TOKEN')`), 'GitHub 403 preserves active draft intact');
+  // Second attempt returns HTTP 429 with Retry-After: 45s.
+  await js("document.getElementById('imports').requestSubmit()");
+  await until(`document.querySelector('#status.bad')?.textContent.includes('HTTP 429') && document.querySelector('#status.bad')?.textContent.includes('45s') && document.getElementById('progress').hidden`, 'GitHub 429 Retry-After surfaces exact wait hint');
+  check(await js(`document.getElementById('input').value.includes('AFTER_QUOTA_RECOVERED')`), 'GitHub 429 preserves active draft intact');
+  // Immediate retry succeeds without reloading the page.
+  await js("document.getElementById('imports').requestSubmit()");
+  await until(`document.querySelector('#status.ok') && document.getElementById('out').textContent.includes('GH_RETRY_SUCCEEDED')`, 'immediate GitHub retry after 403/429 succeeds without reload');
+  await send('Fetch.disable');
+  ws.removeEventListener('message', onGhRateLimit);
+
   check(errors.length === 0, 'no page or console errors after import and jump checks');
 
   // Restricted browser storage: disabled localStorage/sessionStorage (SecurityError) and full quota (QuotaExceededError).
@@ -1315,7 +1456,7 @@ try {
   }
 
   check(cspViolations.length === 0, `no Content-Security-Policy violations (${cspViolations.join('; ')})`);
-  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== releaseApi);
+  const foreign = requests.filter((r) => !r.startsWith(origin + '/') && !(before && r.startsWith(new URL(before).origin + '/')) && !r.startsWith('data:') && !r.startsWith('blob:') && r !== 'about:blank' && r !== raw && r !== releaseApi && r !== ghRateLimitTree && r !== ghRateLimitRaw);
   check(foreign.length === 0, `no unexpected requests (${foreign.join(', ')})`);
 
   console.log(`# ${passed} checks passed`);

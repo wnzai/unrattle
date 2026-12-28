@@ -34,6 +34,7 @@ const exampleDrafts = new Map();
 let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
 let draftBannerMode = null;
@@ -89,13 +90,16 @@ function renderImportBanner() {
 function renderDraftBanner() {
   const banner = $('draft-banner');
   if (!banner) return;
+  const isWarn = draftBannerMode === 'cap' || draftBannerMode === 'quota';
+  banner.classList.toggle('warn', isWarn);
   if (draftBannerMode === 'restored') {
     if ($('draft-message')) $('draft-message').textContent = t().draftRestored;
     if ($('draft-reset')) $('draft-reset').hidden = false;
     if ($('draft-save')) $('draft-save').hidden = true;
     banner.hidden = false;
-  } else if (draftBannerMode === 'unsaved' && !draftUnsavedDismissed) {
-    if ($('draft-message')) $('draft-message').textContent = t().draftUnsaved;
+  } else if (isWarn && !draftUnsavedDismissed) {
+    const key = draftBannerMode === 'cap' ? 'draftCapExceeded' : 'draftUnsaved';
+    if ($('draft-message')) $('draft-message').textContent = t()[key] || TEXT.en[key];
     if ($('draft-reset')) $('draft-reset').hidden = true;
     if ($('draft-save')) $('draft-save').hidden = false;
     banner.hidden = false;
@@ -111,6 +115,13 @@ function clearTabDraft() {
   draftUnsavedDismissed = false;
   renderDraftBanner();
   try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+}
+
+function markDraftUnsaved(reason) {
+  if (draftBannerMode !== reason) draftUnsavedDismissed = false;
+  tabDraftUnsaved = true;
+  draftBannerMode = reason;
+  renderDraftBanner();
 }
 
 function saveTabDraft() {
@@ -145,31 +156,28 @@ function saveTabDraft() {
       base.imported = importedDraft;
     }
     let payload = JSON.stringify(base);
-    if (payload.length > 256 * 1024) {
-      tabDraftUnsaved = true;
-      draftBannerMode = 'unsaved';
-      renderDraftBanner();
-      try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+    if (payload.length > DRAFT_STORAGE_LIMIT) {
+      // Non-destructive: preserve any previous valid sessionStorage snapshot intact.
+      markDraftUnsaved('cap');
       return false;
     }
     if (validImported && !importedDraft.dirty) {
       const withImported = JSON.stringify({ ...base, imported: importedDraft });
-      if (withImported.length <= 256 * 1024) payload = withImported;
+      if (withImported.length <= DRAFT_STORAGE_LIMIT) payload = withImported;
     }
     sessionStorage.setItem(TAB_DRAFT_KEY, payload);
     if (sessionStorage.getItem(TAB_DRAFT_KEY) === payload) {
       tabDraftUnsaved = false;
-      if (draftBannerMode === 'unsaved') {
+      draftUnsavedDismissed = false;
+      if (draftBannerMode === 'cap' || draftBannerMode === 'quota') {
         draftBannerMode = null;
         renderDraftBanner();
       }
       return true;
     }
   } catch {}
-  tabDraftUnsaved = true;
-  draftBannerMode = 'unsaved';
-  renderDraftBanner();
-  try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
+  // Non-destructive: never wipe or corrupt previous valid sessionStorage on quota/security error.
+  markDraftUnsaved('quota');
   return false;
 }
 
@@ -571,7 +579,17 @@ function markJump(code, gutter, line, scroll = false) {
   if (!target) return;
   target.classList.add(code === 'out' ? 'out-jump-target' : 'jump-target');
   $(gutter).querySelector(`[data-line="${line}"]`)?.classList.add('jump-target');
-  if (scroll) target.scrollIntoView({ block: 'center' });
+  if (scroll) {
+    const scroller = target.closest('.editor, .output-view');
+    if (scroller) {
+      const sRect = scroller.getBoundingClientRect();
+      const tRect = target.getBoundingClientRect();
+      const top = scroller.scrollTop + (tRect.top - sRect.top) - Math.max(0, (scroller.clientHeight - tRect.height) / 2);
+      scroller.scrollTop = Math.max(0, top);
+    } else {
+      target.scrollIntoView({ block: 'center' });
+    }
+  }
 }
 
 function outputTarget() {
@@ -1121,6 +1139,7 @@ function enableImports() {
   cancelActiveImport = () => cancelImport(false);
   $('cancel').onclick = () => cancelImport(true);
   async function open(start, error) {
+    cancelPendingConvert();
     controller?.abort();
     controller = new AbortController();
     $('progress').removeAttribute('value');
@@ -1260,13 +1279,13 @@ function savePendingReloadState() {
       snapshot.imported = importedDraft;
     }
     let payload = JSON.stringify(snapshot);
-    if (payload.length > 256 * 1024) return false;
+    if (payload.length > DRAFT_STORAGE_LIMIT) return false;
     const extras = {};
     if (otherDrafts.length) extras.drafts = otherDrafts;
     if (validImported && !importedDraft.dirty) extras.imported = importedDraft;
     if (Object.keys(extras).length) {
       const withExtras = JSON.stringify({ ...snapshot, ...extras });
-      if (withExtras.length <= 256 * 1024) payload = withExtras;
+      if (withExtras.length <= DRAFT_STORAGE_LIMIT) payload = withExtras;
     }
     sessionStorage.setItem(PENDING_RELOAD_KEY, payload);
     if (sessionStorage.getItem(PENDING_RELOAD_KEY) === payload) {
@@ -1436,7 +1455,7 @@ async function main() {
   });
   $('draft-save')?.addEventListener('click', saveSourceZip);
   $('draft-dismiss')?.addEventListener('click', () => {
-    if (draftBannerMode === 'unsaved') draftUnsavedDismissed = true;
+    if (draftBannerMode === 'cap' || draftBannerMode === 'quota') draftUnsavedDismissed = true;
     else draftBannerMode = null;
     renderDraftBanner();
   });

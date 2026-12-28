@@ -437,7 +437,37 @@ fn http_get(
     http_get_with_timeouts(url, protocol, headers, max_body_bytes, 10, timeout_secs)
 }
 
-fn rate_limit_reset_hint(headers: &[(String, String)]) -> String {
+fn format_wait_duration(secs: u64) -> String {
+    if secs <= 120 {
+        format!("{secs}s")
+    } else {
+        format!("~{} min", secs.div_ceil(60))
+    }
+}
+
+fn rate_limit_wait_hint(headers: &[(String, String)]) -> String {
+    if let Some(retry_raw) = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty())
+    {
+        if let Ok(secs) = retry_raw.parse::<u64>() {
+            if secs > 0 {
+                return format!(" (retry after {})", format_wait_duration(secs));
+            }
+        } else {
+            let safe: String = retry_raw
+                .chars()
+                .filter(|c| c.is_ascii_graphic() || *c == ' ')
+                .take(64)
+                .collect();
+            let safe = safe.trim();
+            if !safe.is_empty() {
+                return format!(" (retry after {safe})");
+            }
+        }
+    }
     let Some(reset_str) = headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("x-ratelimit-reset"))
@@ -455,8 +485,10 @@ fn rate_limit_reset_hint(headers: &[(String, String)]) -> String {
     if reset_epoch <= now_secs {
         return String::new();
     }
-    let wait_mins = (reset_epoch - now_secs).div_ceil(60);
-    format!(" (resets in ~{wait_mins} min)")
+    format!(
+        " (resets in {})",
+        format_wait_duration(reset_epoch - now_secs)
+    )
 }
 
 fn api_error_message(body: &[u8]) -> Option<String> {
@@ -472,18 +504,37 @@ pub(crate) fn check_rate_limit(resp: &HttpResponse, has_token: bool) -> Option<F
     let remaining_zero = resp
         .header("x-ratelimit-remaining")
         .is_some_and(|v| v.trim() == "0");
-    let body_mentions_limit = std::str::from_utf8(&resp.body)
+    let has_retry_after = resp
+        .header("retry-after")
+        .is_some_and(|v| !v.trim().is_empty());
+    let body_lower = std::str::from_utf8(&resp.body)
         .ok()
-        .is_some_and(|s| s.to_ascii_lowercase().contains("rate limit"));
-    if resp.status == 429 || remaining_zero || body_mentions_limit {
-        let reset = rate_limit_reset_hint(&resp.headers);
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let is_secondary = body_lower.contains("secondary rate") || body_lower.contains("abuse");
+    let body_mentions_limit = body_lower.contains("rate limit") || is_secondary;
+    if resp.status == 429 || remaining_zero || has_retry_after || body_mentions_limit {
+        let wait = rate_limit_wait_hint(&resp.headers);
+        if is_secondary {
+            if !has_token {
+                return Some(Failure(format!(
+                    "GitHub secondary rate limit exceeded (HTTP {}){wait}. Wait before retrying, set GITHUB_TOKEN for authenticated limits, or convert a local checkout.",
+                    resp.status
+                )));
+            }
+            return Some(Failure(format!(
+                "GitHub secondary rate limit exceeded (HTTP {}){wait}. Wait before retrying or convert a local checkout.",
+                resp.status
+            )));
+        }
         if !has_token {
             return Some(Failure(format!(
-                "GitHub API rate limit exceeded{reset}: anonymous requests are limited to 60/hour. Set GITHUB_TOKEN to raise the limit to 5,000/hour, wait until reset, or convert a local checkout."
+                "GitHub API rate limit exceeded (HTTP {}){wait}: anonymous requests are limited to 60/hour. Set GITHUB_TOKEN to raise the limit to 5,000/hour, wait until reset, or convert a local checkout.",
+                resp.status
             )));
         }
         return Some(Failure(format!(
-            "GitHub API rate limit exceeded (HTTP {}){reset}. Wait until the quota resets or try again later.",
+            "GitHub API rate limit exceeded (HTTP {}){wait}. Wait until the quota resets and retry, or convert a local checkout.",
             resp.status
         )));
     }
@@ -992,6 +1043,24 @@ fn fetch_repo_size_kb(
     json.get_u64("size").filter(|&kb| kb > 0)
 }
 
+fn parse_headers_from_file(path: &Path) -> Vec<(String, String)> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut headers = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("HTTP/") {
+            headers.clear();
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
+        }
+    }
+    headers
+}
+
 fn parse_content_length_from_file(path: &Path) -> Option<u64> {
     let text = fs::read_to_string(path).ok()?;
     for line in text.lines() {
@@ -1078,12 +1147,20 @@ where
             false,
         );
     }
-    fetch_archive_with_progress(zip_url, protocol, max_bytes, approx_kb, report)
+    fetch_archive_with_progress(
+        zip_url,
+        protocol,
+        token.is_some(),
+        max_bytes,
+        approx_kb,
+        report,
+    )
 }
 
 pub(crate) fn fetch_archive_with_progress<F>(
     url: &str,
     protocol: &str,
+    has_token: bool,
     max_bytes: u64,
     approx_kb: Option<u64>,
     mut report: F,
@@ -1156,7 +1233,8 @@ where
     }
 
     let code = String::from_utf8_lossy(&out_buf);
-    if !status.success() || code.trim() != "200" {
+    let trimmed_code = code.trim();
+    if !status.success() || trimmed_code != "200" {
         if showed_inline {
             report("", false);
         }
@@ -1165,6 +1243,25 @@ where
                 "GitHub archive exceeds {} MiB size limit",
                 max_bytes / (1024 * 1024)
             )));
+        }
+        if let Ok(http_status) = trimmed_code.parse::<u16>()
+            && (http_status == 403 || http_status == 429)
+        {
+            let dumped_headers = parse_headers_from_file(&hdr_guard.0);
+            let synth = HttpResponse {
+                status: http_status,
+                headers: dumped_headers,
+                body: Vec::new(),
+            };
+            if let Some(err) = check_rate_limit(&synth, has_token) {
+                return Err(err);
+            }
+            if http_status == 403 {
+                return Err(Failure(
+                    "GitHub archive access denied (HTTP 403). If this is a private repository or rate-limited, set GITHUB_TOKEN or convert a local checkout."
+                        .into(),
+                ));
+            }
         }
         let detail = String::from_utf8_lossy(&err_buf).trim().to_owned();
         let suffix = if detail.is_empty() {
@@ -2014,6 +2111,165 @@ mod tests {
             err.0.contains("GitHub request failed") && err.0.contains("Next:"),
             "{}",
             err.0
+        );
+    }
+
+    #[test]
+    fn mock_rate_limit_403_secondary_and_429_retry_after_across_endpoints() {
+        // 1. Secondary rate limit (HTTP 403 + Retry-After: 90 + secondary body) without token
+        let base_sec = spawn_mock_http(1, |_path, _req| {
+            (
+                403,
+                vec![("Retry-After".into(), "90".into())],
+                br#"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}"#.to_vec(),
+            )
+        });
+        let err_sec = fetch_tree(
+            &base_sec,
+            &base_sec,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "sub",
+            None,
+            TreeLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err_sec.0.contains("secondary rate limit")
+                && err_sec.0.contains("HTTP 403")
+                && err_sec.0.contains("retry after 90s")
+                && err_sec.0.contains("GITHUB_TOKEN")
+                && err_sec.0.contains("local checkout"),
+            "{}",
+            err_sec.0
+        );
+
+        // 2. HTTP 429 on single raw file download with Retry-After > 120s (formats in minutes)
+        let base_file_429 = spawn_mock_http(1, |_path, _req| {
+            (
+                429,
+                vec![("Retry-After".into(), "180".into())],
+                b"Too Many Requests".to_vec(),
+            )
+        });
+        let file_url = format!("{base_file_429}/src/main.rt");
+        let err_file = fetch_file(&file_url, "=http", None).unwrap_err();
+        assert!(
+            err_file.0.contains("HTTP 429")
+                && err_file.0.contains("retry after ~3 min")
+                && err_file.0.contains("GITHUB_TOKEN"),
+            "{}",
+            err_file.0
+        );
+
+        // 3. HTTP 429 with HTTP-date Retry-After on authenticated request
+        let base_date = spawn_mock_http(1, |_path, _req| {
+            (
+                429,
+                vec![("Retry-After".into(), "Wed, 21 Oct 2026 07:28:00 GMT".into())],
+                b"Too Many Requests".to_vec(),
+            )
+        });
+        let err_date = fetch_tree(
+            &base_date,
+            &base_date,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "sub",
+            Some("ghp_test"),
+            TreeLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err_date.0.contains("HTTP 429")
+                && err_date
+                    .0
+                    .contains("retry after Wed, 21 Oct 2026 07:28:00 GMT")
+                && !err_date.0.contains("60/hour"),
+            "{}",
+            err_date.0
+        );
+
+        // 4. Repository archive (codeload ZIP) returning HTTP 429 with Retry-After
+        let base_arch_429 = spawn_mock_http(2, |path, _req| {
+            if path == "/repos/acme/demo" {
+                (
+                    403,
+                    vec![("X-RateLimit-Remaining".into(), "0".into())],
+                    br#"{"message":"API rate limit exceeded"}"#.to_vec(),
+                )
+            } else {
+                (
+                    429,
+                    vec![("Retry-After".into(), "45".into())],
+                    b"Too Many Requests".to_vec(),
+                )
+            }
+        });
+        let zip_url = format!("{base_arch_429}/demo-main.zip");
+        let err_arch = fetch_archive_for_repo(
+            &base_arch_429,
+            &zip_url,
+            "=http",
+            "acme",
+            "demo",
+            None,
+            1024 * 1024,
+            |_msg, _inline| {},
+        )
+        .err()
+        .expect("archive 429 must fail");
+        assert!(
+            err_arch.0.contains("HTTP 429")
+                && err_arch.0.contains("retry after 45s")
+                && err_arch.0.contains("GITHUB_TOKEN"),
+            "{}",
+            err_arch.0
+        );
+
+        // 5. Repository archive returning HTTP 403 with X-RateLimit-Remaining: 0 + X-RateLimit-Reset
+        let future_reset = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 300;
+        let base_arch_403 = spawn_mock_http(2, move |path, _req| {
+            if path == "/repos/acme/demo" {
+                (200, vec![], br#"{"size":512}"#.to_vec())
+            } else {
+                (
+                    403,
+                    vec![
+                        ("X-RateLimit-Remaining".into(), "0".into()),
+                        ("X-RateLimit-Reset".into(), future_reset.to_string()),
+                    ],
+                    b"Forbidden".to_vec(),
+                )
+            }
+        });
+        let zip_url_403 = format!("{base_arch_403}/demo-main.zip");
+        let err_arch_403 = fetch_archive_for_repo(
+            &base_arch_403,
+            &zip_url_403,
+            "=http",
+            "acme",
+            "demo",
+            None,
+            1024 * 1024,
+            |_msg, _inline| {},
+        )
+        .err()
+        .expect("archive 403 must fail");
+        assert!(
+            err_arch_403.0.contains("HTTP 403")
+                && err_arch_403.0.contains("resets in ~")
+                && err_arch_403.0.contains("GITHUB_TOKEN"),
+            "{}",
+            err_arch_403.0
         );
     }
 }

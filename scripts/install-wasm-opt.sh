@@ -1,0 +1,74 @@
+#!/bin/sh
+# Install a pinned, SHA-256-verified Binaryen wasm-opt release for deterministic WASM builds.
+#   sh scripts/install-wasm-opt.sh [dest-dir]
+# Prints the path to the installed bin directory (containing wasm-opt) on stdout.
+set -eu
+
+BINARYEN_VERSION="version_134.a"
+DEST=${1:-"${HOME}/.local/share/unrattle/binaryen-${BINARYEN_VERSION}"}
+
+os=$(uname -s)
+arch=$(uname -m)
+case "$os/$arch" in
+    Linux/x86_64|Linux/amd64)
+        platform="x86_64-linux"
+        expected_sha="1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd"
+        ;;
+    Darwin/arm64|Darwin/aarch64)
+        platform="arm64-macos"
+        expected_sha="59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c"
+        ;;
+    Darwin/x86_64)
+        platform="x86_64-macos"
+        expected_sha="d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac"
+        ;;
+    *)
+        printf 'Unsupported platform for pinned Binaryen %s: %s/%s\n' "$BINARYEN_VERSION" "$os" "$arch" >&2
+        exit 1
+        ;;
+esac
+
+bin_dir="$DEST/bin"
+if [ -x "$bin_dir/wasm-opt" ] && "$bin_dir/wasm-opt" --version 2>/dev/null | grep -Fq "($BINARYEN_VERSION)"; then
+    printf '%s\n' "$bin_dir"
+    exit 0
+fi
+
+tarball="binaryen-${BINARYEN_VERSION}-${platform}.tar.gz"
+url="https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/${tarball}"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/unrattle-binaryen.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$tmp/$tarball"
+
+if command -v sha256sum >/dev/null 2>&1; then
+    actual_sha=$(sha256sum "$tmp/$tarball" | awk '{print $1}')
+elif command -v shasum >/dev/null 2>&1; then
+    actual_sha=$(shasum -a 256 "$tmp/$tarball" | awk '{print $1}')
+else
+    printf 'Neither sha256sum nor shasum is available to verify %s\n' "$tarball" >&2
+    exit 1
+fi
+
+if [ "$actual_sha" != "$expected_sha" ]; then
+    printf 'SHA-256 mismatch for %s:\n  expected: %s\n  actual:   %s\n' "$tarball" "$expected_sha" "$actual_sha" >&2
+    exit 1
+fi
+
+tar -xzf "$tmp/$tarball" -C "$tmp"
+extracted="$tmp/binaryen-${BINARYEN_VERSION}"
+if [ ! -x "$extracted/bin/wasm-opt" ]; then
+    printf 'Expected %s/bin/wasm-opt inside %s\n' "$extracted" "$tarball" >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$DEST")"
+rm -rf "$DEST"
+mkdir -p "$DEST/bin" "$DEST/lib"
+cp -R "$extracted/bin/wasm-opt" "$DEST/bin/wasm-opt"
+cp -R "$extracted/lib/." "$DEST/lib/"
+chmod +x "$DEST/bin/wasm-opt"
+
+"$bin_dir/wasm-opt" --version >&2
+printf '%s\n' "$bin_dir"

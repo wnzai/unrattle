@@ -2,7 +2,9 @@
 # Build the converter to WebAssembly for the Playground, offline.
 #   rustup target add wasm32-unknown-unknown
 #   cargo install --locked wasm-bindgen-cli --version 0.2.130
+#   sh scripts/install-wasm-opt.sh              # optional pinned Binaryen wasm-opt
 #   sh scripts/build-wasm.sh [out-dir]          # default: site/playground/pkg
+# Set UNRATTLE_REQUIRE_WASM_OPT=1 (used in CI & Pages) to fail if wasm-opt is unavailable.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-"$root/site/playground/pkg"}
@@ -17,6 +19,38 @@ out=${1:-"$root/site/playground/pkg"}
 )
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$out" \
     "$root/wasm/target/wasm32-unknown-unknown/release/unrattle_wasm.wasm"
+
+wasm_file="$out/unrattle_wasm_bg.wasm"
+wasm_opt=${WASM_OPT:-}
+if [ -z "$wasm_opt" ] && command -v wasm-opt >/dev/null 2>&1; then
+    wasm_opt=$(command -v wasm-opt)
+fi
+if [ -n "$wasm_opt" ]; then
+    wasm_opt_tmp="${wasm_file}.opt.$$"
+    trap 'rm -f "$wasm_opt_tmp"' EXIT INT TERM
+    # -O1 + duplicate/similar function deduplication + code folding shrinks raw,
+    # gzip -9, and brotli simultaneously (whereas -Oz regresses gzip/brotli by ~8 KB).
+    "$wasm_opt" \
+        -O1 \
+        --converge \
+        --duplicate-function-elimination \
+        --merge-similar-functions \
+        --code-folding \
+        --strip-debug \
+        --strip-producers \
+        --strip-dwarf \
+        --strip-target-features \
+        "$wasm_file" \
+        -o "$wasm_opt_tmp"
+    mv "$wasm_opt_tmp" "$wasm_file"
+    trap - EXIT INT TERM
+elif [ "${UNRATTLE_REQUIRE_WASM_OPT:-0}" = "1" ]; then
+    printf 'FAIL: wasm-opt is required (UNRATTLE_REQUIRE_WASM_OPT=1) but was not found on PATH or $WASM_OPT\n' >&2
+    exit 1
+else
+    printf 'note: wasm-opt not found; skipping Binaryen post-optimization (install via scripts/install-wasm-opt.sh)\n' >&2
+fi
+
 for file in "$out"/unrattle_wasm.js "$out"/unrattle_wasm_bg.wasm; do
     printf '%s: %s bytes, %s gzip -9\n' "$(basename "$file")" "$(wc -c < "$file" | tr -d ' ')" "$(gzip -9c "$file" | wc -c | tr -d ' ')"
 done

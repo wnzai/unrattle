@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { github, local } from '../import.js';
+import { github, local, formatRateLimitWait } from '../import.js';
 import { zip } from '../zip.js';
 import { MiB, bounded } from '../archive.js';
 
@@ -146,7 +146,7 @@ globalThis.fetch = async () => new Response(new Uint8Array(8 * MiB + 1));
 await assert.rejects(github('https://github.com/a/b'), /Size limit/);
 
 globalThis.fetch = async () => new Response('rate limit', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
-await assert.rejects(github('https://github.com/a/b/tree/main/sub'), /60\/hr anonymous/);
+await assert.rejects(github('https://github.com/a/b/tree/main/sub'), { key: 'githubRateLimit', args: ['403'] });
 
 await assert.rejects(read(zip([['main.rt', 'x'.repeat(MiB)], ['lib.rt', 'x']])));
 await assert.rejects(read(zip(Array.from({ length: 257 }, (_, i) => [i + '.rt', '']))));
@@ -302,3 +302,63 @@ assert.equal(parsedInline.files['src/inline_box/deeper/leaf.in'], 'pub const L: 
 assert.equal(parsedInline.files['src/alt_dir/mapped.in'], 'pub const M: u8 = 3;\n');
 assert.equal(parsedInline.files['src/fake/fake.in'], undefined);
 assert.equal(parsedInline.files['src/fake2/fake2.in'], undefined);
+
+// formatRateLimitWait & GitHub 403/429 structured recovery errors.
+assert.equal(formatRateLimitWait('45', null, 1_000_000), '45s');
+assert.equal(formatRateLimitWait('180', null, 1_000_000), '~3 min');
+assert.equal(formatRateLimitWait(null, '1300', 1_000_000), '~5 min');
+assert.equal(formatRateLimitWait(null, '1060', 1_000_000), '60s');
+assert.equal(formatRateLimitWait('Wed, 21 Oct 2026 07:28:00 GMT', null, Date.parse('Wed, 21 Oct 2026 07:26:30 GMT')), '90s');
+assert.equal(formatRateLimitWait(null, null, 1_000_000), '');
+
+const origFetch = globalThis.fetch;
+try {
+  // 1. HTTP 403 primary rate limit with X-RateLimit-Remaining: 0 + X-RateLimit-Reset
+  const resetFuture = String(Math.floor(Date.now() / 1000) + 300);
+  globalThis.fetch = async () => new Response('{"message":"API rate limit exceeded"}', {
+    status: 403,
+    headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': resetFuture },
+  });
+  await assert.rejects(
+    github('https://github.com/acme/demo/tree/main/sub'),
+    (err) => err.key === 'githubRateLimitWait' && err.args[0] === '403' && err.args[1].includes('min'),
+  );
+
+  // 2. HTTP 403 secondary rate limit with Retry-After
+  globalThis.fetch = async () => new Response('{"message":"You have exceeded a secondary rate limit"}', {
+    status: 403,
+    headers: { 'retry-after': '75' },
+  });
+  await assert.rejects(
+    github('https://github.com/acme/demo/tree/main/sub'),
+    (err) => err.key === 'githubRateLimitWait' && err.args[0] === '403' && err.args[1] === '75s',
+  );
+
+  // 3. HTTP 403 secondary rate limit detected from body without headers
+  globalThis.fetch = async () => new Response('{"message":"You have exceeded a secondary rate limit"}', {
+    status: 403,
+  });
+  await assert.rejects(
+    github('https://github.com/acme/demo/tree/main/sub'),
+    (err) => err.key === 'githubRateLimit' && err.args[0] === '403',
+  );
+
+  // 4. HTTP 429 with Retry-After in minutes
+  globalThis.fetch = async () => new Response('Too Many Requests', {
+    status: 429,
+    headers: { 'retry-after': '180' },
+  });
+  await assert.rejects(
+    github('https://github.com/acme/demo/blob/main/src/main.rt'),
+    (err) => err.key === 'githubRateLimitWait' && err.args[0] === '429' && err.args[1] === '~3 min',
+  );
+
+  // 5. HTTP 403 plain access denied (non-rate-limit)
+  globalThis.fetch = async () => new Response('{"message":"Resource not accessible"}', { status: 403 });
+  await assert.rejects(
+    github('https://github.com/acme/demo/tree/main/sub'),
+    (err) => err.key === 'githubAccessDenied' && err.args[0] === '403',
+  );
+} finally {
+  globalThis.fetch = origFetch;
+}

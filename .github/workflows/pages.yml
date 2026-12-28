@@ -14,6 +14,7 @@ on:
       - 'src/**'
       - 'wasm/**'
       - 'scripts/build-wasm.sh'
+      - 'scripts/install-wasm-opt.sh'
       - 'scripts/sw-cache.py'
       - 'tests/fixtures/official/first_programs/word_frequency/**'
       - 'Cargo.toml'
@@ -35,10 +36,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the Playground's WebAssembly
+        env:
+          UNRATTLE_REQUIRE_WASM_OPT: '1'
         run: |
           rustup toolchain install 1.88 --profile minimal --target wasm32-unknown-unknown
           rustup default 1.88
           cargo install --locked wasm-bindgen-cli --version 0.2.130
+          wasm_opt_bin="$(sh scripts/install-wasm-opt.sh "$RUNNER_TEMP/binaryen")"
+          export PATH="$wasm_opt_bin:$PATH"
           sh scripts/build-wasm.sh
       - uses: actions/setup-node@v4
         with:
