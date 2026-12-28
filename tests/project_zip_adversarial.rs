@@ -849,3 +849,97 @@ fn read_only_update_cache_does_not_block_conversion() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!stderr.contains("panicked"), "{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn update_settings_write_through_symlinks_without_breaking_them() {
+    use std::os::unix::fs::symlink;
+    let s = Scratch::new("cfglink");
+    let dir = s.0.join("cfg");
+    fs::create_dir(&dir).unwrap();
+    let real = dir.join("real.toml");
+    fs::write(&real, "auto_update_check = false\n").unwrap();
+    symlink(&real, dir.join("config.toml")).unwrap();
+
+    let mut enable = unrattle();
+    enable
+        .env("UNRATTLE_CONFIG_DIR", &dir)
+        .args(["update", "--enable", "--offline"]);
+    let out = output_within(enable, Duration::from_secs(20));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        fs::symlink_metadata(dir.join("config.toml"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "config.toml symlink was replaced by a regular file"
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("auto_update_check = true")
+    );
+
+    // `--disable` through the same link flips the real target back.
+    let mut disable = unrattle();
+    disable
+        .env("UNRATTLE_CONFIG_DIR", &dir)
+        .args(["update", "--disable", "--offline"]);
+    assert!(
+        output_within(disable, Duration::from_secs(20))
+            .status
+            .success()
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("auto_update_check = false")
+    );
+    assert!(
+        fs::symlink_metadata(dir.join("config.toml"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn update_settings_refuse_fifo_and_dangling_symlinks_without_hanging() {
+    use std::os::unix::fs::symlink;
+    let s = Scratch::new("badcfglink");
+    let fifo = s.0.join("pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (name, target) in [("fifo", fifo.clone()), ("dangling", s.0.join("gone.toml"))] {
+        let dir = s.0.join(name);
+        fs::create_dir(&dir).unwrap();
+        let link = dir.join("config.toml");
+        symlink(&target, &link).unwrap();
+        let mut enable = unrattle();
+        enable
+            .env("UNRATTLE_CONFIG_DIR", &dir)
+            .args(["update", "--enable", "--offline"]);
+        let out = output_within(enable, Duration::from_secs(20));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{name}: must fail cleanly");
+        assert!(stderr.contains("cannot write config"), "{name}: {stderr}");
+        assert!(!stderr.contains("panicked"), "{name}: {stderr}");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_link(&link).unwrap(), target, "{name}");
+    }
+}
