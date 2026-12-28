@@ -30,6 +30,7 @@ const ready = "navigator.serviceWorker.controller && document.querySelector('#st
 const edit = "document.querySelector('#input').value.includes('Upgraded words:') && document.querySelector('#out').textContent.includes('Upgraded words:')";
 async function checkPreferences(client, stage) {
   const actual = await client.js(`({
+    marker: localStorage.getItem('other-site-key'),
     language: document.documentElement.lang,
     selected: document.querySelector('#lang').value,
     autoCheck: document.querySelector('#update-auto').checked,
@@ -37,6 +38,7 @@ async function checkPreferences(client, stage) {
     storedAutoCheck: JSON.parse(localStorage.getItem('unrattle-update-prefs') || '{}').autoCheck,
   })`);
   assert.deepEqual(actual, {
+    marker: 'keep',
     language: 'zh-CN', selected: 'zh-CN', autoCheck: false,
     storedLanguage: 'zh-CN', storedAutoCheck: false,
   }, `${stage}: language and automatic update preferences: ${JSON.stringify(actual)}`);
@@ -103,6 +105,7 @@ try {
     await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
     await browser.send('Page.navigate', { url });
     await browser.until(ready, 'controlled page with conversion');
+    assert.equal(await browser.js('location.origin'), new URL(url).origin);
   }
 
   await open();
@@ -122,7 +125,7 @@ try {
   })()`);
   await checkPreferences(browser, 'initial preference change');
   assert.ok((await browser.js('caches.keys()')).includes(oldCache));
-  await browser.close();
+  await browser.close({ preserveProfile: true });
   browser = null;
   await open();
   const { js, until, send } = browser;
@@ -271,7 +274,7 @@ try {
   assert.ok(await js("document.querySelector('#out').textContent.includes('中文编辑 src/report.rt')"));
   console.log('ok - source ZIP restored both edits through the Playground file picker');
 
-  await browser.close();
+  await browser.close({ preserveProfile: true });
   browser = null;
   await new Promise(resolve => server.close(resolve));
   await open();

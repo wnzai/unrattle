@@ -1,8 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function launchChrome(chrome, profile, download) {
   const STARTUP_TIMEOUT_MS = 30_000;
@@ -211,16 +210,27 @@ export async function launchChrome(chrome, profile, download) {
     }
     throw new Error(`timed out waiting for ${what} ${last}`);
   }
-  async function close() {
+  async function close({ preserveProfile = false } = {}) {
+    // localStorage writes can still be queued when the renderer reports success.
+    // Let Chrome flush its profile and release the lock before a restart.
+    const exited = new Promise((resolve) => proc.once('exit', resolve));
+    const waitForExit = (ms) => Promise.race([exited, sleep(ms, undefined, { ref: false })]);
+    if (!exitInfo && ws?.readyState === WebSocket.OPEN) {
+      // Chrome can close the transport before acknowledging Browser.close.
+      void send('Browser.close').catch(() => {});
+      await waitForExit(5000);
+    }
     ws?.close();
     if (!exitInfo) {
-      const exited = new Promise((resolve) => proc.once('exit', resolve));
       proc.kill('SIGTERM');
-      await Promise.race([exited, sleep(3000)]);
-      if (!exitInfo) {
-        proc.kill('SIGKILL');
-        await Promise.race([exited, sleep(1000)]);
-      }
+      await waitForExit(3000);
+    }
+    if (!exitInfo) {
+      proc.kill('SIGKILL');
+      await waitForExit(1000);
+    }
+    if (preserveProfile && exitInfo?.code !== 0) {
+      throw new Error(formatChromeFailure('Chrome did not exit cleanly before reopening the profile'));
     }
   }
 
