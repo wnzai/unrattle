@@ -22,7 +22,7 @@ async function audit(browserType, engine) {
   for(const [name,path] of pages) for(const [width,height] of viewports) for(const theme of themes) for(const lang of locales) {
     const context=await browser.newContext({viewport:{width,height},colorScheme:theme,serviceWorkers:'block'});
     await context.addInitScript(() => { const bad='{"files":"<img src=x onerror=alert(1)>"'+'x'.repeat(300000); const xss=JSON.stringify({files:{'x.rs':'<script>alert(1)</script><img src=x onerror=alert(1)>'}}); for(const store of [localStorage,sessionStorage]) { store.setItem('unrattle-tab-draft',bad); store.setItem('unrattle-pending-reload',xss); } window.alert=()=>{ window.__auditAlert=true; }; });
-    const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e)); page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load resource'))errors.push(new Error(m.text()));});
+    const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e)); page.on('console',m=>{if(m.type()==='error')errors.push(new Error(m.text()));}); page.on('response',r=>{if(r.status()>=400 && new URL(r.url()).origin===root.origin && !(process.env.ALLOW_MISSING_WASM==='1'&&r.url().includes('/playground/pkg/')))errors.push(new Error(`HTTP ${r.status()} ${r.url()}`));});
     await page.goto(new URL(`${path}?lang=${lang}`,root).href,{waitUntil:'networkidle'}).catch(e=>errors.push(e));
     await page.keyboard.press('Tab');
     const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return e.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
