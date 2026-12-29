@@ -1573,6 +1573,54 @@ fn finding(
     )
 }
 
+/// Finds inner attributes that are directly inside a closure body. Rust stable
+/// rejects these with E0658, while the token-based converter would otherwise
+/// copy them through unchanged. The depth tracker deliberately handles trivia
+/// and nested delimiters so `# ![...]` and comments are treated identically to
+/// the compact spelling.
+fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
+    let mut depth = DepthTracker::new();
+    let mut offset = skip_shebang(source);
+    let mut pending_body = false;
+    let mut closure_bodies = Vec::new();
+    let mut attrs = Vec::new();
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        let before = depth.s;
+        if kind == TokenKind::Pound && !closure_bodies.is_empty() {
+            let mut probe = offset;
+            let Some((TokenKind::Not, _, _)) = next_non_trivia(source, &mut probe) else {
+                depth.observe(source, kind, start, end);
+                continue;
+            };
+            if before.delim_depth == *closure_bodies.last().unwrap() {
+                attrs.push(start);
+            }
+        }
+        let starts_params = kind == TokenKind::Or
+            && !before.in_closure_params
+            && !before.prev_was_expr_end;
+        let closes_params = kind == TokenKind::Or
+            && before.in_closure_params
+            && before.delim_depth == before.closure_param_delim;
+        depth.observe(source, kind, start, end);
+        if starts_params || closes_params {
+            pending_body |= closes_params;
+        }
+        if kind == TokenKind::OpenBrace {
+            if pending_body {
+                closure_bodies.push(depth.s.delim_depth);
+                pending_body = false;
+            }
+        } else if kind == TokenKind::CloseBrace {
+            if closure_bodies.last() == Some(&before.delim_depth) {
+                closure_bodies.pop();
+            }
+            pending_body = false;
+        }
+    }
+    attrs
+}
+
 fn line_at(source: &str, offset: usize) -> usize {
     1 + source.as_bytes()[..offset.min(source.len())]
         .iter()
@@ -1911,6 +1959,7 @@ fn analyze_source(
     let mut unclosed_brace = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
+    let closure_inner_attrs = closure_inner_attribute_offsets(source);
     let mut offset = skip_shebang(source);
 
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
@@ -1970,7 +2019,17 @@ fn analyze_source(
                         let first_name = attr_buf.first().map(|t| t.text(source));
                         let range = start..attr_end;
                         let attribute = &source[range.clone()];
-                        if first_name == Some("dialect") {
+                        if inner && closure_inner_attrs.binary_search(&start).is_ok() {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                "UR5102",
+                                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
+                                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
+                            ));
+                        } else if first_name == Some("dialect") {
                             let is_dialect_rust = attr_buf.len() == 4
                                 && attr_buf[0].text(source) == "dialect"
                                 && attr_buf[1].text(source) == "("
@@ -4516,6 +4575,25 @@ mod tests {
             "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
         ));
         assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn closure_inner_attributes_are_rejected_with_exact_location() {
+        let src = "#![dialect(Rust)]\nfn main() {\n    let f = || {\n        # ![allow(dead_code)]\n        1\n    };\n    fn nested() {\n        #![allow(dead_code)]\n    }\n}\n";
+        let result = convert(src, true, true, Mode::Strict);
+        let finding = result
+            .findings
+            .iter()
+            .find(|f| f.code == "UR5102")
+            .expect("closure inner attribute diagnostic");
+        assert_eq!(finding.line, 4);
+        assert_eq!(finding.col, Some(9));
+        assert!(finding.snippet.as_deref().unwrap().contains("# ![allow"));
+        assert!(finding.suggestion.as_deref().unwrap().contains("helper function"));
+        assert!(!result
+            .findings
+            .iter()
+            .any(|f| f.code == "UR5102" && f.line == 8));
     }
 
     #[test]

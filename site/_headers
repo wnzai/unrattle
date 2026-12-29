@@ -1,2 +1,24 @@
 /assets/social-preview.png
   Content-Type: image/png
+
+# Versioned static assets are safe to retain at the edge. The Pages build may
+# use either content-hashed names or the deterministic WASM bundle names.
+/**/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+/**/*.js
+  Cache-Control: public, max-age=31536000, immutable
+/**/*.css
+  Cache-Control: public, max-age=31536000, immutable
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/sw.js
+  Cache-Control: public, max-age=0, must-revalidate

@@ -37,12 +37,44 @@ const exampleDrafts = new Map();
 let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+const EXAMPLE_DRAFTS_KEY = 'unrattle-example-drafts-v1';
 const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
 let draftBannerMode = null;
 let draftUnsavedDismissed = false;
 let reloadingForUpdate = false;
+
+function isExampleModified(id, draft) {
+  const base = EXAMPLES.find((ex) => ex.id === id);
+  if (!base || !draft?.files) return false;
+  return Object.keys(draft.files).length !== Object.keys(base.files).length
+    || Object.entries(draft.files).some(([path, text]) => base.files[path] !== text);
+}
+
+function persistExampleDrafts() {
+  try {
+    const entries = [...exampleDrafts]
+      .filter(([id, draft]) => isExampleModified(id, draft) && Object.keys(draft.files).every(safePath))
+      .map(([id, draft]) => [id, { files: draft.files, current: draft.current }]);
+    if (entries.length) localStorage.setItem(EXAMPLE_DRAFTS_KEY, JSON.stringify({ v: 1, entries }));
+    else localStorage.removeItem(EXAMPLE_DRAFTS_KEY);
+  } catch {}
+}
+
+function restoreExampleDrafts() {
+  try {
+    const data = JSON.parse(localStorage.getItem(EXAMPLE_DRAFTS_KEY) || 'null');
+    if (data?.v !== 1 || !Array.isArray(data.entries)) return;
+    for (const item of data.entries) {
+      if (!Array.isArray(item) || typeof item[0] !== 'string' || !EXAMPLES.some((ex) => ex.id === item[0])) continue;
+      const files = item[1]?.files;
+      if (!files || typeof files !== 'object' || !Object.keys(files).length || !Object.keys(files).every(safePath)) continue;
+      const clean = Object.fromEntries(Object.entries(files).filter(([path, text]) => typeof path === 'string' && typeof text === 'string'));
+      if (Object.keys(clean).length) exampleDrafts.set(item[0], { files: clean, current: Object.hasOwn(clean, item[1].current) ? item[1].current : Object.keys(clean)[0] });
+    }
+  } catch {}
+}
 
 function safeArchiveRoot(name) {
   const cleaned = String(name ?? '')
@@ -95,7 +127,12 @@ function renderDraftBanner() {
   if (!banner) return;
   const isWarn = draftBannerMode === 'cap' || draftBannerMode === 'quota';
   banner.classList.toggle('warn', isWarn);
-  if (draftBannerMode === 'restored') {
+  if (state.example && exampleDrafts.has(state.example) && !isWarn) {
+    if ($('draft-message')) $('draft-message').textContent = t().draftModified || TEXT.en.draftModified;
+    if ($('draft-reset')) $('draft-reset').hidden = false;
+    if ($('draft-save')) $('draft-save').hidden = false;
+    banner.hidden = false;
+  } else if (draftBannerMode === 'restored') {
     if ($('draft-message')) $('draft-message').textContent = t().draftRestored;
     if ($('draft-reset')) $('draft-reset').hidden = false;
     if ($('draft-save')) $('draft-save').hidden = true;
@@ -328,7 +365,11 @@ function cancelPendingConvert() {
 
 function saveExampleDraft() {
   if (!state.example) return;
-  exampleDrafts.set(state.example, { files: { ...state.files }, current: state.current });
+  const draft = { files: { ...state.files }, current: state.current };
+  if (isExampleModified(state.example, draft)) exampleDrafts.set(state.example, draft);
+  else exampleDrafts.delete(state.example);
+  persistExampleDrafts();
+  renderDraftBanner();
 }
 
 function syncModeLabels() {
@@ -1066,7 +1107,8 @@ function fillExamples() {
   const sections = new Map();
   for (const ex of EXAMPLES) {
     if (!sections.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; sections.set(ex.group, g); select.append(g); }
-    sections.get(ex.group).append(new Option(ex.name, ex.id));
+    const label = exampleDrafts.has(ex.id) ? `${ex.name} •` : ex.name;
+    sections.get(ex.group).append(new Option(label, ex.id));
   }
   select.value = state.example ?? '';
 }
@@ -1175,6 +1217,13 @@ function loadExample(id) {
   fillExamples();
   $('generated').value = '';
   convert();
+}
+
+function resetExample(id) {
+  if (!id) return;
+  exampleDrafts.delete(id);
+  persistExampleDrafts();
+  loadExample(id);
 }
 function loadImportedDraft() {
   if (!importedDraft) return;
@@ -1562,6 +1611,7 @@ async function main() {
       statusEl: $('update-status'),
     },
   });
+  restoreExampleDrafts();
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   const wantImport = !android && location.hash === '#import';
   if (!android && !wantImport && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
@@ -1643,7 +1693,12 @@ async function main() {
   enableImports();
   $('draft-reset')?.addEventListener('click', () => {
     const targetId = state.example;
+    if (targetId) {
+      resetExample(targetId);
+      return;
+    }
     exampleDrafts.clear();
+    persistExampleDrafts();
     importedDraft = null;
     clearTabDraft();
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
