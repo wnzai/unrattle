@@ -1584,6 +1584,9 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
     let mut pending_body = false;
     let mut pending_arrow = false;
     let mut return_type = false;
+    // Delimiter depth at which a closure's `-> Type` started; `;` or `}` only
+    // ends the return type at this depth, so `-> [u8; 3]` keeps scanning.
+    let mut return_type_depth = 0;
     let mut closure_bodies = Vec::new();
     let mut item_fn_pending = false;
     let mut item_fn_bodies = Vec::new();
@@ -1593,13 +1596,16 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
         if pending_body && kind != TokenKind::OpenBrace {
             if pending_arrow && kind == TokenKind::Gt {
                 return_type = true;
+                return_type_depth = before.delim_depth;
                 pending_arrow = false;
             } else if !return_type && kind == TokenKind::Minus {
                 pending_arrow = true;
             } else if !return_type {
                 pending_body = false;
                 pending_arrow = false;
-            } else if kind == TokenKind::Semi || kind == TokenKind::CloseBrace {
+            } else if (kind == TokenKind::Semi || kind == TokenKind::CloseBrace)
+                && before.delim_depth <= return_type_depth
+            {
                 pending_body = false;
                 return_type = false;
             }
@@ -1618,8 +1624,6 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
                 attrs.push(start);
             }
         }
-        let starts_params =
-            kind == TokenKind::Or && !before.in_closure_params && !before.prev_was_expr_end;
         let closes_params = kind == TokenKind::Or
             && before.in_closure_params
             && before.delim_depth == before.closure_param_delim;
@@ -1627,12 +1631,10 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
         if kind == TokenKind::Ident && &source[start..end] == "fn" {
             item_fn_pending = true;
         }
-        if starts_params || closes_params {
-            if closes_params {
-                pending_body = true;
-                pending_arrow = false;
-                return_type = false;
-            }
+        if closes_params {
+            pending_body = true;
+            pending_arrow = false;
+            return_type = false;
         }
         if kind == TokenKind::OpenBrace {
             if item_fn_pending {
@@ -4668,6 +4670,42 @@ mod tests {
             ),
             (
                 "fn main() { let _ = x | y; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "fn main() { let f = |x: u8| -> [u8; 3] { #![allow(dead_code)] [x; 3] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |x: u8| -> Box<dyn Fn(u8) -> u8> { #![allow(dead_code)] Box::new(move |y| x + y) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |g: fn(u8) -> u8| { #![allow(dead_code)] g(1) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || { let g = |x: u8| { #![allow(dead_code)] x }; g(1) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = async move || { #![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |x: u8| x; mod m { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "struct S; fn main() { let f = |x: u8| x; impl S { fn g(&self) { #![allow(dead_code)] } } }",
+                false,
+            ),
+            (
+                "fn main() { let f = || { mod m { #![allow(dead_code)] } 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let f = || { let s = \"#![allow(dead_code)]\"; /* #![allow(x)] */ 1 }; }",
                 false,
             ),
         ];
