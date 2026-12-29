@@ -25,6 +25,8 @@ async function audit(browserType, engine) {
     await context.addInitScript(() => { const bad='{"files":"<img src=x onerror=alert(1)>"'+'x'.repeat(300000); const xss=JSON.stringify({files:{'x.rs':'<script>alert(1)</script><img src=x onerror=alert(1)>'}}); for(const store of [localStorage,sessionStorage]) { store.setItem('unrattle-tab-draft',bad); store.setItem('unrattle-pending-reload',xss); } window.alert=()=>{ window.__auditAlert=true; }; });
     const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e)); page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load resource'))errors.push(new Error(m.text()));});
     await page.goto(new URL(`${path}?lang=${lang}`,root).href,{waitUntil:'networkidle'}).catch(e=>errors.push(e));
+    await page.keyboard.press('Tab');
+    const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return s.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
     const metrics=await page.evaluate((name) => {
       const parseColor=value=>{const m=value.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return p.length>3&&p[3]===0?null:p.slice(0,3)};
       const warmRgb=([r,g,b])=>{const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;return h>=18&&h<=58&&d/(max+min||1)>.22};
@@ -41,7 +43,7 @@ async function audit(browserType, engine) {
       let switching=0; if(name==='playground'){const tabs=[...document.querySelectorAll('.tabs button')];if(tabs.length>1){const before=tabs.map(t=>t.getAttribute('aria-pressed'));tabs[0].click();const after=tabs.map(t=>t.getAttribute('aria-pressed'));if(after.join()===before.join())switching=1}}
       return {touch,palette,overflow,contrast,focus,clipping,switching,alert:Boolean(window.__auditAlert)};
     },name);
-    out.checks+=8; out.paletteWarm+=metrics.palette; out.contrast+=metrics.contrast; out.touch+=metrics.touch; out.overflow+=metrics.overflow; out.errors+=errors.length+(metrics.alert?1:0); out.focus+=metrics.focus; out.switching+=metrics.switching; out.clipping=(out.clipping||0)+(metrics.clipping||0);
+    out.checks+=8; out.paletteWarm+=metrics.palette; out.contrast+=metrics.contrast; out.touch+=metrics.touch; out.overflow+=metrics.overflow; out.errors+=errors.length+(metrics.alert?1:0); out.focus+=metrics.focus+focusMetrics; out.switching+=metrics.switching; out.clipping=(out.clipping||0)+(metrics.clipping||0);
     await context.close();
   }
   await browser.close(); return out;
