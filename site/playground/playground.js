@@ -1618,6 +1618,7 @@ async function main() {
     $('import-tools').open = true;
     if (!matchMedia('(max-width: 860px)').matches) requestAnimationFrame(() => $('url').focus());
   }
+  window.__unrattleBooted = true;
   $('retry').onclick = loadConverter;
   const restored = !android && consumePendingReloadState();
   const isReload = !android && isReloadNavigation();
