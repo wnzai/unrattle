@@ -73,6 +73,7 @@ jobs:
           for ref in $(grep -oE '(src|href)="[^"#:]+"' _site/playground/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
             test -e "_site/playground/$ref" || { echo "missing playground/$ref"; exit 1; }
           done
+          python3 scripts/hash-site-assets.py _site
           python3 scripts/sw-cache.py _site/playground
           touch _site/.nojekyll
       - name: Publish public repository metadata for automatic checks

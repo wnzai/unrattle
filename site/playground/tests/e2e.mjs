@@ -925,6 +925,20 @@ try {
   await send('Fetch.disable');
   ws.removeEventListener('message', onReleaseIntercept);
 
+  // Built-in examples retain edits in localStorage across switching and reload.
+  await send('Page.navigate', { url: url + '?lang=en&example=samples/structs_traits' });
+  await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits'", 'built-in draft example');
+  await js(`(() => { const a = document.getElementById('input'); a.value += '\n// BUILTIN_LOCAL_DRAFT\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until("document.querySelector('#example option[value=\\\"samples/structs_traits\\\"]')?.textContent.includes('•') && !document.getElementById('draft-banner').hidden", 'built-in modified indicator');
+  await js("(() => { const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()");
+  await until("document.querySelector('#example').value === 'upstream/word_frequency'", 'switch away from built-in draft');
+  await js("(() => { const s = document.getElementById('example'); s.value = 'samples/structs_traits'; s.dispatchEvent(new Event('change')); })()");
+  await until("document.querySelector('#example').value === 'samples/structs_traits' && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'switch back restores built-in draft');
+  await send('Page.reload');
+  await until("document.querySelector('#status.ok') && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'built-in draft survives reload');
+  await js("document.getElementById('draft-reset').click()");
+  await until("document.querySelector('#status.ok') && !document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT') && document.getElementById('draft-banner').hidden", 'reset built-in example restores pristine source');
+
   // Two tabs in the same browser profile editing the same example isolate drafts across reloads.
   await send('Page.navigate', { url: url + '?lang=en' });
   await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits'", 'tab1 structs_traits');

@@ -371,6 +371,10 @@ try {
   addDir('attr_extern_crate_dyn_async_reject', {
     'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
+  addFile('closure_inner_attribute_reject.rt', '#![dialect(Rust)]\r\nfn main() {\r\n    let f = |значение: u8| {\r\n        // comment before the unstable attribute\r\n        # ![allow(dead_code)]\r\n        значение\r\n    };\r\n    let _ = f(1);\r\n}\r\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
 
   for (const name of ['config_pipeline', 'telemetry']) {
     cases.push({
