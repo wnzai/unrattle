@@ -351,18 +351,16 @@ footer a:hover{color:var(--ink)}
 @media (max-width:800px){.compare,.two{grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.btn,.conv,.pane,.scenes button,.star-btn{border:2px solid CanvasText}.btn.primary,.scenes button[aria-pressed=true]{background:ButtonText;color:ButtonFace}:focus-visible{outline:3px solid Highlight}}
 
-@media(max-width:600px){
-}
 
 @media(max-width:600px){
-  .btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a{min-width:44px;min-height:44px;height:44px}
+  .btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a{min-width:44px;min-height:auto;height:auto}
   nav a,.hero-links a{display:inline-flex;align-items:center}
   header.bar{gap:.4rem .5rem;padding:.55rem 0}
   .bar-end{gap:.35rem;min-width:0;max-width:100%}
-  .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:44px}
-  #lang{padding:.26rem .45rem;font-size:.75rem;min-height:44px;height:44px;appearance:none;-webkit-appearance:none;max-width:7.2rem}
+  .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:auto}
+  #lang{padding:.26rem .45rem;font-size:.75rem;min-height:auto;height:auto;appearance:none;-webkit-appearance:none;max-width:7.2rem}
   nav{overflow:hidden}
   nav ul{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;gap:.85rem;padding:.12rem 1.4rem .12rem 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent)}
   nav ul::-webkit-scrollbar{display:none}
 }
-.btn,.scenes button,.copy{min-height:44px}
+.btn,.scenes button,.copy{min-height:auto}

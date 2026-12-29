@@ -342,7 +342,7 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
 
 
 @media(max-width:600px){
-  .bar button,.bar select,.controls select,.modes label,#lang,.tabs button,#download,#imports button,.actions button,.pane-action,.sjb-step,.sjb-btn,.sjb-close,.copy,.share,.readiness-actions button,.readiness-collapse,.filter-chip,.file-chip,.link-btn,.draft-actions button,.update-actions button,.foot-updates button,#import-banner-dismiss,#retry,#cancel,#import-retry{min-width:44px;min-height:44px;height:44px}
-  .bar select,.controls select,#lang{height:44px;appearance:none;-webkit-appearance:none}
+  .bar button,.bar select,.controls select,.modes label,#lang,.tabs button,#download,#imports button,.actions button,.pane-action,.sjb-step,.sjb-btn,.sjb-close,.copy,.share,.readiness-actions button,.readiness-collapse,.filter-chip,.file-chip,.link-btn,.draft-actions button,.update-actions button,.foot-updates button,#import-banner-dismiss,#retry,#cancel,#import-retry{min-width:44px;min-height:auto;height:auto}
+  .bar select,.controls select,#lang{height:auto;appearance:none;-webkit-appearance:none}
 }
-.tabs button,.modes label,.pane-action,.actions button,.link-btn{min-height:44px}
+.tabs button,.modes label,.pane-action,.actions button,.link-btn{min-height:auto}
