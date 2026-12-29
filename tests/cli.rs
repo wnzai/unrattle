@@ -1101,6 +1101,34 @@ fn missing_cargo_prints_friendly_hint_and_preserves_converted_project() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn broken_stable_cargo_suggests_repair_and_keeps_source() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = Scratch::new();
+    let proxy = tmp.0.join("cargo");
+    fs::write(&proxy, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&proxy, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = tmp.0.join("converted project");
+    let res = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg(fixture("official/first_programs/word_frequency"))
+        .arg("--out")
+        .arg(&out)
+        .arg("--run")
+        .env("PATH", &tmp.0)
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(1));
+    assert!(out.join("src/main.rs").is_file());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains("rustup component add cargo --toolchain stable"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("cargo +stable run"), "{stderr}");
+}
+
 fn spawn_mock_http_once(status_line: &str, headers: &str, body: &str) -> String {
     use std::io::{Read, Write};
     use std::net::TcpListener;

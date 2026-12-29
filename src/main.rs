@@ -251,8 +251,11 @@ fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<
     eprintln!("  curl https://sh.rustup.rs -sSf | sh");
     eprintln!("Or, if rustup is already installed, set a default toolchain:");
     eprintln!("  rustup default stable");
+    eprintln!("If stable is installed but missing Cargo, add the component:");
+    eprintln!("  rustup component add cargo --toolchain stable");
     eprintln!("Then run:");
     eprintln!("  cd {shown} && {next_cmd}");
+    eprintln!("If a toolchain override is active, use cargo +stable {cmd} in that directory.");
 }
 
 fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
