@@ -10,8 +10,8 @@
 @media (prefers-color-scheme:dark){
   :root{
     color-scheme:dark;
-    --bg:#0b0b0e;--panel:#141419;--code:#0f0f13;--line:rgb(255 255 255/.09);--line-strong:rgb(255 255 255/.17);--fg:#e6e6ec;--mut:#9c9cac;
-    --acc:#60a5fa;--acc-soft:rgb(96 165 250/.14);--acc-ink:#0b0b0e;--ok:#34d399;--ok-bg:rgb(16 185 129/.14);--bad:#f87171;--bad-bg:rgb(248 113 113/.14);
+    --bg:#0b0b0e;--panel:#141419;--code:#0f0f13;--line:rgb(255 255 255/.09);--line-strong:rgb(255 255 255/.17);--fg:#e6e6ec;--mut:#b4b4c0;
+    --acc:#60a5fa;--acc-soft:rgb(96 165 250/.14);--acc-ink:#0b0b0e;--ok:#6ee7b7;--ok-bg:rgb(16 185 129/.14);--bad:#f87171;--bad-bg:rgb(248 113 113/.14);
     --kw:#c4b5fd;--st:#34d399;--cm:#9da3b4;--at:#93c5fd;
     --shadow:0 1px 2px rgb(0 0 0/.4),0 24px 64px rgb(0 0 0/.45);
   }
@@ -344,4 +344,7 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
 @media(max-width:600px){
   .bar button,.bar select,.controls select,.modes label,#lang,.tabs button,#download,#imports button,.actions button,.pane-action,.sjb-step,.sjb-btn,.sjb-close,.copy,.share,.readiness-actions button,.readiness-collapse,.filter-chip,.file-chip,.link-btn,.draft-actions button,.update-actions button,.foot-updates button,#import-banner-dismiss,#retry,#cancel,#import-retry{min-width:44px;min-height:44px;height:auto}
   .bar select,.controls select,#lang{height:auto;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#71717a 50%),linear-gradient(135deg,#71717a 50%,transparent 50%);background-repeat:no-repeat;background-position:calc(100% - .72rem) 50%,calc(100% - .42rem) 50%;background-size:.3rem .3rem,.3rem .3rem;padding-right:1.65rem}
+}
+@media(max-width:600px){
+  .pill,.cat-chip,.readiness-copy,.entry-fix-copy,.problems .entry-jump{min-width:44px;min-height:44px;height:auto}
 }
