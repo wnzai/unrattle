@@ -4,7 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
-## [0.6.22] - 2026-12-29
+## [0.6.23] - 2026-12-29
+
+This release includes all changes listed under 0.6.22 and fixes the Windows release test by using valid quotation marks in its directory name.
+
+## [0.6.22] - 2026-12-29 (tag only, unpublished)
+
+The Windows release test used a directory name containing ASCII double quotes, which Windows rejects. The tag remains available, but no release packages were published.
 
 ### Fixed
 
@@ -351,7 +357,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.22...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.23...HEAD
+[0.6.23]: https://github.com/wnzai/unrattle/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/wnzai/unrattle/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/wnzai/unrattle/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/wnzai/unrattle/compare/v0.6.19...v0.6.20
