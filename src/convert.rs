@@ -1596,9 +1596,8 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
                 attrs.push(start);
             }
         }
-        let starts_params = kind == TokenKind::Or
-            && !before.in_closure_params
-            && !before.prev_was_expr_end;
+        let starts_params =
+            kind == TokenKind::Or && !before.in_closure_params && !before.prev_was_expr_end;
         let closes_params = kind == TokenKind::Or
             && before.in_closure_params
             && before.delim_depth == before.closure_param_delim;
@@ -4589,11 +4588,19 @@ mod tests {
         assert_eq!(finding.line, 4);
         assert_eq!(finding.col, Some(9));
         assert!(finding.snippet.as_deref().unwrap().contains("# ![allow"));
-        assert!(finding.suggestion.as_deref().unwrap().contains("helper function"));
-        assert!(!result
-            .findings
-            .iter()
-            .any(|f| f.code == "UR5102" && f.line == 8));
+        assert!(
+            finding
+                .suggestion
+                .as_deref()
+                .unwrap()
+                .contains("helper function")
+        );
+        assert!(
+            !result
+                .findings
+                .iter()
+                .any(|f| f.code == "UR5102" && f.line == 8)
+        );
     }
 
     #[test]
