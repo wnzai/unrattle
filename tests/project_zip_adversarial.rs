@@ -509,6 +509,10 @@ fn symlink_cycles_and_dangling_links_fail_fast_without_output() {
 #[test]
 fn unicode_space_and_quote_paths_convert_and_compile_paths_stay_intact() {
     let s = Scratch::new("unicode");
+    // Windows rejects ASCII double quotes in directory names (ERROR_INVALID_NAME).
+    #[cfg(windows)]
+    let input = s.0.join("项目 it's “quoted” dir");
+    #[cfg(not(windows))]
     let input = s.0.join("项目 it's \"quoted\" dir");
     write_crate(&input);
     fs::write(
