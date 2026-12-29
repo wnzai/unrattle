@@ -91,6 +91,10 @@ try {
     'src/sub/辅助.rt': 'pub const VAL: u32 = 10;\n',
   }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
 
+  addDir('spaced_inner_contract_docs', {
+    'src/main.rt': '#![dialect(Rust)]\nfn f(x:u8)->u8 requires { x ≡ 7 } { # ![doc = "雪"] x }\nfn g(x:u8)->u8 requires { x ≡ 7 } { # /* 東京 */ ! // 雪\r\n [doc = "[雪]"] x }\nfn main() { assert_eq!(f(7), g(7)); }',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+
   addDir('checked_contracts', {
     'src/main.rt': '#![dialect(Rust)]\nfn seven(x: u8) -> u8\n    ensures { result ≡ 7 }\n    requires { x ≡ 7 }\n{ x }\nfn main() { assert_eq!(seven(7), 7); }\n',
   }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });

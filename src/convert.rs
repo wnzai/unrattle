@@ -2912,7 +2912,12 @@ fn analyze_source(
     }
 }
 
-fn verify_items(rust: &str, ranges: &[Range<usize>]) -> Option<String> {
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static ITEM_POOLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn verify_items(rust: &str, ranges: &[Range<usize>], allow_parallel: bool) -> Option<String> {
     let verify = |items: &[Range<usize>]| {
         let error = items.iter().find_map(|range| {
             syn::parse_str::<syn::Item>(&rust[range.clone()])
@@ -2924,12 +2929,16 @@ fn verify_items(rust: &str, ranges: &[Range<usize>]) -> Option<String> {
     };
     // Independent top-level edits can be checked concurrently. Join in source
     // order to preserve the first syntax error, even when later chunks fail first.
+    #[cfg(target_arch = "wasm32")]
+    let _ = allow_parallel;
     #[cfg(not(target_arch = "wasm32"))]
-    if ranges.len() >= 32 && rust.len() >= 32768 {
+    if allow_parallel && ranges.len() >= 32 && rust.len() >= 32768 {
         let workers = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(4);
         if workers > 1 {
+            #[cfg(test)]
+            ITEM_POOLS.set(ITEM_POOLS.get() + 1);
             return std::thread::scope(|scope| {
                 let mut chunks = ranges.chunks(ranges.len().div_ceil(workers));
                 let first = chunks.next().unwrap();
@@ -2947,7 +2956,7 @@ fn verify_items(rust: &str, ranges: &[Range<usize>]) -> Option<String> {
     verify(ranges)
 }
 
-fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
+fn finish_conversion(source: &str, mut analysis: CoreAnalysis, allow_parallel: bool) -> Conversion {
     if analysis
         .findings
         .iter()
@@ -2974,7 +2983,7 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
         &mut analysis.edited_item_ranges,
     );
     if !analysis.edited_item_ranges.is_empty()
-        && let Some(error) = verify_items(&rust, &analysis.edited_item_ranges)
+        && let Some(error) = verify_items(&rust, &analysis.edited_item_ranges, allow_parallel)
     {
         let owned_idx;
         let idx = match analysis.lines.as_ref() {
@@ -3015,7 +3024,7 @@ pub(crate) fn convert_with_dialect(
 ) -> Conversion {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let analysis = analyze_source(source, is_rt, entry, mode, inherited_dialect);
-    finish_conversion(source, analysis)
+    finish_conversion(source, analysis, true)
 }
 
 /// Owned variant used by `project::migrate` to avoid copying unchanged source
@@ -3028,6 +3037,7 @@ pub(crate) fn convert_owned_with_dialect(
     entry: bool,
     mode: Mode,
     inherited_dialect: bool,
+    allow_parallel: bool,
 ) -> (Conversion, Option<String>) {
     let has_bom = owned_source.starts_with('\u{feff}');
     let analysis = {
@@ -3063,7 +3073,7 @@ pub(crate) fn convert_owned_with_dialect(
         } else {
             owned_source.as_str()
         };
-        finish_conversion(source, analysis)
+        finish_conversion(source, analysis, allow_parallel)
     };
     (conv, Some(owned_source))
 }
@@ -3661,35 +3671,28 @@ fn after_inner_doc_attrs(source: &str, start: usize, limit: usize) -> usize {
             }
             _ => {}
         }
-        if rest.starts_with("#!") {
-            let mut cursor = offset + 2;
-            while cursor < limit {
-                let inner_tok = rustc_lexer::first_token(&source[cursor..limit]);
-                if trivia(inner_tok.kind) {
-                    cursor += inner_tok.len;
-                } else {
-                    break;
-                }
-            }
-            if source[cursor..limit].starts_with('[') {
-                let mut depth = 0usize;
-                let bounded = &source[..limit];
-                while let Some((kind, _, end)) = next_token_raw(bounded, &mut cursor) {
-                    match kind {
-                        TokenKind::OpenBracket => depth += 1,
-                        TokenKind::CloseBracket => {
-                            depth = depth.saturating_sub(1);
-                            if depth == 0 {
-                                break;
-                            }
+        // Rust accepts trivia between all three tokens of an inner attribute.
+        let bounded = &source[..limit];
+        let mut cursor = offset + 1;
+        if rest.starts_with('#')
+            && let Some((TokenKind::Not, _, _)) = next_non_trivia(bounded, &mut cursor)
+            && let Some((TokenKind::OpenBracket, _, _)) = next_non_trivia(bounded, &mut cursor)
+        {
+            let mut depth = 1usize;
+            while let Some((kind, _, _)) = next_token_raw(bounded, &mut cursor) {
+                match kind {
+                    TokenKind::OpenBracket => depth += 1,
+                    TokenKind::CloseBracket => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
                         }
-                        _ => {}
                     }
-                    let _ = end;
+                    _ => {}
                 }
-                offset = cursor;
-                continue;
             }
+            offset = cursor;
+            continue;
         }
         break;
     }
@@ -5459,6 +5462,26 @@ fn main() -> u8 {
         let mut rev: Vec<usize> = (0..100).rev().collect();
         sort_by_stable(&mut rev, usize::cmp);
         assert_eq!(rev, (0..100).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn checked_requires_follows_spaced_inner_attributes() {
+        for attrs in [
+            "# ![doc = \"雪\"]",
+            "# /* 雪 */ ! // 東京\r\n [doc = \"[雪]\"] # ! [doc = \"二\"]",
+        ] {
+            let source =
+                format!("#![dialect(Rust)]\nfn f(x:u8)->u8 requires {{ x ≡ 7 }} {{ {attrs} x }}");
+            let result = convert(&source, true, true, Mode::Checked);
+            assert!(
+                result
+                    .rust
+                    .contains(&format!("{attrs} \n    {{ let value:")),
+                "{}",
+                result.rust
+            );
+            syn::parse_file(&result.rust).unwrap();
+        }
     }
 
     #[test]
