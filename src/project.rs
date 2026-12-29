@@ -1905,7 +1905,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         });
     }
 
-    let run_job = |job: SourceJob| -> (PendingFile, Vec<String>) {
+    let run_job = |job: SourceJob, allow_parallel: bool| -> (PendingFile, Vec<String>) {
         let mut local_nested = Vec::new();
         let (converted, retained_source) = match job.source {
             Ok(source) => {
@@ -1915,6 +1915,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     job.entry,
                     mode,
                     job.inherited_dialect,
+                    allow_parallel,
                 );
                 check_nested_crate_refs(
                     &mut conv,
@@ -1979,46 +1980,53 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             // scoped thread, so typical 50-file crates (~55 KiB) now use the
             // full worker pool instead of 2 threads.
             let workers = (1 + rest_bytes / 4_096)
-                .clamp(2, avail.min(8))
+                .clamp(2, avail.min(12))
                 .min(jobs.len());
             // Longest-processing-time-first work queue for balanced multi-core scaling
             // on skewed file sizes, re-ordered by original index for deterministic output.
             let mut indexed: Vec<(usize, SourceJob)> = jobs.into_iter().enumerate().collect();
             indexed.sort_by_key(|(_, j)| j.source.as_ref().map_or(0, String::len));
+            let job_count = indexed.len();
             let queue = std::sync::Mutex::new(indexed);
-            let job_count = queue.lock().unwrap().len();
-            let mut ordered: Vec<(usize, (PendingFile, Vec<String>))> =
-                Vec::with_capacity(job_count);
+            let drain = || {
+                let mut local = Vec::with_capacity(job_count.div_ceil(workers));
+                loop {
+                    let next = queue.lock().unwrap().pop();
+                    let Some((idx, job)) = next else { break };
+                    // The file pool already owns the available CPUs, including the caller.
+                    #[cfg(test)]
+                    let pools_before = convert::ITEM_POOLS.get();
+                    local.push((idx, run_job(job, false)));
+                    #[cfg(test)]
+                    assert_eq!(
+                        convert::ITEM_POOLS.get(),
+                        pools_before,
+                        "nested verification pool"
+                    );
+                }
+                local
+            };
+            // Move results directly into input order without sorting large conversion results.
+            let mut ordered: Vec<_> = (0..job_count).map(|_| None).collect();
             std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..workers)
-                    .map(|_| {
-                        let q = &queue;
-                        let f = &run_job;
-                        scope.spawn(move || {
-                            let mut local = Vec::new();
-                            loop {
-                                let next = q.lock().unwrap().pop();
-                                let Some((idx, job)) = next else {
-                                    break;
-                                };
-                                local.push((idx, f(job)));
-                            }
-                            local
-                        })
-                    })
-                    .collect();
+                let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain)).collect();
+                for (idx, result) in drain() {
+                    ordered[idx] = Some(result);
+                }
                 for handle in handles {
-                    ordered.extend(handle.join().expect("converter worker thread panicked"));
+                    for (idx, result) in handle.join().expect("converter worker thread panicked") {
+                        ordered[idx] = Some(result);
+                    }
                 }
             });
-            ordered.sort_by_key(|(idx, _)| *idx);
-            ordered.into_iter().map(|(_, res)| res).collect()
+            ordered.into_iter().map(Option::unwrap).collect()
         } else {
-            jobs.into_iter().map(run_job).collect()
+            jobs.into_iter().map(|job| run_job(job, true)).collect()
         }
     };
     #[cfg(target_arch = "wasm32")]
-    let job_results: Vec<(PendingFile, Vec<String>)> = jobs.into_iter().map(run_job).collect();
+    let job_results: Vec<(PendingFile, Vec<String>)> =
+        jobs.into_iter().map(|job| run_job(job, true)).collect();
 
     for (mut item, local_nested) in job_results {
         for n in local_nested {
@@ -2097,7 +2105,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let (mut converted, source_text) = match source {
                         Ok(source) => {
                             let (mut conv, src_opt) = convert::convert_owned_with_dialect(
-                                source, false, false, mode, false,
+                                source, false, false, mode, false, true,
                             );
                             let mut local_nested = Vec::new();
                             check_nested_crate_refs(
@@ -4094,6 +4102,60 @@ errors_test(
             assert_eq!(super::package_name(Some(bad)), "migrated-rattle", "{bad}");
         }
         assert_eq!(super::package_name(Some("my_crate-1")), "my_crate-1");
+    }
+
+    #[test]
+    fn large_checked_modules_share_one_worker_pool() {
+        use super::{Input, SourceFile, migrate};
+        use crate::convert::{ITEM_POOLS, Mode, convert};
+
+        if std::thread::available_parallelism().map_or(1, usize::from) < 2 {
+            return;
+        }
+        let mut module = String::from("#![dialect(Rust)]\n");
+        for i in 0..50 {
+            module.push_str(&format!(
+                "pub fn f{i}(x:u8)->u8 requires {{ x ≡ 7 }} {{ x }}\n"
+            ));
+        }
+        module.push_str(&format!("//{}", "雪".repeat(12_000)));
+        // Establish that the same source actually crosses both verification thresholds.
+        ITEM_POOLS.set(0);
+        let single = convert(&module, true, false, Mode::Checked);
+        assert_eq!(ITEM_POOLS.get(), 1);
+        let mut root = String::from("#![dialect(Rust)]\n");
+        let mut files = Vec::new();
+        for i in 0..23 {
+            root.push_str(&format!("pub mod m{i};\n"));
+            files.push(SourceFile {
+                path: format!("m{i}.rt").into(),
+                text: Ok(module.clone()),
+            });
+        }
+        files.push(SourceFile {
+            path: "lib.rt".into(),
+            text: Ok(root),
+        });
+        let result = migrate(
+            Input {
+                directory: true,
+                files,
+                package: "bounded".into(),
+                build_bazel: None,
+            },
+            Mode::Checked,
+        );
+        assert!(result.write, "{}", result.report);
+        assert_eq!(result.files.len(), 24);
+        assert_eq!(
+            result
+                .files
+                .iter()
+                .filter(|(_, rust)| *rust == single.rust)
+                .count(),
+            23
+        );
+        assert_eq!(ITEM_POOLS.get(), 1);
     }
 
     #[test]

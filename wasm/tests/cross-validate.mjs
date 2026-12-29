@@ -91,6 +91,10 @@ try {
     'src/sub/辅助.rt': 'pub const VAL: u32 = 10;\n',
   }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
 
+  addDir('spaced_inner_contract_docs', {
+    'src/main.rt': '#![dialect(Rust)]\nfn f(x:u8)->u8 requires { x ≡ 7 } { # ![doc = "雪"] x }\nfn g(x:u8)->u8 requires { x ≡ 7 } { # /* 東京 */ ! // 雪\r\n [doc = "[雪]"] x }\nfn main() { assert_eq!(f(7), g(7)); }',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+
   addDir('checked_contracts', {
     'src/main.rt': '#![dialect(Rust)]\nfn seven(x: u8) -> u8\n    ensures { result ≡ 7 }\n    requires { x ≡ 7 }\n{ x }\nfn main() { assert_eq!(seven(7), 7); }\n',
   }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'] });
@@ -344,7 +348,7 @@ try {
     const multiFiles = {};
     const modDecls = [];
     const mainCalls = [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 199; i++) {
       const m = `mod_${String(i).padStart(2, '0')}`;
       modDecls.push(`mod ${m};`);
       mainCalls.push(`    total += ${m}::eval(${i + 1}) + ${m}::extra();`);
@@ -357,6 +361,10 @@ try {
       clippyModes: ['checked'],
     });
   }
+  addDir('unicode_deep_recovery', {
+    'src/main.rt': '#![dialect(Rust)]\r\nmod helper;\r\nfn main() { helper::東京(); }',
+    'src/helper.rt': `// π\r\npub fn 東京() { let _ = "雪"; ${'{'.repeat(48)}broken(]${'}'.repeat(48)} }`,
+  }, { expectWrite: { strict: false, checked: false } });
   addDir('attr_use_main_ref_reject', {
     'src/main.rt': '#![dialect(Rust)]\n#[doc = main]\nuse core::fmt;\nfn main() -> u8 { 0 }\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'numeric main exit status' });
@@ -464,7 +472,7 @@ try {
       }
       const jsonOut = path.join(tmp, `json-${runs}`);
       const jsonArgs = ['convert', tc.input, '--out', jsonOut, '--json', ...(mode === 'strict' ? [] : [`--${mode}`])];
-      const jsonRun = spawnSync(cli, jsonArgs, { encoding: 'utf8' });
+      const jsonRun = spawnSync(cli, jsonArgs, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
       if ((jsonRun.status === 0) !== result.write) {
         problems.push(`--json exit ${jsonRun.status} vs write ${result.write}`);
       } else {
