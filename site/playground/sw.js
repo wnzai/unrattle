@@ -37,9 +37,23 @@ self.addEventListener('fetch', event => {
   // The page's "Retry conversion" adds ?retry=N: go to the network first so
   // a retry really re-downloads, and fall back to the offline shell.
   if (url.searchParams.has('retry')) {
-    event.respondWith(fetch(event.request).catch(() =>
-      caches.open(cacheName).then(cache => cache.match(url, { ignoreSearch: true }))
-        .then(cached => cached || Response.error())));
+    event.respondWith(fetch(event.request).then(async response => {
+      if (response.status === 200 && url.pathname.endsWith('.wasm')) {
+        // Repair the shell key used by ordinary reloads. Cache failures must
+        // never discard a usable network response.
+        try {
+          if (WebAssembly.validate(await response.clone().arrayBuffer())) {
+            url.search = '';
+            const cache = await caches.open(cacheName);
+            await cache.put(url, response.clone());
+          }
+        } catch {
+          // Storage may be unavailable or full.
+        }
+      }
+      return response;
+    }, () => caches.open(cacheName).then(cache => cache.match(url, { ignoreSearch: true }))
+      .then(cached => cached || Response.error())));
     return;
   }
   event.respondWith(caches.open(cacheName).then(async cache =>

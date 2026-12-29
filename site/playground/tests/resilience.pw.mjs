@@ -255,6 +255,38 @@ try {
     await ctx.close();
   }
 
+  // A successful retry must also repair the next ordinary offline load.
+  {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await p.goto(playground);
+    await p.waitForSelector('#status.ok');
+    await p.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      for (const key of await caches.keys()) {
+        const cache = await caches.open(key);
+        for (const request of await cache.keys()) {
+          if (request.url.endsWith('.wasm')) {
+            await cache.put(request, new Response(new Uint8Array([0]), {
+              headers: { 'Content-Type': 'application/wasm' },
+            }));
+            return;
+          }
+        }
+      }
+      throw new Error('Missing cached WASM');
+    });
+    await p.reload();
+    await p.waitForSelector('#status.bad');
+    await p.click('#retry');
+    await p.waitForSelector('#status.ok');
+    await ctx.setOffline(true);
+    await p.reload();
+    await p.waitForSelector('#status.ok, #status.bad');
+    assert.equal(await p.locator('#status.ok').count(), 1, 'retry repairs cached WASM');
+    await ctx.close();
+  }
+
   // QA run 43, item 3b: the network drops while the Playground module itself
   // is downloading. No Playground code runs, so boot.js must still show the
   // localized failure notice and a Retry that recovers without losing the draft.
