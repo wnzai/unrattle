@@ -70,6 +70,8 @@ jobs:
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version
+          mkdir -p site/assets
+          cp docs/assets/terminal.gif site/assets/
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -81,6 +83,7 @@ jobs:
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8770/ target/release/unrattle
           node site/playground/tests/sw-upgrade.mjs "$(command -v google-chrome)"
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/resilience.pw.mjs http://127.0.0.1:8770/
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/tests/visual_audit.pw.mjs http://127.0.0.1:8770/
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs
