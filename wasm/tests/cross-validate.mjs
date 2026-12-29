@@ -375,6 +375,10 @@ try {
     expectWrite: { strict: false, checked: false },
     expectMsg: 'Inner attributes inside closure bodies are unstable',
   });
+  addFile('closure_const_generic_return_inner_attribute_reject.rt', '#![dialect(Rust)]\nstruct Foo<const N: usize>;\nfn main() {\n    let f = || -> Foo<{3}> {\n        #![allow(dead_code)]\n        Foo\n    };\n    let _ = f();\n    fn ok() {\n        #![allow(dead_code)]\n    }\n    ok();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
 
   for (const name of ['config_pipeline', 'telemetry']) {
     cases.push({

@@ -1573,6 +1573,15 @@ fn finding(
     )
 }
 
+/// One nesting level inside a closure's explicit `-> Type`. `expr` levels hold
+/// expressions (`{ .. }` const blocks, and the length of `[T; len]` after its
+/// `;`), so `<` there is a comparison or shift rather than a generic bracket.
+#[derive(Clone, Copy)]
+struct ReturnTypeLevel {
+    expr: bool,
+    angles: usize,
+}
+
 /// Finds inner attributes that are directly inside a closure body. Rust stable
 /// rejects these with E0658, while the token-based converter would otherwise
 /// copy them through unchanged. The depth tracker deliberately handles trivia
@@ -1581,33 +1590,73 @@ fn finding(
 fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
     let mut depth = DepthTracker::new();
     let mut offset = skip_shebang(source);
+    // After a closure's closing `|`: the next `{` (optionally after `-> Type`)
+    // opens its body.
     let mut pending_body = false;
     let mut pending_arrow = false;
-    let mut return_type = false;
-    // Delimiter depth at which a closure's `-> Type` started; `;` or `}` only
-    // ends the return type at this depth, so `-> [u8; 3]` keeps scanning.
-    let mut return_type_depth = 0;
+    // Non-empty while scanning `-> Type`; level 0 is the return type itself.
+    // A `{` opens the body only at level 0 outside any `<...>`, so const
+    // generic blocks (`Foo<{3}>`) and array lengths (`[u8; { 1 + 2 }]`) are
+    // part of the type.
+    let mut return_type: Vec<ReturnTypeLevel> = Vec::new();
     let mut closure_bodies = Vec::new();
     let mut item_fn_pending = false;
     let mut item_fn_bodies = Vec::new();
     let mut attrs = Vec::new();
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
         let before = depth.s;
-        if pending_body && kind != TokenKind::OpenBrace {
-            if pending_arrow && kind == TokenKind::Gt {
-                return_type = true;
-                return_type_depth = before.delim_depth;
+        let mut opens_body = false;
+        if pending_body && return_type.is_empty() {
+            if kind == TokenKind::OpenBrace {
+                opens_body = true;
+            } else if pending_arrow && kind == TokenKind::Gt {
+                return_type.push(ReturnTypeLevel {
+                    expr: false,
+                    angles: 0,
+                });
                 pending_arrow = false;
-            } else if !return_type && kind == TokenKind::Minus {
+            } else if !pending_arrow && kind == TokenKind::Minus {
                 pending_arrow = true;
-            } else if !return_type {
+            } else {
+                // A single-expression closure: no body block to scan.
                 pending_body = false;
                 pending_arrow = false;
-            } else if (kind == TokenKind::Semi || kind == TokenKind::CloseBrace)
-                && before.delim_depth <= return_type_depth
-            {
-                pending_body = false;
-                return_type = false;
+            }
+        } else if pending_body {
+            let levels = return_type.len();
+            let top = return_type.last_mut().unwrap();
+            // `>` glued to `-` is the arrow of `Fn(u8) -> u8`, not a generic close.
+            let arrow_gt = kind == TokenKind::Gt
+                && before.prev_kind == TokenKind::Minus
+                && before.prev_end == start;
+            match kind {
+                TokenKind::OpenBrace if levels == 1 && top.angles == 0 => opens_body = true,
+                TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace => {
+                    return_type.push(ReturnTypeLevel {
+                        expr: kind == TokenKind::OpenBrace,
+                        angles: 0,
+                    });
+                }
+                TokenKind::Lt if !top.expr => top.angles += 1,
+                TokenKind::Gt if !top.expr && !arrow_gt => {
+                    top.angles = top.angles.saturating_sub(1)
+                }
+                // `[T; len]`: the length after `;` is an expression.
+                TokenKind::Semi if levels > 1 => top.expr = true,
+                TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+                    if levels > 1 =>
+                {
+                    return_type.pop();
+                }
+                // Unbalanced close or `;` at the top: not a closure return type.
+                TokenKind::CloseParen
+                | TokenKind::CloseBracket
+                | TokenKind::CloseBrace
+                | TokenKind::Semi => {
+                    return_type.clear();
+                    pending_body = false;
+                }
+                _ => {}
             }
         }
         if kind == TokenKind::Pound && !closure_bodies.is_empty() {
@@ -1634,18 +1683,18 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
         if closes_params {
             pending_body = true;
             pending_arrow = false;
-            return_type = false;
+            return_type.clear();
         }
         if kind == TokenKind::OpenBrace {
             if item_fn_pending {
                 item_fn_bodies.push(depth.s.delim_depth);
                 item_fn_pending = false;
             }
-            if pending_body {
+            if opens_body {
                 closure_bodies.push(depth.s.delim_depth);
                 pending_body = false;
                 pending_arrow = false;
-                return_type = false;
+                return_type.clear();
             }
         } else if kind == TokenKind::CloseBrace {
             if item_fn_bodies.last() == Some(&before.delim_depth) {
@@ -1654,9 +1703,11 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
             if closure_bodies.last() == Some(&before.delim_depth) {
                 closure_bodies.pop();
             }
-            pending_body = false;
-            pending_arrow = false;
-            return_type = false;
+            // A `}` that closed a const block inside `-> Type` keeps scanning.
+            if return_type.is_empty() {
+                pending_body = false;
+                pending_arrow = false;
+            }
         }
     }
     attrs
@@ -4646,6 +4697,20 @@ mod tests {
     }
 
     #[test]
+    fn closure_inner_attribute_after_const_generic_return_type_is_located() {
+        let src = "#![dialect(Rust)]\nstruct Foo<const N: usize>;\nfn main() {\n    let f = || -> Foo<{3}> { #![allow(dead_code)] Foo };\n}\n";
+        let result = convert(src, true, true, Mode::Strict);
+        let found: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR5102")
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].line, 4);
+        assert_eq!(found[0].col, Some(30));
+    }
+
+    #[test]
     fn closure_inner_attribute_scanner_handles_expression_and_return_forms() {
         let cases = [
             (
@@ -4706,6 +4771,26 @@ mod tests {
             ),
             (
                 "fn main() { let f = || { let s = \"#![allow(dead_code)]\"; /* #![allow(x)] */ 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let f = || -> [u8; { 1 + 2 }] { #![allow(dead_code)] [0; 3] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Foo<Bar<{ 1 }>> { #![allow(dead_code)] Foo }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> [u8; 1 << 1] { #![allow(dead_code)] [0; 2] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Box<dyn Fn(Foo<{ 2 }>) -> u8> { #![allow(dead_code)] todo!() }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Foo<{3}> { Foo }; fn ok() { #![allow(dead_code)] } }",
                 false,
             ),
         ];
