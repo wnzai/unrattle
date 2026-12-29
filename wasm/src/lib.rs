@@ -1081,3 +1081,76 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod fixture_parity {
+    use super::*;
+
+    #[test]
+    fn checked_binding_preserves_core_files_and_diagnostics() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        for (dir, paths) in [
+            ("samples/structs_traits", &["src/main.rt"][..]),
+            (
+                "official/first_programs/word_frequency",
+                &["src/main.rt"][..],
+            ),
+            (
+                "samples/modules",
+                &[
+                    "src/main.rt",
+                    "src/report.rt",
+                    "src/geometry/mod.rt",
+                    "src/geometry/shapes.rs",
+                ][..],
+            ),
+            ("", &["contracts.rt"][..]),
+        ] {
+            let mut pairs = Vec::new();
+            let files = paths
+                .iter()
+                .map(|path| {
+                    let text = std::fs::read_to_string(root.join(dir).join(path)).unwrap();
+                    pairs.extend([path.to_string(), text.clone()]);
+                    SourceFile {
+                        path: PathBuf::from(path),
+                        text: Ok(text),
+                    }
+                })
+                .collect();
+            let directory = !dir.is_empty();
+            let migration = project::migrate(
+                Input {
+                    directory,
+                    files,
+                    build_bazel: None,
+                    package: "fixture".into(),
+                },
+                Mode::Checked,
+            );
+            assert!(migration.write, "{}", migration.report);
+            let json = migrate_json(&pairs, directory, "fixture", None, "checked").unwrap();
+            let mut expected = String::from("\"manifest\":");
+            push_json_quoted(&mut expected, &migration.manifest);
+            expected.push_str(",\"files\":[");
+            for (i, (path, rust)) in migration.files.iter().enumerate() {
+                if i > 0 {
+                    expected.push(',');
+                }
+                expected.push('[');
+                push_json_quoted(&mut expected, &slash_cow(path));
+                expected.push(',');
+                push_json_quoted(&mut expected, rust);
+                expected.push(']');
+            }
+            expected.push_str("],");
+            assert!(json.contains(&expected), "{dir}");
+            let mut entries = String::from("\"entries\":");
+            push_entries_json(&mut entries, &migration.entries);
+            assert!(json.contains(&entries), "{dir}");
+            let mut readiness = String::from("\"readiness\":");
+            push_migration_readiness_json(&mut readiness, &migration);
+            assert!(json.contains(&readiness), "{dir}");
+        }
+    }
+}

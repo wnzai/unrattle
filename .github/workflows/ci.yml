@@ -52,6 +52,7 @@ jobs:
           UNRATTLE_REQUIRE_WASM_OPT: '1'
         run: |
           cargo build --release --offline --locked
+          cargo test --manifest-path wasm/Cargo.toml --offline --locked
           sh scripts/build-wasm.sh
           node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
           python3 scripts/sw-cache.py site/playground

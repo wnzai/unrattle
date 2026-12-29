@@ -2451,9 +2451,16 @@ fn analyze_source(
                 let attrs = input.call(syn::Attribute::parse_inner)?;
                 tmp_has_no_std = attrs.iter().any(|attr| attr.path().is_ident("no_std"));
                 while !input.is_empty() {
-                    let item_start = input.span().byte_range().start;
+                    // Only contracts and main-return lowering need item byte ranges.
+                    // Resolving spans builds a character-to-byte map for Unicode files.
+                    let need_range = cfg!(target_arch = "wasm32") || has_clauses || entry;
+                    let item_start = if need_range {
+                        input.span().byte_range().start
+                    } else {
+                        0
+                    };
                     let item: syn::Item = input.parse()?;
-                    let item_end = if input.is_empty() {
+                    let item_end = if !need_range || input.is_empty() {
                         parse_input.len()
                     } else {
                         input.span().byte_range().start
@@ -2905,6 +2912,41 @@ fn analyze_source(
     }
 }
 
+fn verify_items(rust: &str, ranges: &[Range<usize>]) -> Option<String> {
+    let verify = |items: &[Range<usize>]| {
+        let error = items.iter().find_map(|range| {
+            syn::parse_str::<syn::Item>(&rust[range.clone()])
+                .err()
+                .map(|e| e.to_string())
+        });
+        proc_macro2::extra::invalidate_current_thread_spans();
+        error
+    };
+    // Independent top-level edits can be checked concurrently. Join in source
+    // order to preserve the first syntax error, even when later chunks fail first.
+    #[cfg(not(target_arch = "wasm32"))]
+    if ranges.len() >= 32 && rust.len() >= 32768 {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4);
+        if workers > 1 {
+            return std::thread::scope(|scope| {
+                let mut chunks = ranges.chunks(ranges.len().div_ceil(workers));
+                let first = chunks.next().unwrap();
+                let handles: Vec<_> = chunks
+                    .map(|chunk| scope.spawn(move || verify(chunk)))
+                    .collect();
+                let mut error = verify(first);
+                for handle in handles {
+                    error = error.or(handle.join().expect("item verification panicked"));
+                }
+                error
+            });
+        }
+    }
+    verify(ranges)
+}
+
 fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
     if analysis
         .findings
@@ -2931,25 +2973,18 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
         analysis.lines.as_ref(),
         &mut analysis.edited_item_ranges,
     );
-    if !analysis.edited_item_ranges.is_empty() {
-        let mut parse_res = None;
-        for range in &analysis.edited_item_ranges {
-            if let Err(e) = syn::parse_str::<syn::Item>(&rust[range.clone()]) {
-                parse_res = Some(e.to_string());
-                break;
+    if !analysis.edited_item_ranges.is_empty()
+        && let Some(error) = verify_items(&rust, &analysis.edited_item_ranges)
+    {
+        let owned_idx;
+        let idx = match analysis.lines.as_ref() {
+            Some(idx) => idx,
+            None => {
+                owned_idx = LineIndex::new(source);
+                &owned_idx
             }
-        }
-        proc_macro2::extra::invalidate_current_thread_spans();
-        if let Some(error) = parse_res {
-            let owned_idx;
-            let idx = match analysis.lines.as_ref() {
-                Some(idx) => idx,
-                None => {
-                    owned_idx = LineIndex::new(source);
-                    &owned_idx
-                }
-            };
-            analysis.findings.push(finding(
+        };
+        analysis.findings.push(finding(
                 source,
                 idx,
                 0,
@@ -2958,7 +2993,6 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis) -> Conversion {
                 format!("Generated Rust did not parse: {error}."),
                 Some("Inspect the lowered code around this item or report a converter bug with the minimal input.".into()),
             ));
-        }
     }
     Conversion {
         traits: analysis.traits,
@@ -5425,6 +5459,29 @@ fn main() -> u8 {
         let mut rev: Vec<usize> = (0..100).rev().collect();
         sort_by_stable(&mut rev, usize::cmp);
         assert_eq!(rev, (0..100).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn large_checked_items_keep_source_order_and_exact_unicode_locations() {
+        let mut source = String::from("#![dialect(Rust)]\r\n");
+        for i in 0..200 {
+            source.push_str(&format!(
+                "// 東京 {i}\r\npub fn 値{i}(x: u32) requires {{ x ≡ 7 }} {{ let _ = \"雪\"; x }}\r\n"
+            ));
+        }
+        let result = convert(&source, true, true, Mode::Checked);
+        assert_eq!(result.rust.matches("UnRattle requires failed").count(), 200);
+        let locations: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR2102")
+            .map(|f| (f.line, f.col))
+            .collect();
+        let expected: Vec<_> = (0..200)
+            .map(|i| (3 + i * 2, Some(18 + i.to_string().len())))
+            .collect();
+        assert_eq!(locations, expected);
+        syn::parse_file(&result.rust).unwrap();
     }
 
     #[test]

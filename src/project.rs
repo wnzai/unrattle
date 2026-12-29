@@ -1979,40 +1979,37 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             // scoped thread, so typical 50-file crates (~55 KiB) now use the
             // full worker pool instead of 2 threads.
             let workers = (1 + rest_bytes / 4_096)
-                .clamp(2, avail.min(8))
+                .clamp(2, avail.min(12))
                 .min(jobs.len());
             // Longest-processing-time-first work queue for balanced multi-core scaling
             // on skewed file sizes, re-ordered by original index for deterministic output.
             let mut indexed: Vec<(usize, SourceJob)> = jobs.into_iter().enumerate().collect();
             indexed.sort_by_key(|(_, j)| j.source.as_ref().map_or(0, String::len));
+            let job_count = indexed.len();
             let queue = std::sync::Mutex::new(indexed);
-            let job_count = queue.lock().unwrap().len();
-            let mut ordered: Vec<(usize, (PendingFile, Vec<String>))> =
-                Vec::with_capacity(job_count);
+            let drain = || {
+                let mut local = Vec::with_capacity(job_count.div_ceil(workers));
+                loop {
+                    let next = queue.lock().unwrap().pop();
+                    let Some((idx, job)) = next else { break };
+                    local.push((idx, run_job(job)));
+                }
+                local
+            };
+            // Move results directly into input order without sorting large conversion results.
+            let mut ordered: Vec<_> = (0..job_count).map(|_| None).collect();
             std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..workers)
-                    .map(|_| {
-                        let q = &queue;
-                        let f = &run_job;
-                        scope.spawn(move || {
-                            let mut local = Vec::new();
-                            loop {
-                                let next = q.lock().unwrap().pop();
-                                let Some((idx, job)) = next else {
-                                    break;
-                                };
-                                local.push((idx, f(job)));
-                            }
-                            local
-                        })
-                    })
-                    .collect();
+                let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain)).collect();
+                for (idx, result) in drain() {
+                    ordered[idx] = Some(result);
+                }
                 for handle in handles {
-                    ordered.extend(handle.join().expect("converter worker thread panicked"));
+                    for (idx, result) in handle.join().expect("converter worker thread panicked") {
+                        ordered[idx] = Some(result);
+                    }
                 }
             });
-            ordered.sort_by_key(|(idx, _)| *idx);
-            ordered.into_iter().map(|(_, res)| res).collect()
+            ordered.into_iter().map(Option::unwrap).collect()
         } else {
             jobs.into_iter().map(run_job).collect()
         }
