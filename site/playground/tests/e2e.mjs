@@ -115,6 +115,13 @@ try {
   const { requests, errors } = browser;
   const cspViolations = await attachCspGuard(browser);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.confirm = () => true;' });
+  // Sibling Playground modules may be content-hashed in a staged Pages artifact
+  // (v/zip.<hash>.js); resolve them from the module graph actually loaded.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__urModule = (name) => {
+    const re = new RegExp('/' + name + '(?:\\\\.[0-9a-f]{12})?\\\\.js$');
+    const hit = performance.getEntriesByType('resource').map((e) => e.name.split(/[?#]/)[0]).find((u) => re.test(u));
+    return hit ?? new URL('./' + name + '.js', location.href).href;
+  };` });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   const cliVersion = spawnSync(cli, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1];
   const releaseApi = 'https://api.github.com/repos/wnzai/unrattle/releases/latest';
@@ -429,7 +436,7 @@ try {
 
   // Drop a ZIP with a nested .rt subcrate and verify review item jumps to sub_lib/src/lib.rt.
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['nested_rt/BUILD.bazel', 'program_test(name = "nested_rt", deps = ["//library/std", "//tests/sub_lib"])\\n'],
@@ -448,7 +455,7 @@ try {
 
   // Drop a ZIP with circular #[path] modules and verify Playground blocks with circular diagnostic.
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['cyc/src/main.rs', 'mod a;\\nfn main() { let _ = a::X; }\\n'],
@@ -460,7 +467,7 @@ try {
   await until("document.querySelector('#status.bad') && document.getElementById('problems').textContent.includes('circular module dependency')", 'circular #[path] blocked in Playground');
   check(true, 'Playground blocks circular #[path] modules with exact diagnostic');
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['demo2/src/main.rs', 'mod inline_box {\\n    #[path = r#"nested.in"#]\\n    pub mod table;\\n}\\nfn main() { println!("{}", inline_box::table::N); }\\n'],
@@ -471,7 +478,7 @@ try {
   await until("document.querySelector('#status.ok') && document.querySelector('#out').textContent.includes('inline_box/nested.in')", 'ZIP with non-.rs #[path] inside inline mod converts cleanly');
   check(true, 'Playground discovers and converts non-.rs #[path] inside inline mod identically to CLI');
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([['demo/src/main.rs', 'fn main(){println!("archive");}']])], 'demo.zip'));
     document.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, cancelable: true }));
@@ -546,7 +553,7 @@ try {
   check(await js(`document.getElementById('input').value.includes('E2E_DRAFT_MARKER') && document.getElementById('out').textContent.includes('E2E_DRAFT_MARKER')`), 'switching back restores edited example and converts it');
 
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['ws/crate_alpha/src/main.rt', '#![dialect(Rust)]\\nfn main() { println!("ALPHA_ORIG"); }\\n'],
@@ -792,7 +799,7 @@ try {
     await send('Network.setBypassServiceWorker', { bypass: true });
     await send('Network.setCacheDisabled', { cacheDisabled: true });
     ws.addEventListener('message', failWasm);
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/pkg/unrattle_wasm_bg.wasm' }] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/unrattle_wasm_bg.*wasm' }] });
     await send('Page.navigate', { url: new URL('?lang=en', base).href });
     await until('document.readyState === "complete" && document.querySelector("#lang").value === "en" && document.querySelector("#run-example")', 'sample CTA');
     await tap('#run-example', mobile);
@@ -925,19 +932,38 @@ try {
   await send('Fetch.disable');
   ws.removeEventListener('message', onReleaseIntercept);
 
-  // Built-in examples retain edits in localStorage across switching and reload.
+  // Built-in example edits stay in this tab (sessionStorage): kept across example
+  // switches and reloads, flagged with a restrained indicator, reset in one click,
+  // and never carried into a clean navigation.
   await send('Page.navigate', { url: url + '?lang=en&example=samples/structs_traits' });
-  await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits'", 'built-in draft example');
-  await js(`(() => { const a = document.getElementById('input'); a.value += '\n// BUILTIN_LOCAL_DRAFT\n'; a.dispatchEvent(new Event('input')); })()`);
-  await until("document.querySelector('#example option[value=\\\"samples/structs_traits\\\"]')?.textContent.includes('•') && !document.getElementById('draft-banner').hidden", 'built-in modified indicator');
+  await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits' && document.getElementById('example-reset').hidden", 'built-in draft example');
+  await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// BUILTIN_LOCAL_DRAFT\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until("document.querySelector('#example option[value=\\\"samples/structs_traits\\\"]')?.textContent.endsWith(' •') && !document.getElementById('example-reset').hidden && document.getElementById('draft-banner').hidden", 'built-in modified indicator without banner noise');
+  check(await js("(() => { const b = document.getElementById('example-reset'); return b.textContent === 'Reset' && b.title.includes('this tab') && document.documentElement.scrollWidth <= innerWidth; })()"), 'built-in reset button is localized and causes no overflow');
   await js("(() => { const s = document.getElementById('example'); s.value = 'upstream/word_frequency'; s.dispatchEvent(new Event('change')); })()");
-  await until("document.querySelector('#example').value === 'upstream/word_frequency'", 'switch away from built-in draft');
+  await until("document.querySelector('#example').value === 'upstream/word_frequency' && document.getElementById('example-reset').hidden && !document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'switch away from built-in draft');
   await js("(() => { const s = document.getElementById('example'); s.value = 'samples/structs_traits'; s.dispatchEvent(new Event('change')); })()");
-  await until("document.querySelector('#example').value === 'samples/structs_traits' && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'switch back restores built-in draft');
+  await until("document.querySelector('#example').value === 'samples/structs_traits' && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT') && !document.getElementById('example-reset').hidden", 'switch back restores built-in draft');
+  check(await js("(sessionStorage.getItem('unrattle-tab-draft') || '').includes('BUILTIN_LOCAL_DRAFT') && !Object.keys(localStorage).some((k) => (localStorage.getItem(k) || '').includes('BUILTIN_LOCAL_DRAFT'))"), 'built-in draft lives in sessionStorage only');
+  await js('window.__beforeReload = true');
   await send('Page.reload');
-  await until("document.querySelector('#status.ok') && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'built-in draft survives reload');
-  await js("document.getElementById('draft-reset').click()");
-  await until("document.querySelector('#status.ok') && !document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT') && document.getElementById('draft-banner').hidden", 'reset built-in example restores pristine source');
+  await until("!window.__beforeReload && document.querySelector('#status.ok') && document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT') && !document.getElementById('example-reset').hidden", 'built-in draft survives reload');
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
+  await until("document.querySelector('#example').value === 'samples/modules' && document.querySelector('#status.ok')", 'switch to second built-in example');
+  await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// SECOND_BUILTIN_DRAFT\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await until("document.querySelector('#example option[value=\\\"samples/modules\\\"]')?.textContent.endsWith(' •')", 'second built-in draft flagged');
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/structs_traits'; s.dispatchEvent(new Event('change')); })()`);
+  await until("document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT')", 'first built-in draft still present');
+  await js("document.getElementById('example-reset').click()");
+  await until("document.querySelector('#status.ok') && !document.getElementById('input').value.includes('BUILTIN_LOCAL_DRAFT') && document.getElementById('example-reset').hidden && !document.querySelector('#example option[value=\\\"samples/structs_traits\\\"]').textContent.includes('•')", 'one-click reset restores pristine built-in source');
+  check(await js("document.querySelector('#example option[value=\\\"samples/modules\\\"]').textContent.endsWith(' •') && (sessionStorage.getItem('unrattle-tab-draft') || '').includes('SECOND_BUILTIN_DRAFT')"), 'reset leaves other built-in drafts intact');
+  await js(`(() => { const s = document.getElementById('example'); s.value = 'samples/modules'; s.dispatchEvent(new Event('change')); })()`);
+  await until("document.getElementById('input').value.includes('SECOND_BUILTIN_DRAFT')", 'second built-in draft restored');
+  await js("document.getElementById('example-reset').click()");
+  await until("document.querySelector('#status.ok') && !document.getElementById('input').value.includes('SECOND_BUILTIN_DRAFT') && !sessionStorage.getItem('unrattle-tab-draft')", 'resetting last built-in draft clears tab snapshot');
+  await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// NOT_ON_CLEAN_NAV\\n'; a.dispatchEvent(new Event('input')); })()`);
+  await send('Page.navigate', { url: url + '?lang=en&example=samples/modules' });
+  await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/modules' && !document.getElementById('input').value.includes('NOT_ON_CLEAN_NAV') && document.getElementById('example-reset').hidden && document.getElementById('draft-banner').hidden", 'clean ?example= navigation starts from pristine source');
 
   // Two tabs in the same browser profile editing the same example isolate drafts across reloads.
   await send('Page.navigate', { url: url + '?lang=en' });
@@ -1001,7 +1027,7 @@ try {
   await send('Page.navigate', { url: url + '?lang=ko' });
   await until("document.querySelector('#status.ok') && document.documentElement.lang === 'ko'", 'ko playground');
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const bytes = zip([['中文 项目/src/你好 世界.rt', '#![dialect(Rust)]\\nfn main() { println!("你好 世界"); }\\n']]);
     const transfer = new DataTransfer();
     transfer.items.add(new File([bytes], '中文 项目.zip'));
@@ -1026,7 +1052,7 @@ try {
   await send('Page.navigate', { url: url + '?lang=en' });
   await until("document.querySelector('#status.ok') && document.documentElement.lang === 'en'", 'en playground for path/problem checks');
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const bytes = zip([
       ['table_proj/src/main.rs', '#[path = "./parts/table.in"]\\nmod table;\\nfn main() { println!("{}", table::N); }\\n'],
       ['table_proj/src/parts/table.in', 'pub const N: u32 = 42;\\n'],
@@ -1037,7 +1063,7 @@ try {
   })()`);
   await until("document.querySelector('#status.ok') && document.getElementById('out').textContent.includes('pub const N: u32 = 42')", 'non-.rs #[path] ZIP converts in Playground');
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const bytes = zip([
       ['no_entry/a.rt', '#![dialect(Rust)]\\npub fn a() {}\\n'],
       ['no_entry/b.rt', '#![dialect(Rust)]\\npub fn b() {}\\n'],
@@ -1054,7 +1080,7 @@ try {
   // Exercise the picker and the mobile source/Rust panes with real conversions.
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
   const pick = expression => js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(${expression});
     const picker = document.getElementById('single');
@@ -1129,7 +1155,7 @@ try {
 
   // Item 184 i18n guard: corrupted/invalid/boundary ZIP errors stay strictly localized across all 8 languages.
   check(await js(`(async () => {
-    const { TEXT } = await import('./messages.js');
+    const { TEXT } = await import(window.__urModule('messages'));
     const langs = Object.keys(TEXT);
     const keys = ['badZip', 'unsafePath', 'pathDepth', 'caseCollision', 'zipBomb', 'emptyZip', 'noSourceFiles', 'importCancelled', 'importSummary', 'importSummarySkipped', 'importRootStripped', 'prevDiagnostic', 'nextDiagnostic', 'githubTreeTooLarge', 'readingTree', 'readingTreeBytes', 'readingTreeProgress'];
     return langs.length === 8 && langs.every((l) => keys.every((k) => typeof TEXT[l][k] === 'string' && TEXT[l][k].length > 0) && (l === 'en' || !TEXT[l].badZip.includes('Unsafe, oversized')));
@@ -1636,7 +1662,7 @@ try {
   // blockers), rule codes, category filter chips, 8-language completeness, and 320/390/1024/1440
   // light/dark zero-overflow & >=4.5:1 contrast.
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['mix/BUILD.bazel', 'program_test(name = "mix", debug_assertions = False, deps = ["//library/std"])\\n'],
@@ -1686,7 +1712,7 @@ try {
   // Drop a multi-module --checked crate and verify honest degraded runtime-only pill (UR2102).
   await js(`(() => { const r = document.querySelector('input[name=mode][value=checked]'); r.checked = true; r.dispatchEvent(new Event('change')); })()`);
   await js(`(async () => {
-    const { zip } = await import('./zip.js');
+    const { zip } = await import(window.__urModule('zip'));
     const transfer = new DataTransfer();
     transfer.items.add(new File([zip([
       ['chk/src/main.rt', '#![dialect(Rust)]\\nmod clean;\\n#[inline]\\nfn only_seven(x: u8) -> u8\\n    requires { x ≡ 7 }\\n    ensures { result ≡ 7 }\\n{ x }\\nfn main() -> u8 { u8::from(only_seven(7) != clean::SEVEN) }\\n'],

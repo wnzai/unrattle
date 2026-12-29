@@ -51,16 +51,27 @@ function isExampleModified(id, draft) {
     || Object.entries(draft.files).some(([path, text]) => base.files[path] !== text);
 }
 
-function persistExampleDrafts() {
-  // Built-in drafts belong to this tab. saveTabDraft stores all examples in
-  // sessionStorage, preserving reloads without leaking edits across tabs.
-  tabDraftDirty = true;
-  saveTabDraft();
+function exampleLabel(ex) {
+  return exampleDrafts.has(ex.id) ? `${ex.name} •` : ex.name;
 }
 
-function restoreExampleDrafts() {
-  // Drafts are restored by loadTabDraft during main() so each browser tab
-  // retains an isolated sessionStorage snapshot.
+function refreshExampleLabels() {
+  for (const opt of $('example')?.options ?? []) {
+    const ex = opt.value && EXAMPLES.find((e) => e.id === opt.value);
+    if (ex) opt.textContent = exampleLabel(ex);
+  }
+  renderExampleReset();
+}
+
+// Restrained per-example indicator: a `•` in the picker plus a compact Reset
+// button that only appears while the current built-in example has edits.
+function renderExampleReset() {
+  const btn = $('example-reset');
+  if (!btn) return;
+  btn.hidden = !(state.example && exampleDrafts.has(state.example));
+  const hint = t().draftModified || TEXT.en.draftModified;
+  btn.title = hint;
+  btn.setAttribute('aria-label', `${t().draftReset || TEXT.en.draftReset}: ${hint}`);
 }
 
 function safeArchiveRoot(name) {
@@ -114,12 +125,7 @@ function renderDraftBanner() {
   if (!banner) return;
   const isWarn = draftBannerMode === 'cap' || draftBannerMode === 'quota';
   banner.classList.toggle('warn', isWarn);
-  if (state.example && exampleDrafts.has(state.example) && !isWarn) {
-    if ($('draft-message')) $('draft-message').textContent = t().draftModified || TEXT.en.draftModified;
-    if ($('draft-reset')) $('draft-reset').hidden = false;
-    if ($('draft-save')) $('draft-save').hidden = false;
-    banner.hidden = false;
-  } else if (draftBannerMode === 'restored') {
+  if (draftBannerMode === 'restored') {
     if ($('draft-message')) $('draft-message').textContent = t().draftRestored;
     if ($('draft-reset')) $('draft-reset').hidden = false;
     if ($('draft-save')) $('draft-save').hidden = true;
@@ -353,10 +359,10 @@ function cancelPendingConvert() {
 function saveExampleDraft() {
   if (!state.example) return;
   const draft = { files: { ...state.files }, current: state.current };
+  const was = exampleDrafts.has(state.example);
   if (isExampleModified(state.example, draft)) exampleDrafts.set(state.example, draft);
   else exampleDrafts.delete(state.example);
-  persistExampleDrafts();
-  renderDraftBanner();
+  if (was !== exampleDrafts.has(state.example)) refreshExampleLabels();
 }
 
 function syncModeLabels() {
@@ -1094,10 +1100,10 @@ function fillExamples() {
   const sections = new Map();
   for (const ex of EXAMPLES) {
     if (!sections.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; sections.set(ex.group, g); select.append(g); }
-    const label = exampleDrafts.has(ex.id) ? `${ex.name} •` : ex.name;
-    sections.get(ex.group).append(new Option(label, ex.id));
+    sections.get(ex.group).append(new Option(exampleLabel(ex), ex.id));
   }
   select.value = state.example ?? '';
+  renderExampleReset();
 }
 function loadFiles(files, current) {
   state.files = { ...files };
@@ -1206,12 +1212,18 @@ function loadExample(id) {
   convert();
 }
 
+// One-click reset for the current built-in example. Other examples' edits and
+// any imported draft stay in this tab; once nothing is left the tab snapshot
+// is dropped so a later reload starts clean.
 function resetExample(id) {
-  if (!id) return;
   exampleDrafts.delete(id);
-  persistExampleDrafts();
   loadExample(id);
-  persistExampleDrafts();
+  if (exampleDrafts.size || importedDraft?.dirty) {
+    tabDraftDirty = true;
+    saveTabDraft();
+  } else {
+    clearTabDraft();
+  }
 }
 function loadImportedDraft() {
   if (!importedDraft) return;
@@ -1599,7 +1611,6 @@ async function main() {
       statusEl: $('update-status'),
     },
   });
-  restoreExampleDrafts();
   languageMenu((lang) => { state.lang = lang; applyLanguage(); });
   const wantImport = !android && location.hash === '#import';
   if (!android && !wantImport && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
@@ -1681,18 +1692,16 @@ async function main() {
   enableImports();
   $('draft-reset')?.addEventListener('click', () => {
     const targetId = state.example;
-    if (targetId) {
-      resetExample(targetId);
-      return;
-    }
     exampleDrafts.clear();
-    persistExampleDrafts();
     importedDraft = null;
     clearTabDraft();
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const fallback = param === 'word_frequency' ? 'upstream/word_frequency'
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
     loadExample(targetId ?? fallback);
+  });
+  $('example-reset')?.addEventListener('click', () => {
+    if (state.example) resetExample(state.example);
   });
   $('draft-save')?.addEventListener('click', saveSourceZip);
   $('draft-dismiss')?.addEventListener('click', () => {
