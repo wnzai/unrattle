@@ -1773,6 +1773,20 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
         }
     }
 
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        // A macro_rules! binding normally ends at the closing module brace.
+        // #[macro_use] extends its textual scope into the enclosing module.
+        let saved = self.local_macros.len();
+        visit::visit_item_mod(self, module);
+        if !module
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("macro_use"))
+        {
+            self.local_macros.truncate(saved);
+        }
+    }
+
     fn visit_block(&mut self, block: &'ast syn::Block) {
         let saved = self.local_macros.len();
         visit::visit_block(self, block);
@@ -1796,6 +1810,26 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
                 "std" | "core" | "alloc"
             )
         {
+            return;
+        }
+        if name.ident == "matches" {
+            // matches!(value, pattern [if guard] [,]) has two expression
+            // positions. Parsing the pattern also handles nested commas and
+            // or-patterns without treating their tokens as operands.
+            let parse = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                let value = input.parse::<syn::Expr>()?;
+                input.parse::<syn::Token![,]>()?;
+                self.visit_expr(&value);
+                syn::Pat::parse_multi_with_leading_vert(input)?;
+                if input.peek(syn::Token![if]) {
+                    input.parse::<syn::Token![if]>()?;
+                    let guard = input.parse::<syn::Expr>()?;
+                    self.visit_expr(&guard);
+                }
+                input.parse::<Option<syn::Token![,]>>()?;
+                Ok(())
+            };
+            let _ = parse.parse2(mac.tokens.clone());
             return;
         }
         if name.ident == "vec" {
@@ -1834,7 +1868,6 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
                 | "debug_assert_eq"
                 | "debug_assert_ne"
                 | "dbg"
-                | "matches"
                 | "concat"
                 | "todo"
                 | "unreachable"

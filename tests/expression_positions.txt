@@ -116,3 +116,20 @@ S let _ = (unsafe @1 },);
 S let _ = [const @1 }];
 S let _ = [1; { @1 } }];
 S let _ = (|| -> () { @ } })();
+# matches! parses a scrutinee, a pattern and an optional guard.
+G let _ = matches!(@1 }, n if n > 0);
+G let _ = std::matches!(@Some(1) }, Some(n) if n > 0);
+G let _ = core::matches!((1,2), (x,y) if @x < y },);
+G let _ = ::core::matches!(Some(1), Some(n) if n == @1 });
+G let _ = matches!(1, | 0 | 1 if @true });
+S let _ = matches!(1, n if @n }.clone() > 0);
+S macro_rules! pat_only { ($($t:tt)*) => { _ } } let _ = matches!(1, pat_only!(@1 }));
+# A token consumer can discard the whole block. Do not infer its expansion.
+S macro_rules! ignore { ($($t:tt)*) => {} } ignore!(@1 });
+G mod a { macro_rules! println { ($($a:tt)*) => {} } } println!("{}", @1 });
+G mod a { mod b { macro_rules! println { ($($a:tt)*) => {} } } fn outer() { println!("{}", @1 }); } }
+G fn local() { macro_rules! println { ($($a:tt)*) => {} } } println!("{}", @1 });
+G { macro_rules! println { ($($a:tt)*) => {} } } println!("{}", @1 });
+S #[macro_use] mod a { macro_rules! println { ($($a:tt)*) => {} } } println!("{}", @1 });
+S macro_rules! matches { ($($a:tt)*) => { true } } let _ = matches!(@1 }, n if n > 0);
+S mod a { macro_rules! println { ($($a:tt)*) => {} } fn f() { println!("{}", @1 }); } }
