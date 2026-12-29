@@ -173,6 +173,114 @@ try {
   await page.locator('#example').selectOption('samples/structs_traits');
   assert.equal(await page.locator('#input').inputValue(), draft);
   console.log('ok - GitHub subdirectory cancellation aborts the request and retry preserves the prior draft');
+  await context.close();
+
+  // QA run 43, item 2: an edited imported .rt stays on its own "Imported draft"
+  // entry. Switching to a built-in example and then to the built-in
+  // word_frequency shows that example's pristine source; choosing the imported
+  // entry again restores the edit, and it survives a reload.
+  {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 900 } });
+    const p = await ctx.newPage();
+    await p.goto(playground);
+    await p.waitForSelector('#status.ok');
+    await p.locator('#single').setInputFiles({ name: 'main.rt', mimeType: 'text/plain', buffer: Buffer.from('#![dialect(Rust)]\nfn main() { println!("QA_IMPORTED_ORIGINAL"); }\n') });
+    await p.waitForFunction(() => document.querySelector('#example').value === '' && document.querySelector('#out').textContent.includes('QA_IMPORTED_ORIGINAL'));
+    await p.evaluate(() => { const a = document.querySelector('#input'); a.value = a.value.replace('QA_IMPORTED_ORIGINAL', 'QA_IMPORTED_EDITED'); a.dispatchEvent(new Event('input')); });
+    await p.waitForFunction(() => document.querySelector('#out').textContent.includes('QA_IMPORTED_EDITED'));
+    await p.locator('#example').selectOption('samples/structs_traits');
+    await p.waitForFunction(() => document.querySelector('#example').value === 'samples/structs_traits' && document.querySelector('#status.ok'));
+    await p.locator('#example').selectOption('upstream/word_frequency');
+    await p.waitForFunction(() => document.querySelector('#example').value === 'upstream/word_frequency' && document.querySelector('#status.ok'));
+    assert.ok(!(await p.locator('#input').inputValue()).includes('QA_IMPORTED'), 'built-in word_frequency shows its own source');
+    assert.match(await p.locator('#example option[value=""]').textContent(), /main\.rt/);
+    await p.reload();
+    await p.waitForSelector('#status.ok');
+    await p.locator('#example').selectOption('');
+    await p.waitForFunction(() => document.querySelector('#input').value.includes('QA_IMPORTED_EDITED') && document.querySelector('#out').textContent.includes('QA_IMPORTED_EDITED'));
+    console.log('ok - edited import survives switching to built-in examples and word_frequency, and a reload, on its Imported draft entry');
+    await ctx.close();
+  }
+
+  // QA run 43, item 3a: a WASM download that breaks mid-transfer can still end
+  // as a complete 200 with a short body. With the Service Worker enabled, that
+  // truncated module must not be installed into the offline cache, otherwise
+  // "Retry conversion" is answered from the cache and can never recover.
+  if (engine === 'chromium') {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+    let truncate = true;
+    // context.route also sees Service Worker fetches in Chromium.
+    await ctx.route(/unrattle_wasm_bg(?:\.[0-9a-f]{12})?\.wasm/, async (route) => {
+      if (!truncate) return route.continue();
+      const response = await route.fetch();
+      const body = await response.body();
+      await route.fulfill({ response, body: body.subarray(0, body.length >> 1) });
+    });
+    const p = await ctx.newPage();
+    await p.goto(playground);
+    await p.waitForFunction((message) => document.querySelector('#status.bad')?.textContent === message && !document.querySelector('#recovery').hidden, FIRST.en.failed);
+    // Wait until the Service Worker install attempt has settled. register()
+    // returns the in-flight registration; its worker ends as 'redundant' when
+    // install rejects the truncated module (which also deletes its cache), or
+    // 'activated' if it was wrongly accepted (caught by the cache check below).
+    const swState = await p.evaluate(async () => {
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      const worker = reg.installing || reg.waiting || reg.active;
+      if (!worker) return 'none';
+      while (!['activated', 'redundant'].includes(worker.state)) {
+        await new Promise((resolve) => worker.addEventListener('statechange', resolve, { once: true }));
+      }
+      return worker.state;
+    });
+    assert.equal(swState, 'redundant', 'Service Worker refuses to install a truncated WASM');
+    assert.equal(await p.evaluate(async () => {
+      for (const key of await caches.keys()) {
+        for (const request of await (await caches.open(key)).keys()) {
+          if (/\.wasm$/.test(new URL(request.url).pathname)) {
+            const bytes = await (await caches.match(request)).arrayBuffer();
+            if (!WebAssembly.validate(bytes)) return request.url;
+          }
+        }
+      }
+      return null;
+    }), null, 'no truncated WASM in the offline cache');
+    await p.locator('#tab-source').click();
+    await p.locator('#input').fill(draft);
+    truncate = false;
+    await p.locator('#retry').click();
+    await p.waitForSelector('#status.ok');
+    assert.equal(await p.locator('#input').inputValue(), draft);
+    assert.equal(await p.locator('#recovery').isHidden(), true);
+    console.log('ok - truncated mid-transfer WASM with Service Worker shows Retry, is not cached, and retry recovers with the draft');
+    await ctx.close();
+  }
+
+  // QA run 43, item 3b: the network drops while the Playground module itself
+  // is downloading. No Playground code runs, so boot.js must still show the
+  // localized failure notice and a Retry that recovers without losing the draft.
+  {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 320, height: 900 } });
+    const p = await ctx.newPage();
+    await p.goto(playground);
+    await p.waitForSelector('#status.ok');
+    await p.locator('#tab-source').click();
+    await p.locator('#input').fill(draft);
+    await p.waitForFunction(() => (sessionStorage.getItem('unrattle-tab-draft') || '').includes('RESILIENCE_DRAFT'));
+    const moduleUrl = /\/playground\/(?:v\/)?playground(?:\.[0-9a-f]{12})?\.js(?:\?|$)/;
+    await p.route(moduleUrl, (route) => route.abort('internetdisconnected'));
+    await p.reload();
+    await p.waitForFunction((message) => document.querySelector('#status.bad')?.textContent === message && !document.querySelector('#recovery').hidden, FIRST.en.failed);
+    assert.equal(await p.locator('#retry').textContent(), FIRST.en.retry);
+    await noOverflow(p, 'module load failure at 320px');
+    await contrast(p, ['#status', '#retry']);
+    await p.unroute(moduleUrl);
+    await p.locator('#retry').click();
+    await p.waitForSelector('#status.ok');
+    assert.equal(await p.locator('#input').inputValue(), draft);
+    assert.match(await p.locator('#out').textContent(), /RESILIENCE_DRAFT/);
+    console.log('ok - Playground module failing mid-load shows localized Retry, and retry recovers with the draft');
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
