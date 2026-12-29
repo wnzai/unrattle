@@ -26,6 +26,8 @@ jobs:
           python3 scripts/sync-release-sizes.py --check
           python3 scripts/sync-release-sizes.py --self-test
           python3 scripts/merge-sha256sums.py --self-test
+      - name: Playground locale strings stay in sync
+        run: node site/playground/tests/messages-sanity.mjs
       - name: Test (offline, vendored dependencies)
         run: cargo test --offline --locked
 
