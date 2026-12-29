@@ -1662,13 +1662,14 @@ impl ClosureHeader {
     }
 }
 
-/// rustc gates inner attributes on blocks in expression position. A bare
-/// statement block and function arguments can carry stable inner attributes.
-/// Inspect direct operands only; syn keeps macro token trees opaque.
+/// rustc checks expression attributes by default, except at statement and
+/// list boundaries. Exempt only the direct child, so nested operands still
+/// pass through the gate (for example, f(block) vs f((block))).
 #[derive(Default)]
 struct ExpressionAttributes {
     offsets: Vec<usize>,
     closures: Vec<usize>,
+    local_macros: Vec<proc_macro2::Ident>,
     // syn parses async/try bodies as plain Blocks without inner attributes.
     masked: Vec<(usize, usize)>,
 }
@@ -1710,72 +1711,143 @@ impl ExpressionAttributes {
 }
 
 impl<'ast> Visit<'ast> for ExpressionAttributes {
-    fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
-        self.operand(&item.expr);
-        visit::visit_item_const(self, item);
-    }
-
-    fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
-        self.operand(&item.expr);
-        visit::visit_item_static(self, item);
-    }
-
-    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
-        self.operand(&field.expr);
-        visit::visit_field_value(self, field);
-    }
-
-    fn visit_local_init(&mut self, init: &'ast syn::LocalInit) {
-        self.operand(&init.expr);
-        visit::visit_local_init(self, init);
-    }
-
-    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
-        self.operand(&arm.body);
-        visit::visit_arm(self, arm);
+    fn visit_stmt(&mut self, stmt: &'ast syn::Stmt) {
+        if let syn::Stmt::Expr(expr, _) = stmt {
+            visit::visit_expr(self, expr);
+        } else {
+            visit::visit_stmt(self, stmt);
+        }
     }
 
     fn visit_expr(&mut self, expr: &'ast syn::Expr) {
-        use syn::Expr;
-        match expr {
-            Expr::Closure(e) => {
-                let first = self.offsets.len();
-                self.operand(&e.body);
-                self.closures.extend(self.offsets.drain(first..));
-            }
-            Expr::Cast(e) => self.operand(&e.expr),
-            Expr::Try(e) => self.operand(&e.expr),
-            Expr::Field(e) => self.operand(&e.base),
-            Expr::Repeat(e) => {
-                self.operand(&e.expr);
-                self.operand(&e.len);
-            }
-            Expr::Range(e) => {
-                for value in [&e.start, &e.end].into_iter().flatten() {
-                    self.operand(value);
-                }
-            }
-            Expr::Paren(e) => self.operand(&e.expr),
-            Expr::Assign(e) => self.operand(&e.right),
-            Expr::Binary(e) => {
-                self.operand(&e.left);
-                self.operand(&e.right);
-            }
-            Expr::Reference(e) => self.operand(&e.expr),
-            Expr::Unary(e) => self.operand(&e.expr),
-            Expr::Return(e) => {
-                if let Some(value) = &e.expr {
-                    self.operand(value);
-                }
-            }
-            Expr::Break(e) => {
-                if let Some(value) = &e.expr {
-                    self.operand(value);
-                }
-            }
-            _ => {}
-        }
+        self.operand(expr);
         visit::visit_expr(self, expr);
+    }
+
+    fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
+        let first = self.offsets.len();
+        self.operand(&closure.body);
+        self.closures.extend(self.offsets.drain(first..));
+        // Visit parameter and return types as well as nested statements.
+        for arg in &closure.inputs {
+            self.visit_pat(arg);
+        }
+        self.visit_return_type(&closure.output);
+        visit::visit_expr(self, &closure.body);
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        self.visit_expr(&call.func);
+        for arg in &call.args {
+            visit::visit_expr(self, arg);
+        }
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        visit::visit_expr(self, &call.receiver);
+        if let Some(args) = &call.turbofish {
+            self.visit_angle_bracketed_generic_arguments(args);
+        }
+        for arg in &call.args {
+            visit::visit_expr(self, arg);
+        }
+    }
+
+    fn visit_expr_array(&mut self, array: &'ast syn::ExprArray) {
+        for elem in &array.elems {
+            visit::visit_expr(self, elem);
+        }
+    }
+
+    fn visit_expr_tuple(&mut self, tuple: &'ast syn::ExprTuple) {
+        for elem in &tuple.elems {
+            visit::visit_expr(self, elem);
+        }
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if item.mac.path.is_ident("macro_rules")
+            && let Some(name) = &item.ident
+        {
+            self.local_macros.push(name.clone());
+        }
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let saved = self.local_macros.len();
+        visit::visit_block(self, block);
+        self.local_macros.truncate(saved);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        use syn::parse::Parser;
+        // Only macros known to parse their inputs as expression fragments.
+        // Arbitrary token consumers (including stringify! and macro_rules!)
+        // can discard the block entirely. Keep them opaque.
+        let Some(name) = mac.path.segments.last() else {
+            return;
+        };
+        if mac.path.segments.len() == 1 && self.local_macros.contains(&name.ident) {
+            return;
+        }
+        if mac.path.segments.len() > 1
+            && !matches!(
+                mac.path.segments[0].ident.to_string().as_str(),
+                "std" | "core" | "alloc"
+            )
+        {
+            return;
+        }
+        if name.ident == "vec" {
+            // vec! expands into an array or a function call. Direct elements
+            // are exempt in both cases, but their operands are still gated.
+            let parse = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                while !input.is_empty() {
+                    let value = input.parse::<syn::Expr>()?;
+                    visit::visit_expr(self, &value);
+                    if input.peek(syn::Token![;]) {
+                        input.parse::<syn::Token![;]>()?;
+                    } else if !input.is_empty() {
+                        input.parse::<syn::Token![,]>()?;
+                    }
+                }
+                Ok(())
+            };
+            let _ = parse.parse2(mac.tokens.clone());
+            return;
+        }
+        if !matches!(
+            name.ident.to_string().as_str(),
+            "print"
+                | "println"
+                | "eprint"
+                | "eprintln"
+                | "format"
+                | "format_args"
+                | "write"
+                | "writeln"
+                | "panic"
+                | "assert"
+                | "assert_eq"
+                | "assert_ne"
+                | "debug_assert"
+                | "debug_assert_eq"
+                | "debug_assert_ne"
+                | "dbg"
+                | "matches"
+                | "concat"
+                | "todo"
+                | "unreachable"
+                | "unimplemented"
+        ) {
+            return;
+        }
+        let args = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        if let Ok(values) = args.parse2(mac.tokens.clone()) {
+            for value in &values {
+                self.visit_expr(value);
+            }
+        }
     }
 }
 
@@ -1793,6 +1865,7 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
     // own header, so it cannot clobber the outer closure's return type; once it
     // ends, the outer header resumes with the same token.
     let mut headers: Vec<ClosureHeader> = Vec::new();
+    let mut suspended_params = Vec::new();
     let mut closure_bodies = Vec::new();
     let mut item_fn_pending = false;
     let mut item_fn_bodies = Vec::new();
@@ -1835,7 +1908,28 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
         let closes_params = kind == TokenKind::Or
             && before.in_closure_params
             && before.delim_depth == before.closure_param_delim;
+        // Nested types can contain array semicolons, const expressions and
+        // even more closures. Suspend the outer parameter list for the entire
+        // delimiter pair so only its own closing pipe ends it.
+        if before.in_closure_params
+            && matches!(
+                kind,
+                TokenKind::OpenBrace | TokenKind::OpenParen | TokenKind::OpenBracket
+            )
+        {
+            suspended_params.push((before.delim_depth, before.closure_param_delim));
+        }
         depth.observe(source, kind, start, end);
+        if matches!(
+            kind,
+            TokenKind::CloseBrace | TokenKind::CloseParen | TokenKind::CloseBracket
+        ) && let Some(&(level, param_depth)) = suspended_params.last()
+            && level == depth.s.delim_depth
+        {
+            suspended_params.pop();
+            depth.s.in_closure_params = true;
+            depth.s.closure_param_delim = param_depth;
+        }
         if kind == TokenKind::Ident && &source[start..end] == "fn" {
             item_fn_pending = true;
         }

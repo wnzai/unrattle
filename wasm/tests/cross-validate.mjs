@@ -371,6 +371,21 @@ try {
   addDir('attr_extern_crate_dyn_async_reject', {
     'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
+  // Shared with the native rustc oracle. Reject each gated operand even
+  // if the CLI and WASM agree on an incorrect success result.
+  const positions = fs.readFileSync(new URL('../../tests/expression_positions.txt', import.meta.url), 'utf8');
+  for (const [index, row] of positions.split(/\r?\n/).entries()) {
+    if (!row || row.startsWith('#')) continue;
+    const gated = row.startsWith('G ');
+    // Unsafe is separately blocked by the converter even in legal positions.
+    const write = !gated && !row.includes('unsafe ');
+    const body = row.slice(2).replace('@', '{\n  # /* gap */ ![allow(unused)] ');
+    addFile(`expression_pos_${index}.rt`, `#![dialect(Rust)]\nfn main() { ${body} }\n`, {
+      expectWrite: { strict: write, checked: write },
+      expressionGate: gated,
+    });
+  }
+
   addFile('async_block_attribute_reject.rt', '#![dialect(Rust)]\nfn main() { let _ = async move { #![allow(unused)] }; }\n', {
     expectWrite: { strict: false, checked: false },
     expectMsg: 'Inner attributes on block expressions',
@@ -471,6 +486,12 @@ try {
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
+      }
+      if (tc.expressionGate !== undefined) {
+        const hits = result.entries.filter((entry) => entry.code === 'UR5102');
+        if (hits.length !== Number(tc.expressionGate) || hits.some(e => e.line !== 3 || e.col !== 3)) {
+          problems.push(`unexpected UR5102 source locations: ${JSON.stringify(hits)}`);
+        }
       }
       if (tc.expectMsg && !result.entries.some((e) => e.message.includes(tc.expectMsg))) {
         problems.push(`expected entry containing ${JSON.stringify(tc.expectMsg)}`);

@@ -69,52 +69,82 @@ fn block_positions_follow_rustc_expression_gate() {
                 }
             )
         );
-        let mut child = Command::new("rustc")
-            .args([
-                "--edition=2024",
-                "--emit=metadata",
-                "--error-format=json",
-                "-o",
-                "-",
-                "-",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(src.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        let gated = stderr
-            .lines()
-            .any(|line| line.contains("E0658") && line.contains("attributes on expressions"));
-        assert!(
-            output.status.success()
-                || gated
-                || stderr.contains("inner attribute is not permitted")
-                || stderr.contains("try_blocks"),
-            "{body}: {stderr}"
-        );
-        let result = convert(&src, false, true, Mode::Strict);
-        if stderr.contains("inner attribute is not permitted") {
-            assert!(result.findings.iter().any(|f| f.code == "UR3208"), "{body}");
+        compare(&src, body, None);
+    }
+}
+
+#[test]
+fn expression_operands_match_rustc() {
+    for line in include_str!("expression_positions.txt").lines() {
+        if line.starts_with('#') || line.is_empty() {
+            continue;
         }
-        let positions: Vec<_> = result
-            .findings
-            .iter()
-            .filter(|f| f.code == "UR5102")
-            .map(|f| (f.line, f.col))
-            .collect();
-        assert_eq!(
-            positions,
-            if gated { vec![(2, Some(3))] } else { vec![] },
-            "{body}"
+        let (kind, body) = line.split_once(' ').unwrap();
+        let src = format!(
+            "fn main() {{ {} }}",
+            body.replace('@', "{\n  # /* gap */ ![allow(unused)] ")
+        );
+        compare(&src, body, Some(kind == "G"));
+    }
+}
+
+fn compare(src: &str, body: &str, expected: Option<bool>) {
+    let mut child = Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--emit=metadata",
+            "--error-format=json",
+            "-o",
+            "-",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(src.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let gate = stderr
+        .lines()
+        .find(|line| line.contains("E0658") && line.contains("attributes on expressions"));
+    let gated = gate.is_some();
+    if let Some(diagnostic) = gate {
+        assert!(
+            diagnostic.contains(r#""line_start":2,"line_end":2,"column_start":3,"#),
+            "{body}: {diagnostic}"
         );
     }
+    assert!(
+        output.status.success()
+            || gated
+            || stderr.contains("inner attribute is not permitted")
+            || stderr.contains("try_blocks"),
+        "{body}: {stderr}"
+    );
+    if let Some(expected) = expected {
+        assert!(output.status.success() || gated, "{body}: {stderr}");
+        assert_eq!(gated, expected, "{body}: {stderr}");
+    }
+    let result = convert(src, false, true, Mode::Strict);
+    if stderr.contains("inner attribute is not permitted") {
+        assert!(result.findings.iter().any(|f| f.code == "UR3208"), "{body}");
+    }
+    let positions: Vec<_> = result
+        .findings
+        .iter()
+        .filter(|f| f.code == "UR5102")
+        .map(|f| (f.line, f.col))
+        .collect();
+    assert_eq!(
+        positions,
+        if gated { vec![(2, Some(3))] } else { vec![] },
+        "{body}"
+    );
 }
