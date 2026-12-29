@@ -219,11 +219,20 @@ try {
     const p = await ctx.newPage();
     await p.goto(playground);
     await p.waitForFunction((message) => document.querySelector('#status.bad')?.textContent === message && !document.querySelector('#recovery').hidden, FIRST.en.failed);
-    // Let the Service Worker install attempt finish (it must reject the module).
-    await p.waitForFunction(async () => {
-      const reg = await navigator.serviceWorker.getRegistration();
-      return !reg || (!reg.installing && !reg.waiting);
-    }, null, { timeout: 15_000 });
+    // Wait until the Service Worker install attempt has settled. register()
+    // returns the in-flight registration; its worker ends as 'redundant' when
+    // install rejects the truncated module (which also deletes its cache), or
+    // 'activated' if it was wrongly accepted (caught by the cache check below).
+    const swState = await p.evaluate(async () => {
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      const worker = reg.installing || reg.waiting || reg.active;
+      if (!worker) return 'none';
+      while (!['activated', 'redundant'].includes(worker.state)) {
+        await new Promise((resolve) => worker.addEventListener('statechange', resolve, { once: true }));
+      }
+      return worker.state;
+    });
+    assert.equal(swState, 'redundant', 'Service Worker refuses to install a truncated WASM');
     assert.equal(await p.evaluate(async () => {
       for (const key of await caches.keys()) {
         for (const request of await (await caches.open(key)).keys()) {
