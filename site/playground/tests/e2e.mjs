@@ -224,7 +224,8 @@ try {
   check((await js(`document.getElementById('problems').textContent`)).includes('contract.rt:3') , 'problem list names file and line');
   check(await js(`document.getElementById('readiness-pct').textContent.includes('0%') && document.getElementById('readiness-blockers').textContent.includes('2') && document.getElementById('readiness-fill').style.width === '0%'`), 'blocked contract shows 0% ready, progress bar, and 2 blockers in readiness strip');
   await checkContrast(['#readiness-pct', '#readiness-blockers', '#readiness-reviews', '#export-report', '#problems .entry-jump'], 'readiness pills and diagnostic jump indicators');
-  await js(`document.querySelectorAll('#problems li')[1].click()`);
+  check(await js(`document.querySelectorAll('#problems li')[1].querySelector('button.entry-jump').getAttribute('aria-label').endsWith('contract.rt:5:5')`), 'source button announces exact diagnostic position');
+  await js(`document.querySelectorAll('#problems li')[1].querySelector('button.entry-jump').click()`);
   await until(`document.querySelector('#highlight .ln.jump-target')?.dataset.line === '5'`, 'jump to blocked line 5');
   check(await js(`document.querySelector('#highlight .ln.jump-target .col-target')?.dataset.col === '5'`), 'clicking blocker highlights exact column token (col 5) in source editor');
   check(await js(`!document.getElementById('source-jump-bar').hidden && document.getElementById('source-jump-bar').textContent.includes('contract.rt:5:5') && document.getElementById('source-jump-bar').textContent.includes('assert!')`), 'active source jump bar shows file:line:col and actionable fix guidance');
@@ -369,6 +370,18 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: url + '?lang=en' });
   await until(`document.getElementById('status').classList.contains('ok')`, 'return to English Playground');
+
+  const blockSource = '#![dialect(Rust)]\nfn main() { let _ = {\n  #![allow(unused)] 1 }; }';
+  await js(`(() => { const input = document.getElementById('input'); input.value = ${JSON.stringify(blockSource)}; input.dispatchEvent(new Event('input')); })()`);
+  const jumpButton = `document.querySelector('#problems li[data-code="UR5102"] button.entry-jump')`;
+  await until(jumpButton, 'expression diagnostic provides a source button');
+  for (const [key, code] of [['Enter', 13], [' ', 32]]) {
+    await js(`document.getElementById('input').setSelectionRange(0, 0); ${jumpButton}.focus()`);
+    for (const type of ['keyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, key, code: code === 13 ? 'Enter' : 'Space', windowsVirtualKeyCode: code, text: type === 'keyDown' ? (code === 13 ? '\r' : ' ') : '' });
+    }
+    await until(`document.querySelector('#highlight .jump-target .col-target')?.dataset.col === '3' && document.getElementById('input').selectionStart === ${blockSource.lastIndexOf('#')}`, 'keyboard jumps to block attribute with key code ' + code);
+  }
 
   // Live editing: fixing the code clears the highlight.
   await js(`(() => { const a = document.getElementById('input'); a.value = '#![dialect(Rust)]\\nfn main() { println!("hi"); }\\n'; a.dispatchEvent(new Event('input')); })()`);

@@ -1662,6 +1662,228 @@ impl ClosureHeader {
     }
 }
 
+/// rustc checks expression attributes by default, except at statement and
+/// list boundaries. Exempt only the direct child, so nested operands still
+/// pass through the gate (for example, f(block) vs f((block))).
+#[derive(Default)]
+struct ExpressionAttributes {
+    offsets: Vec<usize>,
+    closures: Vec<usize>,
+    local_macros: Vec<proc_macro2::Ident>,
+    // syn parses async/try bodies as plain Blocks without inner attributes.
+    masked: Vec<(usize, usize)>,
+}
+
+impl ExpressionAttributes {
+    fn operand(&mut self, expr: &syn::Expr) {
+        let plain_body = match expr {
+            syn::Expr::Async(e) => Some(&e.block),
+            syn::Expr::TryBlock(e) => Some(&e.block),
+            syn::Expr::Block(e) if !self.masked.is_empty() => Some(&e.block),
+            _ => None,
+        };
+        if let Some(block) = plain_body {
+            let open = block.brace_token.span.open().byte_range().start;
+            let first = self.masked.partition_point(|&(pos, _)| pos < open);
+            for &(_, offset) in self.masked[first..]
+                .iter()
+                .take_while(|&&(pos, _)| pos == open)
+            {
+                self.offsets.push(offset);
+            }
+        }
+        let attrs = match expr {
+            syn::Expr::Block(block) => &block.attrs,
+            syn::Expr::Unsafe(e) => &e.attrs,
+            syn::Expr::Const(e) => &e.attrs,
+            syn::Expr::Loop(body) => &body.attrs,
+            syn::Expr::While(body) => &body.attrs,
+            syn::Expr::ForLoop(body) => &body.attrs,
+            syn::Expr::Match(body) => &body.attrs,
+            _ => return,
+        };
+        for attr in attrs {
+            if matches!(attr.style, syn::AttrStyle::Inner(_)) {
+                self.offsets.push(attr.pound_token.span.byte_range().start);
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for ExpressionAttributes {
+    fn visit_stmt(&mut self, stmt: &'ast syn::Stmt) {
+        if let syn::Stmt::Expr(expr, _) = stmt {
+            visit::visit_expr(self, expr);
+        } else {
+            visit::visit_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast syn::Expr) {
+        self.operand(expr);
+        visit::visit_expr(self, expr);
+    }
+
+    fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
+        let first = self.offsets.len();
+        self.operand(&closure.body);
+        self.closures.extend(self.offsets.drain(first..));
+        // Visit parameter and return types as well as nested statements.
+        for arg in &closure.inputs {
+            self.visit_pat(arg);
+        }
+        self.visit_return_type(&closure.output);
+        visit::visit_expr(self, &closure.body);
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        self.visit_expr(&call.func);
+        for arg in &call.args {
+            visit::visit_expr(self, arg);
+        }
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        visit::visit_expr(self, &call.receiver);
+        if let Some(args) = &call.turbofish {
+            self.visit_angle_bracketed_generic_arguments(args);
+        }
+        for arg in &call.args {
+            visit::visit_expr(self, arg);
+        }
+    }
+
+    fn visit_expr_array(&mut self, array: &'ast syn::ExprArray) {
+        for elem in &array.elems {
+            visit::visit_expr(self, elem);
+        }
+    }
+
+    fn visit_expr_tuple(&mut self, tuple: &'ast syn::ExprTuple) {
+        for elem in &tuple.elems {
+            visit::visit_expr(self, elem);
+        }
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if item.mac.path.is_ident("macro_rules")
+            && let Some(name) = &item.ident
+        {
+            self.local_macros.push(name.clone());
+        }
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        // A macro_rules! binding normally ends at the closing module brace.
+        // #[macro_use] extends its textual scope into the enclosing module.
+        let saved = self.local_macros.len();
+        visit::visit_item_mod(self, module);
+        if !module
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("macro_use"))
+        {
+            self.local_macros.truncate(saved);
+        }
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let saved = self.local_macros.len();
+        visit::visit_block(self, block);
+        self.local_macros.truncate(saved);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        use syn::parse::Parser;
+        // Only macros known to parse their inputs as expression fragments.
+        // Arbitrary token consumers (including stringify! and macro_rules!)
+        // can discard the block entirely. Keep them opaque.
+        let Some(name) = mac.path.segments.last() else {
+            return;
+        };
+        if mac.path.segments.len() == 1 && self.local_macros.contains(&name.ident) {
+            return;
+        }
+        if mac.path.segments.len() > 1
+            && !matches!(
+                mac.path.segments[0].ident.to_string().as_str(),
+                "std" | "core" | "alloc"
+            )
+        {
+            return;
+        }
+        if name.ident == "matches" {
+            // matches!(value, pattern [if guard] [,]) has two expression
+            // positions. Parsing the pattern also handles nested commas and
+            // or-patterns without treating their tokens as operands.
+            let parse = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                let value = input.parse::<syn::Expr>()?;
+                input.parse::<syn::Token![,]>()?;
+                self.visit_expr(&value);
+                syn::Pat::parse_multi_with_leading_vert(input)?;
+                if input.peek(syn::Token![if]) {
+                    input.parse::<syn::Token![if]>()?;
+                    let guard = input.parse::<syn::Expr>()?;
+                    self.visit_expr(&guard);
+                }
+                input.parse::<Option<syn::Token![,]>>()?;
+                Ok(())
+            };
+            let _ = parse.parse2(mac.tokens.clone());
+            return;
+        }
+        if name.ident == "vec" {
+            // vec! expands into an array or a function call. Direct elements
+            // are exempt in both cases, but their operands are still gated.
+            let parse = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+                while !input.is_empty() {
+                    let value = input.parse::<syn::Expr>()?;
+                    visit::visit_expr(self, &value);
+                    if input.peek(syn::Token![;]) {
+                        input.parse::<syn::Token![;]>()?;
+                    } else if !input.is_empty() {
+                        input.parse::<syn::Token![,]>()?;
+                    }
+                }
+                Ok(())
+            };
+            let _ = parse.parse2(mac.tokens.clone());
+            return;
+        }
+        if !matches!(
+            name.ident.to_string().as_str(),
+            "print"
+                | "println"
+                | "eprint"
+                | "eprintln"
+                | "format"
+                | "format_args"
+                | "write"
+                | "writeln"
+                | "panic"
+                | "assert"
+                | "assert_eq"
+                | "assert_ne"
+                | "debug_assert"
+                | "debug_assert_eq"
+                | "debug_assert_ne"
+                | "dbg"
+                | "concat"
+                | "todo"
+                | "unreachable"
+                | "unimplemented"
+        ) {
+            return;
+        }
+        let args = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        if let Ok(values) = args.parse2(mac.tokens.clone()) {
+            for value in &values {
+                self.visit_expr(value);
+            }
+        }
+    }
+}
+
 /// Finds inner attributes that are directly inside a closure body. Rust stable
 /// rejects these with E0658, while the token-based converter would otherwise
 /// copy them through unchanged. The depth tracker deliberately handles trivia
@@ -1676,6 +1898,7 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
     // own header, so it cannot clobber the outer closure's return type; once it
     // ends, the outer header resumes with the same token.
     let mut headers: Vec<ClosureHeader> = Vec::new();
+    let mut suspended_params = Vec::new();
     let mut closure_bodies = Vec::new();
     let mut item_fn_pending = false;
     let mut item_fn_bodies = Vec::new();
@@ -1718,7 +1941,28 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
         let closes_params = kind == TokenKind::Or
             && before.in_closure_params
             && before.delim_depth == before.closure_param_delim;
+        // Nested types can contain array semicolons, const expressions and
+        // even more closures. Suspend the outer parameter list for the entire
+        // delimiter pair so only its own closing pipe ends it.
+        if before.in_closure_params
+            && matches!(
+                kind,
+                TokenKind::OpenBrace | TokenKind::OpenParen | TokenKind::OpenBracket
+            )
+        {
+            suspended_params.push((before.delim_depth, before.closure_param_delim));
+        }
         depth.observe(source, kind, start, end);
+        if matches!(
+            kind,
+            TokenKind::CloseBrace | TokenKind::CloseParen | TokenKind::CloseBracket
+        ) && let Some(&(level, param_depth)) = suspended_params.last()
+            && level == depth.s.delim_depth
+        {
+            suspended_params.pop();
+            depth.s.in_closure_params = true;
+            depth.s.closure_param_delim = param_depth;
+        }
         if kind == TokenKind::Ident && &source[start..end] == "fn" {
             item_fn_pending = true;
         }
@@ -2084,6 +2328,12 @@ fn analyze_source(
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     let closure_inner_attrs = closure_inner_attribute_offsets(source);
+    let mut expressions = ExpressionAttributes::default();
+    let mut check_attributes = false;
+    let mut previous = "";
+    let mut penultimate = "";
+    let mut plain_body = false;
+    let mut last_open = None;
     let mut offset = skip_shebang(source);
 
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
@@ -2143,17 +2393,16 @@ fn analyze_source(
                         let first_name = attr_buf.first().map(|t| t.text(source));
                         let range = start..attr_end;
                         let attribute = &source[range.clone()];
-                        if inner && closure_inner_attrs.binary_search(&start).is_ok() {
-                            findings.push(finding(
-                                source,
-                                lines.get(source),
-                                start,
-                                Rejected,
-                                "UR5102",
-                                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
-                                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
-                            ));
-                        } else if first_name == Some("dialect") {
+                        if inner && !leading {
+                            check_attributes = true;
+                            if let Some(open) = last_open
+                                && (plain_body || closure_inner_attrs.binary_search(&start).is_ok())
+                            {
+                                expressions.masked.push((open, start));
+                                mask_lazy(&mut masked, source, range.clone());
+                            }
+                        }
+                        if first_name == Some("dialect") {
                             let is_dialect_rust = attr_buf.len() == 4
                                 && attr_buf[0].text(source) == "dialect"
                                 && attr_buf[1].text(source) == "("
@@ -2301,6 +2550,11 @@ fn analyze_source(
             offset = saved_offset;
         }
 
+        last_open = (kind == TokenKind::OpenBrace).then_some(start);
+        plain_body =
+            matches!(previous, "async" | "try") || (previous == "move" && penultimate == "async");
+        penultimate = previous;
+        previous = &source[start..end];
         leading = false;
         let cur_delim_depth = depth.delim_depth();
         let prev_was_expr_end = depth.s.prev_was_expr_end;
@@ -2643,6 +2897,9 @@ fn analyze_source(
                         0
                     };
                     let item: syn::Item = input.parse()?;
+                    if check_attributes {
+                        expressions.visit_item(&item);
+                    }
                     let item_end = if !need_range || input.is_empty() {
                         parse_input.len()
                     } else {
@@ -2774,6 +3031,13 @@ fn analyze_source(
 
         match stream_res {
             Ok(()) => {
+                for offset in expressions.offsets {
+                    findings.push(finding(
+                        source, lines.get(source), offset, Rejected, "UR5102",
+                        "Inner attributes on block expressions are unstable on stable Rust.",
+                        Some("Move the attribute to the enclosing function or extract the block into a helper function.".into()),
+                    ));
+                }
                 modules = tmp_modules;
                 module_refs = tmp_module_refs;
                 sort_by_stable(&mut tmp_valid_paths, usize::cmp);
@@ -2895,8 +3159,17 @@ fn analyze_source(
                 }
             }
             Err(error) => {
+                // Preserve the token-based diagnostic for incomplete dialect input.
+                expressions.closures = closure_inner_attrs;
                 parse_err = Some((error.span().byte_range().start, error.to_string()));
             }
+        }
+        for offset in expressions.closures {
+            findings.push(finding(
+                source, lines.get(source), offset, Rejected, "UR5102",
+                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
+                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
+            ));
         }
         // Release thread-local `proc_macro2` source-map buffers immediately once
         // all spans have been resolved to `usize` byte offsets, keeping peak RSS
@@ -4699,6 +4972,40 @@ mod tests {
             "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
         ));
         assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn expression_attribute_locations() {
+        let source = "fn f<T>() where T: Copy { let _ = {
+  # /* gap */ ![allow(unused)] fn nested() { #![allow(unused)] } mod m { #![allow(unused)] } }; match 1 { _ => { #![allow(unused)] } }; }";
+        let result = convert(source, false, true, Mode::Strict);
+        let hits: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR5102")
+            .map(|f| (f.line, f.col))
+            .collect();
+        assert_eq!(
+            hits,
+            [
+                (2, Some(3)),
+                (
+                    2,
+                    Some(source.lines().nth(1).unwrap().rfind('#').unwrap() + 1)
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn stable_inner_attribute_positions() {
+        let source = "fn f() { #![allow(unused)] unsafe { #![allow(unused)] } async move { #![allow(unused)] }; const { #![allow(unused)] }; loop { #![allow(unused)] break; } drop({ #![allow(unused)] }); }";
+        assert!(
+            !convert(source, false, true, Mode::Strict)
+                .findings
+                .iter()
+                .any(|f| f.code == "UR5102")
+        );
     }
 
     #[test]

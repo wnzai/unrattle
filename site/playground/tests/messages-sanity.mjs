@@ -6,6 +6,7 @@ const expected = {
   ko: '기본 제공 예제', es: 'cambios locales', de: 'Lokale Änderungen', fr: 'modifications locales',
 };
 for (const [locale, marker] of Object.entries(expected)) {
+  if (!TEXT[locale]?.jumpToSource?.trim()) throw new Error(`Missing source jump label: ${locale}`);
   if (!TEXT[locale]?.draftModified?.includes(marker)) throw new Error(`draftModified locale mismatch: ${locale}`);
 }
 console.log('messages: draftModified translations verified');
