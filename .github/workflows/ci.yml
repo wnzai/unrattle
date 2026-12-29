@@ -70,6 +70,8 @@ jobs:
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version
+          mkdir -p site/assets
+          cp docs/assets/terminal.gif site/assets/
           python3 -m http.server 8770 --directory site > /dev/null 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
