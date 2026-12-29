@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { sep } from 'node:path';
 const { chromium, webkit } = createRequire(import.meta.url)('playwright');
 const root = new URL(process.argv[2] || 'http://127.0.0.1:8770/');
 const viewports = [[1440,900],[1024,768],[390,844],[320,568]];
@@ -14,7 +13,7 @@ const siteDir = new URL('../', import.meta.url).pathname;
 const walkCss = dir => readdirSync(dir,{withFileTypes:true}).flatMap(e => { const p=join(dir,e.name); return e.isDirectory() ? walkCss(p) : e.isFile()&&e.name.endsWith('.css') ? [readFileSync(p,'utf8')] : []; });
 const rawCss = walkCss(siteDir).join('\n');
 const parseColor = (value) => { const m=value.match(/rgba?\(([^)]+)\)/); if(!m)return null; const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return p.length>3&&p[3]===0?null:p.slice(0,3); };
-const warmRgb = ([r,g,b]) => { if ((r>235&&g>225&&b<245)) return true; const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min; if(!d)return false; let h=0; if(max===rn)h=((gn-bn)/d)%6; else if(max===gn)h=(bn-rn)/d+2; else h=(rn-gn)/d+4; h=(h*60+360)%360; return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1)); };
+const warmRgb = ([r,g,b]) => { const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min; if(!d)return false; let h=0; if(max===rn)h=((gn-bn)/d)%6; else if(max===gn)h=(bn-rn)/d+2; else h=(rn-gn)/d+4; h=(h*60+360)%360; const l=(max+min)/2,s=d/(1-Math.abs(2*l-1)||1); return h>=18&&h<=58&&s>=0.16&&(r-b)>=5; };
 assert.equal(warmRgb([244,239,230]),true); assert.equal(warmRgb([254,247,232]),true); assert.equal(warmRgb([20,17,14]),true); assert.equal(warmRgb([248,250,252]),false); assert.equal(warmRgb([11,11,14]),false);
 const rawWarm = [...rawCss.matchAll(/#([0-9a-f]{6})\b/gi)].some(([,hex]) => { const n=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)); return ['f4efe6','fef7e8','14110e'].includes(hex.toLowerCase()) || warmRgb(n); });
 async function audit(browserType, engine) {
@@ -26,10 +25,10 @@ async function audit(browserType, engine) {
     const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e)); page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load resource'))errors.push(new Error(m.text()));});
     await page.goto(new URL(`${path}?lang=${lang}`,root).href,{waitUntil:'networkidle'}).catch(e=>errors.push(e));
     await page.keyboard.press('Tab');
-    const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return s.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
+    const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return e.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
     const metrics=await page.evaluate((name) => {
       const parseColor=value=>{const m=value.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return p.length>3&&p[3]===0?null:p.slice(0,3)};
-      const warmRgb=([r,g,b])=>{ if ((r>235&&g>225&&b<245)) return true;const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1))};
+      const warmRgb=([r,g,b])=>{const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;const l=(max+min)/2,s=d/(1-Math.abs(2*l-1)||1);return h>=18&&h<=58&&s>=.16&&(r-b)>=5};
       const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
       const standalone=e=>!e.closest('p,li,dd,dt,figcaption') || e.matches('.btn,.hero-links a,nav a,header a');
       const interactive=[...document.querySelectorAll('button,select,[role="button"],nav a,header a:not(.brand),.hero-links a,.btn,.tabs button,.modes label')].filter(visible).filter(standalone);
@@ -39,8 +38,8 @@ async function audit(browserType, engine) {
       const overflow=document.documentElement.scrollWidth>innerWidth?1:0;
       let contrast=0; const lum=x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4};
       for(const e of document.querySelectorAll('p,h1,h2,h3,a,button,label,li,td,th')) if(visible(e)&&e.textContent.trim()){const fg=parseColor(getComputedStyle(e).color);let p=e,bg=null;while(p&&!bg){bg=parseColor(getComputedStyle(p).backgroundColor);p=p.parentElement}if(fg&&bg){const a=.2126*lum(fg[0])+.7152*lum(fg[1])+.0722*lum(fg[2]),b=.2126*lum(bg[0])+.7152*lum(bg[1])+.0722*lum(bg[2]);if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)contrast++}}
-      let focus=0; const candidate=document.querySelector('button:not([disabled]),select,a[href]'); if(candidate){candidate.blur();} let focusTarget=null;
-      let switching=0; if(name==='playground'){const tabs=[...document.querySelectorAll('.tabs button')];if(tabs.length>1){const before=tabs.map(t=>t.getAttribute('aria-pressed'));tabs[0].click();const after=tabs.map(t=>t.getAttribute('aria-pressed'));if(after.join()===before.join())switching=1}}
+      let focus=0;
+      let switching=0; if(name==='playground'){const tabs=[...document.querySelectorAll('.tabs button')];if(tabs.length>1){const before=tabs.map(t=>t.getAttribute('aria-pressed'));const target=tabs.find(t=>t.getAttribute('aria-pressed')!=='true')||tabs[1];target.click();const after=tabs.map(t=>t.getAttribute('aria-pressed'));if(target.getAttribute('aria-pressed')!=='true'||after.join()===before.join())switching=1}}
       return {touch,palette,overflow,contrast,focus,clipping,switching,alert:Boolean(window.__auditAlert)};
     },name);
     out.checks+=8; out.paletteWarm+=metrics.palette; out.contrast+=metrics.contrast; out.touch+=metrics.touch; out.overflow+=metrics.overflow; out.errors+=errors.length+(metrics.alert?1:0); out.focus+=metrics.focus+focusMetrics; out.switching+=metrics.switching; out.clipping=(out.clipping||0)+(metrics.clipping||0);

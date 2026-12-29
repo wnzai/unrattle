@@ -353,14 +353,13 @@ footer a:hover{color:var(--ink)}
 
 
 @media(max-width:600px){
-  .btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a{min-width:44px;min-height:auto;height:auto}
+  .btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a{min-width:44px;min-height:44px;height:auto}
   nav a,.hero-links a{display:inline-flex;align-items:center}
   header.bar{gap:.4rem .5rem;padding:.55rem 0}
   .bar-end{gap:.35rem;min-width:0;max-width:100%}
-  .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:auto}
-  #lang{padding:.26rem .45rem;font-size:.75rem;min-height:auto;height:auto;appearance:none;-webkit-appearance:none;max-width:7.2rem}
+  .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:44px}
+  #lang{padding:.26rem .45rem;font-size:.75rem;min-height:44px;height:auto;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2371717a' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .55rem center;padding-right:1.65rem;max-width:7.2rem}
   nav{overflow:hidden}
   nav ul{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;gap:.85rem;padding:.12rem 1.4rem .12rem 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent)}
   nav ul::-webkit-scrollbar{display:none}
 }
-.btn,.scenes button,.copy{min-height:auto}
