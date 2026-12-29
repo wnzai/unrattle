@@ -36,6 +36,8 @@ button:disabled{cursor:default;opacity:.55}
 .controls{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;min-width:0}
 .controls label{display:inline-flex;gap:.4rem;align-items:center;min-width:0}
 .controls .caption{color:var(--mut);font-size:.8rem}
+.example-reset{padding:.28rem .7rem;font-size:.8rem;color:var(--mut);margin-left:-.6rem}
+.example-reset:hover{color:var(--fg)}
 .modes{display:inline-flex;gap:.15rem;align-items:center;padding:3px;background:var(--code);border:1px solid var(--line);border-radius:9px}
 .modes>span{font-size:.78rem;color:var(--mut);padding:0 .4rem}
 .modes label{position:relative;display:inline-flex;align-items:center;cursor:pointer;padding:.28rem .65rem;border-radius:6px;font:.78rem var(--mono);color:var(--mut)}
@@ -276,6 +278,9 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
   .bar{gap:.45rem;padding:.5rem .75rem}
   .controls{width:100%;gap:.4rem .5rem;justify-content:space-between}
   .controls>label{flex:1 1 100%}
+  .controls>label:has(+ .example-reset:not([hidden])){flex:1 1 9rem}
+  .example-reset:not([hidden]){flex:0 0 auto}
+  .example-reset{margin-left:0}
   .controls>label select{flex:1;min-width:0}
   .controls select,.modes label{min-height:34px;font-size:.82rem}
   .modes{flex:1 1 auto;justify-content:space-between}

@@ -44,6 +44,36 @@ let draftBannerMode = null;
 let draftUnsavedDismissed = false;
 let reloadingForUpdate = false;
 
+function isExampleModified(id, draft) {
+  const base = EXAMPLES.find((ex) => ex.id === id);
+  if (!base || !draft?.files) return false;
+  return Object.keys(draft.files).length !== Object.keys(base.files).length
+    || Object.entries(draft.files).some(([path, text]) => base.files[path] !== text);
+}
+
+function exampleLabel(ex) {
+  return exampleDrafts.has(ex.id) ? `${ex.name} •` : ex.name;
+}
+
+function refreshExampleLabels() {
+  for (const opt of $('example')?.options ?? []) {
+    const ex = opt.value && EXAMPLES.find((e) => e.id === opt.value);
+    if (ex) opt.textContent = exampleLabel(ex);
+  }
+  renderExampleReset();
+}
+
+// Restrained per-example indicator: a `•` in the picker plus a compact Reset
+// button that only appears while the current built-in example has edits.
+function renderExampleReset() {
+  const btn = $('example-reset');
+  if (!btn) return;
+  btn.hidden = !(state.example && exampleDrafts.has(state.example));
+  const hint = t().draftModified || TEXT.en.draftModified;
+  btn.title = hint;
+  btn.setAttribute('aria-label', `${t().draftReset || TEXT.en.draftReset}: ${hint}`);
+}
+
 function safeArchiveRoot(name) {
   const cleaned = String(name ?? '')
     .replace(/[/\\:*?"<>|\x00-\x1f]/g, '_')
@@ -328,7 +358,11 @@ function cancelPendingConvert() {
 
 function saveExampleDraft() {
   if (!state.example) return;
-  exampleDrafts.set(state.example, { files: { ...state.files }, current: state.current });
+  const draft = { files: { ...state.files }, current: state.current };
+  const was = exampleDrafts.has(state.example);
+  if (isExampleModified(state.example, draft)) exampleDrafts.set(state.example, draft);
+  else exampleDrafts.delete(state.example);
+  if (was !== exampleDrafts.has(state.example)) refreshExampleLabels();
 }
 
 function syncModeLabels() {
@@ -1066,9 +1100,10 @@ function fillExamples() {
   const sections = new Map();
   for (const ex of EXAMPLES) {
     if (!sections.has(ex.group)) { const g = document.createElement('optgroup'); g.label = t()[groups[ex.group]]; sections.set(ex.group, g); select.append(g); }
-    sections.get(ex.group).append(new Option(ex.name, ex.id));
+    sections.get(ex.group).append(new Option(exampleLabel(ex), ex.id));
   }
   select.value = state.example ?? '';
+  renderExampleReset();
 }
 function loadFiles(files, current) {
   state.files = { ...files };
@@ -1175,6 +1210,20 @@ function loadExample(id) {
   fillExamples();
   $('generated').value = '';
   convert();
+}
+
+// One-click reset for the current built-in example. Other examples' edits and
+// any imported draft stay in this tab; once nothing is left the tab snapshot
+// is dropped so a later reload starts clean.
+function resetExample(id) {
+  exampleDrafts.delete(id);
+  loadExample(id);
+  if (exampleDrafts.size || importedDraft?.dirty) {
+    tabDraftDirty = true;
+    saveTabDraft();
+  } else {
+    clearTabDraft();
+  }
 }
 function loadImportedDraft() {
   if (!importedDraft) return;
@@ -1650,6 +1699,9 @@ async function main() {
     const fallback = param === 'word_frequency' ? 'upstream/word_frequency'
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
     loadExample(targetId ?? fallback);
+  });
+  $('example-reset')?.addEventListener('click', () => {
+    if (state.example) resetExample(state.example);
   });
   $('draft-save')?.addEventListener('click', saveSourceZip);
   $('draft-dismiss')?.addEventListener('click', () => {

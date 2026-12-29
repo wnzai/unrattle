@@ -371,6 +371,22 @@ try {
   addDir('attr_extern_crate_dyn_async_reject', {
     'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
+  addFile('closure_inner_attribute_reject.rt', '#![dialect(Rust)]\r\nfn main() {\r\n    let f = |значение: u8| {\r\n        // comment before the unstable attribute\r\n        # ![allow(dead_code)]\r\n        значение\r\n    };\r\n    let _ = f(1);\r\n}\r\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
+  addFile('closure_const_generic_return_inner_attribute_reject.rt', '#![dialect(Rust)]\nstruct Foo<const N: usize>;\nfn main() {\n    let f = || -> Foo<{3}> {\n        #![allow(dead_code)]\n        Foo\n    };\n    let _ = f();\n    fn ok() {\n        #![allow(dead_code)]\n    }\n    ok();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
+  addFile('closure_nested_return_type_closure_inner_attribute_reject.rt', '#![dialect(Rust)]\nfn main() {\n    let f = || -> [u8; { let _g = || { #![allow(dead_code)] 1 }; 3 }] {\n        #![allow(dead_code)]\n        [0; 3]\n    };\n    let _ = f();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
+  addFile('closure_brace_type_macro_return_inner_attribute_reject.rt', '#![dialect(Rust)]\nmacro_rules! ty { ($t:ty) => {$t} }\nfn main() {\n    let f = || -> ty!{u8} {\n        #![allow(dead_code)]\n        1\n    };\n    let _ = f();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
 
   for (const name of ['config_pipeline', 'telemetry']) {
     cases.push({

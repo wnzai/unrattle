@@ -1,2 +1,23 @@
 /assets/social-preview.png
   Content-Type: image/png
+
+# Content-hashed JS/CSS/WASM written by scripts/hash-site-assets.py. Every file
+# under these prefixes is named by its SHA-256 digest, so it never changes.
+/v/*
+  Cache-Control: public, max-age=31536000, immutable
+/playground/v/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Entry points and Service Workers keep stable URLs and must always revalidate.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/playground/sw.js
+  Cache-Control: public, max-age=0, must-revalidate

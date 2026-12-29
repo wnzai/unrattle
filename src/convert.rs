@@ -1573,6 +1573,178 @@ fn finding(
     )
 }
 
+/// One nesting level inside a closure's explicit `-> Type`. `expr` levels hold
+/// expressions or token trees (`{ .. }` const blocks, macro arguments, and the
+/// length of `[T; len]` after its `;`), so `<` there is a comparison or shift
+/// rather than a generic bracket.
+#[derive(Clone, Copy)]
+struct ReturnTypeLevel {
+    expr: bool,
+    angles: usize,
+}
+
+/// Scanner state between a closure's closing `|` and its body `{`.
+#[derive(Default)]
+struct ClosureHeader {
+    pending_arrow: bool,
+    /// Non-empty while scanning `-> Type`; level 0 is the return type itself.
+    return_type: Vec<ReturnTypeLevel>,
+}
+
+/// What a token did to the closure header being scanned.
+enum HeaderStep {
+    /// Still inside the header.
+    Continue,
+    /// The token is the `{` that opens the closure body.
+    OpensBody,
+    /// The header ended before this token (single-expression closure, or the
+    /// token cannot belong to a return type); the token belongs to the
+    /// enclosing context.
+    Ended,
+}
+
+impl ClosureHeader {
+    fn step(&mut self, kind: TokenKind, start: usize, before: &DepthScalars) -> HeaderStep {
+        let levels = self.return_type.len();
+        let Some(top) = self.return_type.last_mut() else {
+            return match kind {
+                TokenKind::OpenBrace => HeaderStep::OpensBody,
+                TokenKind::Gt if self.pending_arrow => {
+                    self.return_type.push(ReturnTypeLevel {
+                        expr: false,
+                        angles: 0,
+                    });
+                    self.pending_arrow = false;
+                    HeaderStep::Continue
+                }
+                TokenKind::Minus if !self.pending_arrow => {
+                    self.pending_arrow = true;
+                    HeaderStep::Continue
+                }
+                _ => HeaderStep::Ended,
+            };
+        };
+        // `>` glued to `-` is the arrow of `Fn(u8) -> u8`, not a generic close.
+        let arrow_gt = kind == TokenKind::Gt
+            && before.prev_kind == TokenKind::Minus
+            && before.prev_end == start;
+        // `path!{ .. }` is a type macro's argument; `-> ! { .. }` is the never
+        // type followed by the body.
+        let macro_brace = before.prev_kind == TokenKind::Not
+            && matches!(before.prev2_kind, TokenKind::Ident | TokenKind::RawIdent);
+        match kind {
+            TokenKind::OpenBrace if levels == 1 && top.angles == 0 && !macro_brace => {
+                return HeaderStep::OpensBody;
+            }
+            TokenKind::Lt if !top.expr => top.angles += 1,
+            TokenKind::Gt if !top.expr && !arrow_gt => top.angles = top.angles.saturating_sub(1),
+            // `[T; len]`: the length after `;` is an expression.
+            TokenKind::Semi if levels > 1 => top.expr = true,
+            TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace => {
+                self.return_type.push(ReturnTypeLevel {
+                    expr: kind == TokenKind::OpenBrace,
+                    angles: 0,
+                });
+            }
+            TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+                if levels > 1 =>
+            {
+                self.return_type.pop();
+            }
+            // Unbalanced close or `;` at the top: not a closure return type.
+            TokenKind::CloseParen
+            | TokenKind::CloseBracket
+            | TokenKind::CloseBrace
+            | TokenKind::Semi => return HeaderStep::Ended,
+            _ => {}
+        }
+        HeaderStep::Continue
+    }
+}
+
+/// Finds inner attributes that are directly inside a closure body. Rust stable
+/// rejects these with E0658, while the token-based converter would otherwise
+/// copy them through unchanged. The depth tracker deliberately handles trivia
+/// and nested delimiters so `# ![...]` and comments are treated identically to
+/// the compact spelling.
+fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
+    let mut depth = DepthTracker::new();
+    let mut offset = skip_shebang(source);
+    // Headers being scanned, innermost last. After a closure's closing `|` the
+    // next `{` (optionally after `-> Type`) opens its body. A closure inside a
+    // return-type const expression (`-> [u8; { let g = || 1; 3 }]`) pushes its
+    // own header, so it cannot clobber the outer closure's return type; once it
+    // ends, the outer header resumes with the same token.
+    let mut headers: Vec<ClosureHeader> = Vec::new();
+    let mut closure_bodies = Vec::new();
+    let mut item_fn_pending = false;
+    let mut item_fn_bodies = Vec::new();
+    let mut attrs = Vec::new();
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        let before = depth.s;
+        let mut opens_body = false;
+        while let Some(header) = headers.last_mut() {
+            match header.step(kind, start, &before) {
+                HeaderStep::Continue => break,
+                HeaderStep::OpensBody => {
+                    headers.pop();
+                    opens_body = true;
+                    // An enclosing header (we are inside its return type)
+                    // also sees this `{` as a nested level.
+                    if let Some(outer) = headers.last_mut() {
+                        outer.step(kind, start, &before);
+                    }
+                    break;
+                }
+                HeaderStep::Ended => {
+                    headers.pop();
+                }
+            }
+        }
+        if kind == TokenKind::Pound && !closure_bodies.is_empty() {
+            let mut probe = offset;
+            let Some((TokenKind::Not, _, _)) = next_non_trivia(source, &mut probe) else {
+                depth.observe(source, kind, start, end);
+                continue;
+            };
+            if before.delim_depth == *closure_bodies.last().unwrap()
+                && item_fn_bodies
+                    .last()
+                    .is_none_or(|depth| *depth <= *closure_bodies.last().unwrap())
+            {
+                attrs.push(start);
+            }
+        }
+        let closes_params = kind == TokenKind::Or
+            && before.in_closure_params
+            && before.delim_depth == before.closure_param_delim;
+        depth.observe(source, kind, start, end);
+        if kind == TokenKind::Ident && &source[start..end] == "fn" {
+            item_fn_pending = true;
+        }
+        if closes_params {
+            headers.push(ClosureHeader::default());
+        }
+        if kind == TokenKind::OpenBrace {
+            if item_fn_pending {
+                item_fn_bodies.push(depth.s.delim_depth);
+                item_fn_pending = false;
+            }
+            if opens_body {
+                closure_bodies.push(depth.s.delim_depth);
+            }
+        } else if kind == TokenKind::CloseBrace {
+            if item_fn_bodies.last() == Some(&before.delim_depth) {
+                item_fn_bodies.pop();
+            }
+            if closure_bodies.last() == Some(&before.delim_depth) {
+                closure_bodies.pop();
+            }
+        }
+    }
+    attrs
+}
+
 fn line_at(source: &str, offset: usize) -> usize {
     1 + source.as_bytes()[..offset.min(source.len())]
         .iter()
@@ -1911,6 +2083,7 @@ fn analyze_source(
     let mut unclosed_brace = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
+    let closure_inner_attrs = closure_inner_attribute_offsets(source);
     let mut offset = skip_shebang(source);
 
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
@@ -1970,7 +2143,17 @@ fn analyze_source(
                         let first_name = attr_buf.first().map(|t| t.text(source));
                         let range = start..attr_end;
                         let attribute = &source[range.clone()];
-                        if first_name == Some("dialect") {
+                        if inner && closure_inner_attrs.binary_search(&start).is_ok() {
+                            findings.push(finding(
+                                source,
+                                lines.get(source),
+                                start,
+                                Rejected,
+                                "UR5102",
+                                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
+                                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
+                            ));
+                        } else if first_name == Some("dialect") {
                             let is_dialect_rust = attr_buf.len() == 4
                                 && attr_buf[0].text(source) == "dialect"
                                 && attr_buf[1].text(source) == "("
@@ -4516,6 +4699,175 @@ mod tests {
             "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
         ));
         assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn closure_inner_attributes_are_rejected_with_exact_location() {
+        let src = "#![dialect(Rust)]\nfn main() {\n    let f = || {\n        # ![allow(dead_code)]\n        1\n    };\n    fn nested() {\n        #![allow(dead_code)]\n    }\n}\n";
+        let result = convert(src, true, true, Mode::Strict);
+        let finding = result
+            .findings
+            .iter()
+            .find(|f| f.code == "UR5102")
+            .expect("closure inner attribute diagnostic");
+        assert_eq!(finding.line, 4);
+        assert_eq!(finding.col, Some(9));
+        assert!(finding.snippet.as_deref().unwrap().contains("# ![allow"));
+        assert!(
+            finding
+                .suggestion
+                .as_deref()
+                .unwrap()
+                .contains("helper function")
+        );
+        assert!(
+            !result
+                .findings
+                .iter()
+                .any(|f| f.code == "UR5102" && f.line == 8)
+        );
+    }
+
+    #[test]
+    fn closure_inner_attribute_after_const_generic_return_type_is_located() {
+        let src = "#![dialect(Rust)]\nstruct Foo<const N: usize>;\nfn main() {\n    let f = || -> Foo<{3}> { #![allow(dead_code)] Foo };\n}\n";
+        let result = convert(src, true, true, Mode::Strict);
+        let found: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR5102")
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].line, 4);
+        assert_eq!(found[0].col, Some(30));
+    }
+
+    #[test]
+    fn closure_inner_attributes_in_nested_return_type_closures_are_both_flagged() {
+        let src = "#![dialect(Rust)]\nfn main() {\n    let f = || -> [u8; { let _g = || { #![allow(dead_code)] 1 }; 3 }] {\n        #![allow(dead_code)]\n        [0; 3]\n    };\n}\n";
+        let result = convert(src, true, true, Mode::Strict);
+        let mut found: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR5102")
+            .map(|f| (f.line, f.col))
+            .collect();
+        found.sort();
+        assert_eq!(found, [(3, Some(40)), (4, Some(9))]);
+    }
+
+    #[test]
+    fn closure_inner_attribute_scanner_handles_expression_and_return_forms() {
+        let cases = [
+            (
+                "fn main() { let f = |x| x + 1; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "fn main() { let f = |x: i32| -> Result<(), ()> { #![allow(dead_code)] Ok(()) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = move || { # ![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = async || { #![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || { fn nested() { #![allow(dead_code)] } 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let _ = x | y; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "fn main() { let f = |x: u8| -> [u8; 3] { #![allow(dead_code)] [x; 3] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |x: u8| -> Box<dyn Fn(u8) -> u8> { #![allow(dead_code)] Box::new(move |y| x + y) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |g: fn(u8) -> u8| { #![allow(dead_code)] g(1) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || { let g = |x: u8| { #![allow(dead_code)] x }; g(1) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = async move || { #![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = |x: u8| x; mod m { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "struct S; fn main() { let f = |x: u8| x; impl S { fn g(&self) { #![allow(dead_code)] } } }",
+                false,
+            ),
+            (
+                "fn main() { let f = || { mod m { #![allow(dead_code)] } 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let f = || { let s = \"#![allow(dead_code)]\"; /* #![allow(x)] */ 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let f = || -> [u8; { 1 + 2 }] { #![allow(dead_code)] [0; 3] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Foo<Bar<{ 1 }>> { #![allow(dead_code)] Foo }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> [u8; 1 << 1] { #![allow(dead_code)] [0; 2] }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Box<dyn Fn(Foo<{ 2 }>) -> u8> { #![allow(dead_code)] todo!() }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> Foo<{3}> { Foo }; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "fn main() { let f = || -> Foo<{let _g = || 1; 3}> { #![allow(dead_code)] Foo }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> [u8; { let _g = || { 1 }; 3 }] { #![allow(dead_code)] [0;3] }; }",
+                true,
+            ),
+            (
+                "macro_rules! ty { ($t:ty) => {$t} } fn main() { let f = || -> ty!{u8} { #![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> ! { #![allow(dead_code)] panic!() }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || -> [u8; { let _g = || { 1 }; 3 }] { [0;3] }; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = convert(source, false, true, Mode::Strict);
+            assert_eq!(
+                result.findings.iter().any(|f| f.code == "UR5102"),
+                expected,
+                "{source}"
+            );
+        }
     }
 
     #[test]
