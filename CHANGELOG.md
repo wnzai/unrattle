@@ -4,6 +4,17 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.22] - 2026-12-29
+
+### Fixed
+
+- Diagnose inner attributes in block expressions, including values and guards in `matches!`, and link findings to source locations.
+- Preserve Playground drafts across example changes and recover from incomplete cached WebAssembly downloads.
+
+### Changed
+
+- Improve ZIP handling, multi-module readiness reports and checked conversion performance.
+
 ## [0.6.21] - 2026-12-28
 
 ### Fixed
@@ -340,7 +351,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.21...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.22...HEAD
+[0.6.22]: https://github.com/wnzai/unrattle/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/wnzai/unrattle/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/wnzai/unrattle/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/wnzai/unrattle/compare/v0.6.18...v0.6.19
