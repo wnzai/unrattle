@@ -1582,17 +1582,39 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
     let mut depth = DepthTracker::new();
     let mut offset = skip_shebang(source);
     let mut pending_body = false;
+    let mut pending_arrow = false;
+    let mut return_type = false;
     let mut closure_bodies = Vec::new();
+    let mut item_fn_pending = false;
+    let mut item_fn_bodies = Vec::new();
     let mut attrs = Vec::new();
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
         let before = depth.s;
+        if pending_body && kind != TokenKind::OpenBrace {
+            if pending_arrow && kind == TokenKind::Gt {
+                return_type = true;
+                pending_arrow = false;
+            } else if !return_type && kind == TokenKind::Minus {
+                pending_arrow = true;
+            } else if !return_type {
+                pending_body = false;
+                pending_arrow = false;
+            } else if kind == TokenKind::Semi || kind == TokenKind::CloseBrace {
+                pending_body = false;
+                return_type = false;
+            }
+        }
         if kind == TokenKind::Pound && !closure_bodies.is_empty() {
             let mut probe = offset;
             let Some((TokenKind::Not, _, _)) = next_non_trivia(source, &mut probe) else {
                 depth.observe(source, kind, start, end);
                 continue;
             };
-            if before.delim_depth == *closure_bodies.last().unwrap() {
+            if before.delim_depth == *closure_bodies.last().unwrap()
+                && item_fn_bodies
+                    .last()
+                    .is_none_or(|depth| *depth <= *closure_bodies.last().unwrap())
+            {
                 attrs.push(start);
             }
         }
@@ -1602,19 +1624,37 @@ fn closure_inner_attribute_offsets(source: &str) -> Vec<usize> {
             && before.in_closure_params
             && before.delim_depth == before.closure_param_delim;
         depth.observe(source, kind, start, end);
+        if kind == TokenKind::Ident && &source[start..end] == "fn" {
+            item_fn_pending = true;
+        }
         if starts_params || closes_params {
-            pending_body |= closes_params;
+            if closes_params {
+                pending_body = true;
+                pending_arrow = false;
+                return_type = false;
+            }
         }
         if kind == TokenKind::OpenBrace {
+            if item_fn_pending {
+                item_fn_bodies.push(depth.s.delim_depth);
+                item_fn_pending = false;
+            }
             if pending_body {
                 closure_bodies.push(depth.s.delim_depth);
                 pending_body = false;
+                pending_arrow = false;
+                return_type = false;
             }
         } else if kind == TokenKind::CloseBrace {
+            if item_fn_bodies.last() == Some(&before.delim_depth) {
+                item_fn_bodies.pop();
+            }
             if closure_bodies.last() == Some(&before.delim_depth) {
                 closure_bodies.pop();
             }
             pending_body = false;
+            pending_arrow = false;
+            return_type = false;
         }
     }
     attrs
@@ -4601,6 +4641,44 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "UR5102" && f.line == 8)
         );
+    }
+
+    #[test]
+    fn closure_inner_attribute_scanner_handles_expression_and_return_forms() {
+        let cases = [
+            (
+                "fn main() { let f = |x| x + 1; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+            (
+                "fn main() { let f = |x: i32| -> Result<(), ()> { #![allow(dead_code)] Ok(()) }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = move || { # ![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = async || { #![allow(dead_code)] 1 }; }",
+                true,
+            ),
+            (
+                "fn main() { let f = || { fn nested() { #![allow(dead_code)] } 1 }; }",
+                false,
+            ),
+            (
+                "fn main() { let _ = x | y; fn ok() { #![allow(dead_code)] } }",
+                false,
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = convert(source, false, true, Mode::Strict);
+            assert_eq!(
+                result.findings.iter().any(|f| f.code == "UR5102"),
+                expected,
+                "{source}"
+            );
+        }
     }
 
     #[test]

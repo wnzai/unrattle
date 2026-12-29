@@ -37,7 +37,6 @@ const exampleDrafts = new Map();
 let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
-const EXAMPLE_DRAFTS_KEY = 'unrattle-example-drafts-v1';
 const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
@@ -53,27 +52,15 @@ function isExampleModified(id, draft) {
 }
 
 function persistExampleDrafts() {
-  try {
-    const entries = [...exampleDrafts]
-      .filter(([id, draft]) => isExampleModified(id, draft) && Object.keys(draft.files).every(safePath))
-      .map(([id, draft]) => [id, { files: draft.files, current: draft.current }]);
-    if (entries.length) localStorage.setItem(EXAMPLE_DRAFTS_KEY, JSON.stringify({ v: 1, entries }));
-    else localStorage.removeItem(EXAMPLE_DRAFTS_KEY);
-  } catch {}
+  // Built-in drafts belong to this tab. saveTabDraft stores all examples in
+  // sessionStorage, preserving reloads without leaking edits across tabs.
+  tabDraftDirty = true;
+  saveTabDraft();
 }
 
 function restoreExampleDrafts() {
-  try {
-    const data = JSON.parse(localStorage.getItem(EXAMPLE_DRAFTS_KEY) || 'null');
-    if (data?.v !== 1 || !Array.isArray(data.entries)) return;
-    for (const item of data.entries) {
-      if (!Array.isArray(item) || typeof item[0] !== 'string' || !EXAMPLES.some((ex) => ex.id === item[0])) continue;
-      const files = item[1]?.files;
-      if (!files || typeof files !== 'object' || !Object.keys(files).length || !Object.keys(files).every(safePath)) continue;
-      const clean = Object.fromEntries(Object.entries(files).filter(([path, text]) => typeof path === 'string' && typeof text === 'string'));
-      if (Object.keys(clean).length) exampleDrafts.set(item[0], { files: clean, current: Object.hasOwn(clean, item[1].current) ? item[1].current : Object.keys(clean)[0] });
-    }
-  } catch {}
+  // Drafts are restored by loadTabDraft during main() so each browser tab
+  // retains an isolated sessionStorage snapshot.
 }
 
 function safeArchiveRoot(name) {
@@ -1224,6 +1211,7 @@ function resetExample(id) {
   exampleDrafts.delete(id);
   persistExampleDrafts();
   loadExample(id);
+  persistExampleDrafts();
 }
 function loadImportedDraft() {
   if (!importedDraft) return;
