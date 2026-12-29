@@ -152,7 +152,10 @@ async function runEngine(name, browserType) {
 
     // 5. Multi-crate ZIP draft preserved across example switch.
     await page.evaluate(async () => {
-      const { zip } = await import('./zip.js');
+      // Resolve zip.js from the loaded module graph (plain or content-hashed).
+      const zipUrl = performance.getEntriesByType('resource').map((e) => e.name.split(/[?#]/)[0])
+        .find((u) => /\/zip(?:\.[0-9a-f]{12})?\.js$/.test(u)) ?? new URL('./zip.js', location.href).href;
+      const { zip } = await import(zipUrl);
       const bytes = zip([
         ['ws/crate_alpha/src/main.rt', '#![dialect(Rust)]\nfn main() { println!("ALPHA_0"); }\n'],
         ['ws/crate_beta/src/main.rt', '#![dialect(Rust)]\nfn main() { println!("BETA_0"); }\n'],

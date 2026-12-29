@@ -85,6 +85,22 @@ jobs:
           node site/playground/tests/sw-upgrade.mjs "$(command -v google-chrome)"
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/resilience.pw.mjs http://127.0.0.1:8770/
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/tests/visual_audit.pw.mjs http://127.0.0.1:8770/
+      - name: Content-hashed Pages layout passes _headers checks and the browser E2E test
+        run: |
+          # Same hashing and stamping as pages.yml, on a copy of the built site.
+          hashed="$RUNNER_TEMP/hashed-site"
+          cp -R site "$hashed"
+          python3 scripts/hash-site-assets.py "$hashed"
+          python3 scripts/sw-cache.py "$hashed/playground"
+          node site/playground/tests/headers.mjs "$hashed"
+          python3 -m http.server 8771 --directory "$hashed" > /dev/null 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8771/playground/ > /dev/null && break
+            sleep 0.2
+          done
+          node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8771/ target/release/unrattle
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs

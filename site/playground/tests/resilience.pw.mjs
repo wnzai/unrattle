@@ -59,7 +59,7 @@ try {
   const home = await context.newPage();
 
   // A stalled first request, an HTTP failure on retry, and recovery on the third fetch.
-  const wasmRoute = '**/unrattle_wasm_bg.wasm*';
+  const wasmRoute = '**/unrattle_wasm_bg.*wasm*'; // plain or content-hashed
   let fetches = 0;
   let unblockInitialWasm;
   const initialWasm = new Promise((resolve) => { unblockInitialWasm = resolve; });

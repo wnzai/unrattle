@@ -16,6 +16,7 @@ on:
       - 'scripts/build-wasm.sh'
       - 'scripts/install-wasm-opt.sh'
       - 'scripts/sw-cache.py'
+      - 'scripts/hash-site-assets.py'
       - 'tests/fixtures/official/first_programs/word_frequency/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -73,9 +74,12 @@ jobs:
           for ref in $(grep -oE '(src|href)="[^"#:]+"' _site/playground/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
             test -e "_site/playground/$ref" || { echo "missing playground/$ref"; exit 1; }
           done
+          # Move JS/CSS/WASM into content-hashed v/ dirs so _headers can mark
+          # them immutable; then stamp the worker and validate the artifact.
           python3 scripts/hash-site-assets.py _site
           python3 scripts/sw-cache.py _site/playground
           touch _site/.nojekyll
+          node site/playground/tests/headers.mjs _site
       - name: Publish public repository metadata for automatic checks
         id: metadata
         env:

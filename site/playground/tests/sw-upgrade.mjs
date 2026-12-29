@@ -24,7 +24,15 @@ const stamp = (dir) => execFileSync('python3', [path.join(root, 'scripts/sw-cach
   path.join(dir, 'playground')], { encoding: 'utf8' }).trim();
 const cacheName = (dir) => fs.readFileSync(path.join(dir, 'playground/sw.js'), 'utf8')
   .match(/const cacheName = '([^']+)'/)[1];
-const css = 'playground/playground.css';
+// Locate a Playground asset in either the source tree (playground/pkg/x.wasm)
+// or a content-hashed Pages artifact (playground/v/x.<hash>.wasm).
+const asset = (dir, name, ext) => {
+  const hashed = path.join(dir, 'playground/v');
+  const hit = fs.existsSync(hashed) && fs.readdirSync(hashed).find((f) => new RegExp(`^${name}\\.[0-9a-f]{12}\\.${ext}$`).test(f));
+  if (hit) return 'playground/v/' + hit;
+  return ext === 'wasm' || name === 'unrattle_wasm' ? `playground/pkg/${name}.${ext}` : `playground/${name}.${ext}`;
+};
+let css = 'playground/playground.css';
 const color = "getComputedStyle(document.documentElement).getPropertyValue('--cm').trim()";
 const ready = "navigator.serviceWorker.controller && document.querySelector('#status.ok')";
 const edit = "document.querySelector('#input').value.includes('Upgraded words:') && document.querySelector('#out').textContent.includes('Upgraded words:')";
@@ -78,6 +86,7 @@ let browser;
 try {
   fs.mkdirSync(downloads);
   fs.cpSync(current || path.join(root, 'site'), newSite, { recursive: true });
+  css = asset(newSite, 'playground', 'css');
   const newCache = stamp(newSite);
   if (current) assert.equal(cacheName(current), newCache, 'Staged worker must match its assets');
   assert.equal(stamp(newSite), newCache, 'stamping is reproducible');
@@ -86,10 +95,11 @@ try {
   } else {
     // CI changes only CSS, with no manual cache bump. Also check built-only changes.
     fs.cpSync(newSite, oldSite, { recursive: true });
-    const wasm = path.join(oldSite, 'playground/pkg/unrattle_wasm_bg.wasm');
+    const wasmPath = asset(oldSite, 'unrattle_wasm_bg', 'wasm');
+    const wasm = path.join(oldSite, wasmPath);
     fs.appendFileSync(wasm, 'changed');
     assert.notEqual(stamp(oldSite), newCache);
-    fs.copyFileSync(path.join(newSite, 'playground/pkg/unrattle_wasm_bg.wasm'), wasm);
+    fs.copyFileSync(path.join(newSite, wasmPath), wasm);
     const file = path.join(oldSite, css);
     fs.appendFileSync(file, '\n:root { --cm: #6b6b7b !important; }\n');
     stamp(oldSite);
@@ -208,7 +218,10 @@ try {
   await js('navigator.serviceWorker.getRegistration().then(r => r.update())');
   await until("!document.querySelector('#update-refresh').hidden", 'next update');
   const files = await js(`(async () => {
-    const { EXAMPLES } = await import('./examples.js');
+    // examples.js may be content-hashed (v/examples.<hash>.js) in a Pages artifact.
+    const examplesUrl = performance.getEntriesByType('resource').map((e) => e.name.split(/[?#]/)[0])
+      .find((u) => /\\/examples(?:\\.[0-9a-f]{12})?\\.js$/.test(u)) ?? new URL('./examples.js', location.href).href;
+    const { EXAMPLES } = await import(examplesUrl);
     const { id: example, name, directory, build, files } = EXAMPLES.find(e => e.id === 'samples/modules');
     const current = 'src/main.rt';
     const input = document.querySelector('#input');
