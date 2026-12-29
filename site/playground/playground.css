@@ -21,9 +21,6 @@ body{margin:0;background:var(--bg);color:var(--fg);min-height:100vh;display:flex
 a{color:var(--acc);text-underline-offset:.18em}
 button,select,input{font:inherit}
 button,select{color:var(--fg);background:var(--panel);border:1px solid var(--line-strong);border-radius:8px;padding:.42rem .75rem;cursor:pointer}
-@media(max-width:600px){
-  button,select,input,textarea,[role="button"],.modes label,.tabs button,a{min-width:44px;min-height:44px}
-}
 button:hover:not(:disabled),select:hover{border-color:var(--acc)}
 button.copied{color:var(--ok)!important;border-color:var(--ok)!important;background:var(--ok-bg)!important}
 button:disabled{cursor:default;opacity:.55}
@@ -339,15 +336,12 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
 }
 #retry,#cancel,#import-retry{min-height:40px;font-weight:650}
 
-@media(max-width:600px){
-  button,select,input,textarea,[role="button"],.modes label,.tabs button,a{min-width:44px;min-height:44px}
-}
 #retry,#import-retry{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 #retry:hover,#import-retry:hover{opacity:.9;border-color:var(--fg)}
 #import-slow{color:var(--mut);font-size:.84rem;flex-basis:100%}
 
+
 @media(max-width:600px){
-  button,select,input,textarea,[role="button"],.modes label,.tabs button,a{min-width:44px!important;min-height:44px!important}
+  .bar button,.bar select,.controls select,.modes label,#lang,.tabs button,#download,#imports button,.actions button,.pane-action,.sjb-step,.sjb-btn,.sjb-close,.copy,.share,.readiness-actions button,.readiness-collapse,.filter-chip,.file-chip,.link-btn,.draft-actions button,.update-actions button,.foot-updates button,#import-banner-dismiss,#retry,#cancel,#import-retry{min-width:44px;min-height:44px}
+  .bar select,.controls select,#lang{height:44px;appearance:none;-webkit-appearance:none}
 }
-@media(max-width:600px){a{display:inline-flex;align-items:center}}
-@media(max-width:600px){select{height:44px!important}}
