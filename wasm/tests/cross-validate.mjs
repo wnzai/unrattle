@@ -371,6 +371,15 @@ try {
   addDir('attr_extern_crate_dyn_async_reject', {
     'src/main.rt': '#![dialect(Rust)]\ntrait AsyncT { async fn go(&self); }\n#[doc = |x: &dyn AsyncT| x]\nextern crate core;\nfn main() {}\n',
   }, { expectWrite: { strict: false, checked: false }, expectMsg: 'dyn AsyncT is not dyn-compatible' });
+  addFile('async_block_attribute_reject.rt', '#![dialect(Rust)]\nfn main() { let _ = async move { #![allow(unused)] }; }\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes on block expressions',
+  });
+  addFile('block_inner_attribute_reject.rt', '#![dialect(Rust)]\nfn main() { let _ = { # ![allow(unused)] 1 }; match 1 { _ => { #![allow(unused)] } }; }\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes on block expressions',
+  });
+  addFile('stable_block_attributes.rt', '#![dialect(Rust)]\nfn main() { #![allow(unused)] async move { #![allow(unused)] }; const { #![allow(unused)] }; loop { #![allow(unused)] break; } }\n', { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'] });
   addFile('closure_inner_attribute_reject.rt', '#![dialect(Rust)]\r\nfn main() {\r\n    let f = |значение: u8| {\r\n        // comment before the unstable attribute\r\n        # ![allow(dead_code)]\r\n        значение\r\n    };\r\n    let _ = f(1);\r\n}\r\n', {
     expectWrite: { strict: false, checked: false },
     expectMsg: 'Inner attributes inside closure bodies are unstable',

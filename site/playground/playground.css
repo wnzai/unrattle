@@ -248,6 +248,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .problems .entry-fix-copy{flex:none;padding:.16rem .52rem;font:600 .7rem/1.3 var(--mono);color:var(--fg);background:var(--code);border:1px solid var(--line-strong);border-radius:999px;cursor:pointer;white-space:nowrap;transition:border-color .14s ease,background-color .14s ease}
 .problems .entry-fix-copy:hover{border-color:var(--fg);background:var(--panel)}
 .problems .entry-fix-copy.copied{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.problems button.entry-jump{background:transparent;border:0;padding:0;cursor:pointer;border-radius:6px;min-width:28px;min-height:28px}
+.problems button.entry-jump:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}
 .problems .entry-jump{flex:none;color:var(--mut);font-size:.78rem;line-height:1.45;transition:transform .14s ease,color .14s ease}
 .problems li:hover .entry-jump,.problems li:focus-visible .entry-jump,.problems li.selected .entry-jump{color:var(--fg);transform:translateX(2px)}
 .problems .entry-tag{display:inline-block;padding:.02rem .4rem;border-radius:999px;font-size:.69rem;font-weight:600;border:1px solid var(--line-strong);color:var(--mut);background:var(--panel)}

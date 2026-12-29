@@ -846,7 +846,10 @@ function renderProblemsAndReadiness() {
     const codeAttr = e.code ? ` data-code="${escape(e.code)}"` : '';
     const catAttr = e.category ? ` data-category="${escape(e.category)}"` : '';
     const safeLine = Number.isInteger(e.line) ? e.line : 1;
-    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}${codeAttr}${catAttr}><span class="entry-main"><span class="entry-head">${badge}${codeBadge}${catBadge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span><span class="entry-jump" aria-hidden="true">→</span></li>`;
+    const jump = Number.isInteger(e.line) && e.line > 0 && Object.hasOwn(state.files, e.file)
+      ? `<button type="button" class="entry-jump" aria-label="${escape(t().jumpToSource)} ${escape(e.file)}:${safeLine}${colAttr ? ':' + e.col : ''}">→</button>`
+      : '<span class="entry-jump" aria-hidden="true">→</span>';
+    return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}${codeAttr}${catAttr}><span class="entry-main"><span class="entry-head">${badge}${codeBadge}${catBadge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span>${jump}</li>`;
   }).join('');
 }
 
@@ -1901,6 +1904,7 @@ async function main() {
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
     requestAnimationFrame(() => {
+      if (state.selectedProblem !== entry) return;
       focusSourceLine(entry.line ?? 1, entry.col);
       focusOutputLine();
     });
@@ -1996,7 +2000,7 @@ async function main() {
     activateProblem(e.target.closest('li'));
   });
   $('problems').addEventListener('keydown', (e) => {
-    if (e.target.closest('button.entry-fix-copy')) return;
+    if (e.target.closest('button')) return;
     if (e.key === 'Enter' || e.key === ' ') {
       const item = e.target.closest('li');
       if (item) { e.preventDefault(); activateProblem(item); }

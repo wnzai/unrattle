@@ -1662,6 +1662,123 @@ impl ClosureHeader {
     }
 }
 
+/// rustc gates inner attributes on blocks in expression position. A bare
+/// statement block and function arguments can carry stable inner attributes.
+/// Inspect direct operands only; syn keeps macro token trees opaque.
+#[derive(Default)]
+struct ExpressionAttributes {
+    offsets: Vec<usize>,
+    closures: Vec<usize>,
+    // syn parses async/try bodies as plain Blocks without inner attributes.
+    masked: Vec<(usize, usize)>,
+}
+
+impl ExpressionAttributes {
+    fn operand(&mut self, expr: &syn::Expr) {
+        let plain_body = match expr {
+            syn::Expr::Async(e) => Some(&e.block),
+            syn::Expr::TryBlock(e) => Some(&e.block),
+            syn::Expr::Block(e) if !self.masked.is_empty() => Some(&e.block),
+            _ => None,
+        };
+        if let Some(block) = plain_body {
+            let open = block.brace_token.span.open().byte_range().start;
+            let first = self.masked.partition_point(|&(pos, _)| pos < open);
+            for &(_, offset) in self.masked[first..]
+                .iter()
+                .take_while(|&&(pos, _)| pos == open)
+            {
+                self.offsets.push(offset);
+            }
+        }
+        let attrs = match expr {
+            syn::Expr::Block(block) => &block.attrs,
+            syn::Expr::Unsafe(e) => &e.attrs,
+            syn::Expr::Const(e) => &e.attrs,
+            syn::Expr::Loop(body) => &body.attrs,
+            syn::Expr::While(body) => &body.attrs,
+            syn::Expr::ForLoop(body) => &body.attrs,
+            syn::Expr::Match(body) => &body.attrs,
+            _ => return,
+        };
+        for attr in attrs {
+            if matches!(attr.style, syn::AttrStyle::Inner(_)) {
+                self.offsets.push(attr.pound_token.span.byte_range().start);
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for ExpressionAttributes {
+    fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
+        self.operand(&item.expr);
+        visit::visit_item_const(self, item);
+    }
+
+    fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
+        self.operand(&item.expr);
+        visit::visit_item_static(self, item);
+    }
+
+    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+        self.operand(&field.expr);
+        visit::visit_field_value(self, field);
+    }
+
+    fn visit_local_init(&mut self, init: &'ast syn::LocalInit) {
+        self.operand(&init.expr);
+        visit::visit_local_init(self, init);
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.operand(&arm.body);
+        visit::visit_arm(self, arm);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast syn::Expr) {
+        use syn::Expr;
+        match expr {
+            Expr::Closure(e) => {
+                let first = self.offsets.len();
+                self.operand(&e.body);
+                self.closures.extend(self.offsets.drain(first..));
+            }
+            Expr::Cast(e) => self.operand(&e.expr),
+            Expr::Try(e) => self.operand(&e.expr),
+            Expr::Field(e) => self.operand(&e.base),
+            Expr::Repeat(e) => {
+                self.operand(&e.expr);
+                self.operand(&e.len);
+            }
+            Expr::Range(e) => {
+                for value in [&e.start, &e.end].into_iter().flatten() {
+                    self.operand(value);
+                }
+            }
+            Expr::Paren(e) => self.operand(&e.expr),
+            Expr::Assign(e) => self.operand(&e.right),
+            Expr::Binary(e) => {
+                self.operand(&e.left);
+                self.operand(&e.right);
+            }
+            Expr::Reference(e) => self.operand(&e.expr),
+            Expr::Unary(e) => self.operand(&e.expr),
+            Expr::Return(e) => {
+                if let Some(value) = &e.expr {
+                    self.operand(value);
+                }
+            }
+            Expr::Break(e) => {
+                if let Some(value) = &e.expr {
+                    self.operand(value);
+                }
+            }
+            _ => {}
+        }
+        visit::visit_expr(self, expr);
+    }
+}
+
 /// Finds inner attributes that are directly inside a closure body. Rust stable
 /// rejects these with E0658, while the token-based converter would otherwise
 /// copy them through unchanged. The depth tracker deliberately handles trivia
@@ -2084,6 +2201,12 @@ fn analyze_source(
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     let closure_inner_attrs = closure_inner_attribute_offsets(source);
+    let mut expressions = ExpressionAttributes::default();
+    let mut check_attributes = false;
+    let mut previous = "";
+    let mut penultimate = "";
+    let mut plain_body = false;
+    let mut last_open = None;
     let mut offset = skip_shebang(source);
 
     while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
@@ -2143,17 +2266,16 @@ fn analyze_source(
                         let first_name = attr_buf.first().map(|t| t.text(source));
                         let range = start..attr_end;
                         let attribute = &source[range.clone()];
-                        if inner && closure_inner_attrs.binary_search(&start).is_ok() {
-                            findings.push(finding(
-                                source,
-                                lines.get(source),
-                                start,
-                                Rejected,
-                                "UR5102",
-                                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
-                                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
-                            ));
-                        } else if first_name == Some("dialect") {
+                        if inner && !leading {
+                            check_attributes = true;
+                            if let Some(open) = last_open
+                                && (plain_body || closure_inner_attrs.binary_search(&start).is_ok())
+                            {
+                                expressions.masked.push((open, start));
+                                mask_lazy(&mut masked, source, range.clone());
+                            }
+                        }
+                        if first_name == Some("dialect") {
                             let is_dialect_rust = attr_buf.len() == 4
                                 && attr_buf[0].text(source) == "dialect"
                                 && attr_buf[1].text(source) == "("
@@ -2301,6 +2423,11 @@ fn analyze_source(
             offset = saved_offset;
         }
 
+        last_open = (kind == TokenKind::OpenBrace).then_some(start);
+        plain_body =
+            matches!(previous, "async" | "try") || (previous == "move" && penultimate == "async");
+        penultimate = previous;
+        previous = &source[start..end];
         leading = false;
         let cur_delim_depth = depth.delim_depth();
         let prev_was_expr_end = depth.s.prev_was_expr_end;
@@ -2643,6 +2770,9 @@ fn analyze_source(
                         0
                     };
                     let item: syn::Item = input.parse()?;
+                    if check_attributes {
+                        expressions.visit_item(&item);
+                    }
                     let item_end = if !need_range || input.is_empty() {
                         parse_input.len()
                     } else {
@@ -2774,6 +2904,13 @@ fn analyze_source(
 
         match stream_res {
             Ok(()) => {
+                for offset in expressions.offsets {
+                    findings.push(finding(
+                        source, lines.get(source), offset, Rejected, "UR5102",
+                        "Inner attributes on block expressions are unstable on stable Rust.",
+                        Some("Move the attribute to the enclosing function or extract the block into a helper function.".into()),
+                    ));
+                }
                 modules = tmp_modules;
                 module_refs = tmp_module_refs;
                 sort_by_stable(&mut tmp_valid_paths, usize::cmp);
@@ -2895,8 +3032,17 @@ fn analyze_source(
                 }
             }
             Err(error) => {
+                // Preserve the token-based diagnostic for incomplete dialect input.
+                expressions.closures = closure_inner_attrs;
                 parse_err = Some((error.span().byte_range().start, error.to_string()));
             }
+        }
+        for offset in expressions.closures {
+            findings.push(finding(
+                source, lines.get(source), offset, Rejected, "UR5102",
+                "Inner attributes inside closure bodies are unstable on stable Rust and require manual migration.",
+                Some("Move the attribute to the enclosing function or statement, or extract the closure body into a helper function and place the attribute on that item.".into()),
+            ));
         }
         // Release thread-local `proc_macro2` source-map buffers immediately once
         // all spans have been resolved to `usize` byte offsets, keeping peak RSS
@@ -4699,6 +4845,40 @@ mod tests {
             "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
         ));
         assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn expression_attribute_locations() {
+        let source = "fn f<T>() where T: Copy { let _ = {
+  # /* gap */ ![allow(unused)] fn nested() { #![allow(unused)] } mod m { #![allow(unused)] } }; match 1 { _ => { #![allow(unused)] } }; }";
+        let result = convert(source, false, true, Mode::Strict);
+        let hits: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR5102")
+            .map(|f| (f.line, f.col))
+            .collect();
+        assert_eq!(
+            hits,
+            [
+                (2, Some(3)),
+                (
+                    2,
+                    Some(source.lines().nth(1).unwrap().rfind('#').unwrap() + 1)
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn stable_inner_attribute_positions() {
+        let source = "fn f() { #![allow(unused)] unsafe { #![allow(unused)] } async move { #![allow(unused)] }; const { #![allow(unused)] }; loop { #![allow(unused)] break; } drop({ #![allow(unused)] }); }";
+        assert!(
+            !convert(source, false, true, Mode::Strict)
+                .findings
+                .iter()
+                .any(|f| f.code == "UR5102")
+        );
     }
 
     #[test]
