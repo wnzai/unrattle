@@ -14,7 +14,7 @@ const siteDir = new URL('../', import.meta.url).pathname;
 const walkCss = dir => readdirSync(dir,{withFileTypes:true}).flatMap(e => { const p=join(dir,e.name); return e.isDirectory() ? walkCss(p) : e.isFile()&&e.name.endsWith('.css') ? [readFileSync(p,'utf8')] : []; });
 const rawCss = walkCss(siteDir).join('\n');
 const parseColor = (value) => { const m=value.match(/rgba?\(([^)]+)\)/); if(!m)return null; const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return p.length>3&&p[3]===0?null:p.slice(0,3); };
-const warmRgb = ([r,g,b]) => { if ((r>235&&g>225&&b<245) || (r<40&&g<35&&b<30)) return true; const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min; if(!d)return false; let h=0; if(max===rn)h=((gn-bn)/d)%6; else if(max===gn)h=(bn-rn)/d+2; else h=(rn-gn)/d+4; h=(h*60+360)%360; return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1)); };
+const warmRgb = ([r,g,b]) => { if ((r>235&&g>225&&b<245)) return true; const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min; if(!d)return false; let h=0; if(max===rn)h=((gn-bn)/d)%6; else if(max===gn)h=(bn-rn)/d+2; else h=(rn-gn)/d+4; h=(h*60+360)%360; return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1)); };
 assert.equal(warmRgb([244,239,230]),true); assert.equal(warmRgb([254,247,232]),true); assert.equal(warmRgb([20,17,14]),true); assert.equal(warmRgb([248,250,252]),false); assert.equal(warmRgb([11,11,14]),false);
 const rawWarm = [...rawCss.matchAll(/#([0-9a-f]{6})\b/gi)].some(([,hex]) => { const n=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)); return ['f4efe6','fef7e8','14110e'].includes(hex.toLowerCase()) || warmRgb(n); });
 async function audit(browserType, engine) {
@@ -29,7 +29,7 @@ async function audit(browserType, engine) {
     const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return s.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
     const metrics=await page.evaluate((name) => {
       const parseColor=value=>{const m=value.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return p.length>3&&p[3]===0?null:p.slice(0,3)};
-      const warmRgb=([r,g,b])=>{ if ((r>235&&g>225&&b<245) || (r<40&&g<35&&b<30)) return true;const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1))};
+      const warmRgb=([r,g,b])=>{ if ((r>235&&g>225&&b<245)) return true;const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;return h>=18&&h<=58&&(d/(max+min||1)>.22 || (max<.2&&d/(max+min||1)>.1))};
       const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
       const standalone=e=>!e.closest('p,li,dd,dt,figcaption') || e.matches('.btn,.hero-links a,nav a,header a');
       const interactive=[...document.querySelectorAll('button,select,[role="button"],nav a,header a:not(.brand),.hero-links a,.btn,.tabs button,.modes label')].filter(visible).filter(standalone);
