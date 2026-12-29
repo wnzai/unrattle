@@ -379,6 +379,14 @@ try {
     expectWrite: { strict: false, checked: false },
     expectMsg: 'Inner attributes inside closure bodies are unstable',
   });
+  addFile('closure_nested_return_type_closure_inner_attribute_reject.rt', '#![dialect(Rust)]\nfn main() {\n    let f = || -> [u8; { let _g = || { #![allow(dead_code)] 1 }; 3 }] {\n        #![allow(dead_code)]\n        [0; 3]\n    };\n    let _ = f();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
+  addFile('closure_brace_type_macro_return_inner_attribute_reject.rt', '#![dialect(Rust)]\nmacro_rules! ty { ($t:ty) => {$t} }\nfn main() {\n    let f = || -> ty!{u8} {\n        #![allow(dead_code)]\n        1\n    };\n    let _ = f();\n}\n', {
+    expectWrite: { strict: false, checked: false },
+    expectMsg: 'Inner attributes inside closure bodies are unstable',
+  });
 
   for (const name of ['config_pipeline', 'telemetry']) {
     cases.push({
