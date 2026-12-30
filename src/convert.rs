@@ -3043,6 +3043,17 @@ fn analyze_source(
                 sort_by_stable(&mut tmp_valid_paths, usize::cmp);
                 valid_path_offsets = tmp_valid_paths;
                 findings.extend(tmp_mod_findings);
+                // A malformed cfg_attr is reported as one rejection. Remove the
+                // provisional retained-attribute note emitted by lexical scanning.
+                let rejected_cfg_attr_lines: Vec<_> = findings
+                    .iter()
+                    .filter(|finding| finding.code == "UR4006")
+                    .map(|finding| (finding.line, finding.col))
+                    .collect();
+                findings.retain(|finding| {
+                    finding.code != "UR5101"
+                        || !rejected_cfg_attr_lines.contains(&(finding.line, finding.col))
+                });
                 has_no_std = tmp_has_no_std;
                 main = tmp_main;
                 main_candidates = tmp_main_cands;
@@ -3634,28 +3645,33 @@ fn collect_modules(
                         }
                     }
                 } else {
-                    for res in parse_cfg_attr_paths(attr) {
-                        match res {
-                            Ok(raw) => {
-                                // Keep cfg_attr path offsets in the same valid set as
-                                // plain #[path] attributes so the later diagnostic pass
-                                // does not report a supported path as rejected.
-                                valid_path_offsets.push(offset);
-                                cfg_paths.push((line, col, raw));
-                            }
-                            Err(()) => {
-                                bad_path = true;
-                                findings.push(finding(
-                                    source,
-                                    lines.get(source),
-                                    offset,
-                                    Rejected,
-                                    "UR4006",
-                                    "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
-                                    Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
-                                ));
-                            }
-                        }
+                    let parsed = parse_cfg_attr_paths(attr);
+                    let has_error = parsed.iter().any(|result| result.is_err());
+                    if has_error {
+                        bad_path = true;
+                        findings.push(finding(
+                            source,
+                            lines.get(source),
+                            offset,
+                            Rejected,
+                            "UR4006",
+                            "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                            Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
+                        ));
+                        // The lexical pass may already have classified this
+                        // attribute as retained. Replace that provisional result
+                        // with the single rejection for an invalid mixed attr.
+                        findings.retain(|item| {
+                            !(item.code == "UR5101" && item.line == line && item.col == Some(col))
+                        });
+                    } else if !parsed.is_empty() {
+                        // A cfg_attr is accepted atomically. Mixed valid and invalid
+                        // path entries must not produce a contradictory allow/reject
+                        // diagnostic or retain a partial path set.
+                        valid_path_offsets.push(offset);
+                        cfg_paths.extend(parsed.into_iter().map(|result| {
+                            (line, col, result.expect("checked cfg_attr path result"))
+                        }));
                     }
                 }
             }
@@ -5001,6 +5017,36 @@ mod tests {
             ModuleRef::ConditionalPaths { raw_paths, .. }
                 if raw_paths.iter().any(|(_, _, path)| path == "unix.rs")
         )));
+    }
+
+    #[test]
+    fn mixed_cfg_attr_paths_reject_atomically_without_partial_reference() {
+        let source = "#[cfg_attr(unix, path = \"unix.rs\", path = concat!(\"b\", \".rs\"))]\nmod platform;\n";
+        let result = convert(source, false, false, Mode::Strict);
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|finding| finding.code == "UR4006")
+        );
+        assert!(
+            !result
+                .findings
+                .iter()
+                .any(|finding| finding.code == "UR5101"),
+            "findings: {:?}",
+            result
+                .findings
+                .iter()
+                .map(|finding| (finding.code, finding.line, finding.col))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !result
+                .module_refs
+                .iter()
+                .any(|reference| matches!(reference, ModuleRef::ConditionalPaths { .. }))
+        );
     }
 
     #[test]
