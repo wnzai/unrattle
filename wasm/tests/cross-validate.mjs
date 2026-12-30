@@ -109,11 +109,38 @@ try {
     }
   }
 
+  const engine = {
+    'src/main.rt': '#![dialect(Rust)]\nmod engine;\nfn main() { engine::run(); }\n',
+    'src/ok.in': 'pub fn f() {}\n',
+  };
+  const validEngine = { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], denyWarnings: true };
+  for (const [name, literal] of [['unicode_escape', String.raw`\u{6f}k.in`], ['hex_escape', String.raw`\x6fk.in`]]) {
+    addDir(name, {
+      ...engine,
+      'src/engine.rs': `#[path = "${literal}"] mod x;\npub fn run() { x::f(); }\n`,
+    }, validEngine);
+  }
+  for (const dir of ['absent', 'existing']) {
+    addDir(`parent_${dir}`, {
+      'src/main.rs': `fn main() { x::f(); }\n  #[path = "${dir}/../ok.rs"] mod x;\n`,
+      'src/ok.rs': 'pub fn f() {}\n',
+      ...(dir === 'existing' ? { 'src/existing/marker.rs': '' } : {}),
+    }, dir === 'existing' ? validEngine : {
+      expectWrite: { strict: false, checked: false }, pathError: true, expectMsg: 'missing intermediate directory',
+    });
+  }
+  for (const [i, device] of ['con .rs', 'COM¹.rs', 'COM².rs', 'COM³.rs', 'LPT¹.rs', 'LPT².rs', 'LPT³.rs'].entries()) {
+    addDir(`device_${i}`, {
+      'src/main.rs': `fn main() {}\n  #[path = "${device}"] mod x;\n`,
+      [`src/${device}`]: '',
+    }, { expectWrite: { strict: false, checked: false }, pathError: true, expectMsg: 'reserved device' });
+  }
+
   addDir('duplicate_paths', {
     'src/main.rs': 'mod math;\n  #[cfg_attr(all(), path = "ok.rs", path = "ok.rs")]\nmod value;\nfn main() {}\n',
     'src/math.rt': project['src/math.rt'],
     'src/ok.rs': '',
-  }, { expectWrite: { strict: false, checked: false }, pathError: true });
+  }, { expectWrite: { strict: false, checked: false }, pathError: true, expectMsg: 'Duplicate path attributes' });
 
   for (const [name, decl] of [['inline', 'mod value {}'], ['external', 'mod value;']]) {
     addDir(`mixed_${name}`, {

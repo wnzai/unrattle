@@ -546,15 +546,7 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
         if part.ends_with(['.', ' ']) || part.contains(['|', '?', '*', '<', '>', '"']) {
             return Err(format!("unsafe ZIP entry path component: '{raw}'"));
         }
-        let stem = part.split('.').next().unwrap_or(part);
-        if matches!(
-            stem.to_ascii_lowercase().as_str(),
-            "con" | "prn" | "aux" | "nul"
-        ) || (stem.is_ascii()
-            && stem.len() == 4
-            && matches!(stem[..3].to_ascii_lowercase().as_str(), "com" | "lpt")
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
-        {
+        if unrattle::project::reserved_device(part) {
             return Err(format!("reserved ZIP entry path component: '{raw}'"));
         }
         depth += 1;
@@ -1094,6 +1086,13 @@ mod tests {
             "src/main.rt.",
             "src/main.rs ",
             "src/CON.rs",
+            "src/con .rs",
+            "src/COM¹.rs",
+            "src/COM².rs",
+            "src/COM³.rs",
+            "src/LPT¹.rs",
+            "src/LPT².rs",
+            "src/LPT³.rs",
             "src/com1.txt",
             "src/lpt9.rs",
             "src/bad\"name.rs",
@@ -1118,7 +1117,7 @@ mod tests {
             "src/com0.rs",
             "src/lpt0.rs",
             "src/console.rs",
-            "src/CON .rs",
+            "src/CONsole .rs",
         ] {
             assert_eq!(normalize_entry_path(path).unwrap(), path);
         }

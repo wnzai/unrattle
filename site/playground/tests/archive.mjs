@@ -12,7 +12,28 @@ for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in',
 assert.deepEqual([...discoverPathTargets('main.rs', '#[cfg_attr(all(), path = "data/表.in")] mod child;')], ['data/表.in']);
 
 const read = bytes => local([['sample.zip', new File([bytes], 'sample.zip')]]);
+for (const literal of [String.raw`\u{6f}k.in`, String.raw`\x6fk.in`, String.raw`\u{0_06f_}k.in`, "o\\\n   k.in", "o\\\r\n  k.in"]) {
+  const source = `#[path = "${literal}"] mod x;`;
+  assert.deepEqual(discoverPathTargets('engine.rs', source), ['ok.in'], literal);
+}
+for (const literal of [String.raw`\u{110000}`, String.raw`\u{D800}`, String.raw`\xFF`, String.raw`\0`, String.raw`\u{2e}./outside`]) {
+  assert.deepEqual(discoverPathTargets('engine.rs', `#[path = "${literal}.in"] mod x;`), []);
+}
+assert.deepEqual(discoverPathTargets('engine.rs', String.raw`#[path = "it\'s.in"] mod x;`), ["it's.in"]);
+
 const file = ['demo/src/main.rs', 'fn main() {}'];
+for (const device of ['con .rs', 'PRN ..in', 'COM¹.rs', 'COM².rs', 'COM³.rs', 'LPT¹.rs', 'LPT².rs', 'LPT³.rs']) {
+  assert.deepEqual(discoverPathTargets('engine.rs', `#[path = "${device}"] mod x;`), []);
+  await assert.rejects(read(zip([file, [`demo/src/${device}`, '']])), { key: 'unsafePath' });
+}
+
+const escaped = await read(zip([
+  ['demo/src/main.rt', 'mod engine; fn main() { engine::run(); }'],
+  ['demo/src/engine.rs', String.raw`#[path = "\u{6f}k.in"] mod x; pub fn run() { x::f(); }`],
+  ['demo/src/ok.in', 'pub fn f() {}'],
+]));
+assert.equal(escaped.files['src/ok.in'], 'pub fn f() {}');
+
 const valid = zip([file, ['demo/BUILD.bazel', 'deps = []']]);
 assert.equal((await read(valid)).build, 'deps = []');
 const deflated = execFileSync('python3', ['-c', `
@@ -35,7 +56,7 @@ for (const bad of [
 ]) {
   await assert.rejects(read(zip([file, [bad, '']])), { key: 'unsafePath' });
 }
-for (const good of ['src/ok.rs', 'src/com0.rs', 'src/lpt0.rs', 'src/console.rs', 'src/CON .rs']) {
+for (const good of ['src/ok.rs', 'src/com0.rs', 'src/lpt0.rs', 'src/console.rs', 'src/CONsole .rs']) {
   const parsed = await read(zip([file, [good, '']]));
   assert.ok(Object.hasOwn(parsed.files, good));
 }

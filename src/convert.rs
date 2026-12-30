@@ -3562,15 +3562,25 @@ fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
     }
 }
 
-fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Result<String, ()>>) {
+#[derive(Debug)]
+enum ConditionalPathError {
+    Duplicate,
+    Invalid,
+}
+
+fn collect_cfg_attr_meta_paths(
+    meta: &syn::Meta,
+    depth: usize,
+    out: &mut Vec<Result<String, ConditionalPathError>>,
+) {
     if let Some(res) = parse_path_meta(meta) {
-        out.push(res);
+        out.push(res.map_err(|_| ConditionalPathError::Invalid));
     } else if meta.path().is_ident("cfg_attr")
         && let syn::Meta::List(list) = meta
     {
         if depth >= 8 {
             if list.tokens.to_string().contains("path") {
-                out.push(Err(()));
+                out.push(Err(ConditionalPathError::Invalid));
             }
             return;
         }
@@ -3586,19 +3596,19 @@ fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Res
                 .count()
                 > 1
             {
-                out.push(Err(()));
+                out.push(Err(ConditionalPathError::Duplicate));
                 return;
             }
             for inner_meta in inner.iter().skip(1) {
                 collect_cfg_attr_meta_paths(inner_meta, depth + 1, out);
             }
         } else if list.tokens.to_string().contains("path") {
-            out.push(Err(()));
+            out.push(Err(ConditionalPathError::Invalid));
         }
     }
 }
 
-fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
+fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ConditionalPathError>> {
     let mut out = Vec::new();
     collect_cfg_attr_meta_paths(&attr.meta, 0, &mut out);
     out
@@ -3658,8 +3668,7 @@ fn collect_modules(
                     }
                 } else {
                     let parsed = parse_cfg_attr_paths(attr);
-                    let has_error = parsed.iter().any(|result| result.is_err());
-                    if has_error {
+                    if let Some(reason) = parsed.iter().find_map(|result| result.as_ref().err()) {
                         bad_path = true;
                         findings.push(finding(
                             source,
@@ -3667,7 +3676,10 @@ fn collect_modules(
                             offset,
                             Rejected,
                             "UR4006",
-                            "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                            match reason {
+                                ConditionalPathError::Duplicate => "Duplicate path attributes in one cfg_attr expand together under the same condition.",
+                                ConditionalPathError::Invalid => "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                            },
                             Some("Keep one crate-local string literal path per condition and gate alternatives separately.".into()),
                         ));
                         // The lexical pass may already have classified this
@@ -5029,6 +5041,22 @@ mod tests {
             ModuleRef::ConditionalPaths { raw_paths, .. }
                 if raw_paths.iter().any(|(_, _, path)| path == "unix.rs")
         )));
+    }
+
+    #[test]
+    fn conditional_path_errors_distinguish_duplicates_from_non_literals() {
+        for (args, message) in [
+            (
+                r#"path = "ok.rs", path = "other.rs""#,
+                "Duplicate path attributes",
+            ),
+            ("path = 42", "requires a string literal path"),
+        ] {
+            let source = format!("#[cfg_attr(unix, {args})]\nmod child;");
+            let result = convert(&source, false, false, Mode::Strict);
+            let error = result.findings.iter().find(|f| f.code == "UR4006").unwrap();
+            assert!(error.message.contains(message), "{}", error.message);
+        }
     }
 
     #[test]
