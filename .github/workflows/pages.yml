@@ -73,6 +73,13 @@ jobs:
             jq -n --argjson stars "$stars" --arg tag "$tag" \
               '{stargazers_count: $stars, tag_name: $tag}' > _site/playground/repository.json
           fi
+      # Cloudflare deploys this same staged artifact, including _headers,
+      # 404.html, hashed assets, and repository.json.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-site
+          path: _site
+          retention-days: 1
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -91,3 +98,46 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  deploy-cloudflare:
+    needs: build
+    if: needs.build.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Configure CLOUDFLARE_API_TOKEN with Account > Cloudflare Pages: Edit
+      # permission only, and set CLOUDFLARE_ACCOUNT_ID to the account ID.
+      - name: Check Cloudflare Pages secrets
+        id: cloudflare-secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare Pages deploy skipped until CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets are configured."
+          fi
+      - name: Download Cloudflare Pages artifact
+        if: steps.cloudflare-secrets.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudflare-site
+          path: _site
+      - name: Validate Cloudflare Pages artifact
+        if: steps.cloudflare-secrets.outputs.enabled == 'true'
+        run: |
+          test -f _site/index.html
+          test -f _site/404.html
+          test -f _site/_headers
+          test -f _site/playground/index.html
+          test -f _site/playground/sw.js
+      - name: Deploy to Cloudflare Pages
+        if: steps.cloudflare-secrets.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy _site --project-name=unrattle --branch=main --commit-dirty=true
