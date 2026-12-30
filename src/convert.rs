@@ -1450,18 +1450,21 @@ impl LazyLines {
 /// lookups and O(1) source-line snippet extraction for diagnostics.
 pub(crate) struct LineIndex {
     starts: Vec<usize>,
+    ascii: bool,
 }
 
 impl LineIndex {
     pub(crate) fn new(source: &str) -> Self {
         let mut starts = Vec::with_capacity((source.len() / 32).max(8));
         starts.push(0);
+        let mut ascii = true;
         for (i, &b) in source.as_bytes().iter().enumerate() {
             if b == b'\n' {
                 starts.push(i + 1);
             }
+            ascii &= b.is_ascii();
         }
-        Self { starts }
+        Self { starts, ascii }
     }
 
     pub(crate) fn line_at(&self, offset: usize) -> usize {
@@ -1477,7 +1480,7 @@ impl LineIndex {
         } else {
             ""
         };
-        let col = if prefix.is_ascii() {
+        let col = if self.ascii {
             prefix.len() + 1
         } else {
             prefix.chars().count() + 1
@@ -4960,6 +4963,21 @@ mod tests {
         );
         let fn_off = src.find("数学").unwrap();
         assert_eq!(idx.line_col_at(src, fn_off), (2, 4));
+    }
+
+    #[test]
+    fn line_index_uses_byte_columns_for_ascii_and_char_columns_for_unicode() {
+        let ascii = LineIndex::new("fn main() {}\n    unsafe {}\n");
+        assert!(ascii.ascii);
+        let source = "fn main() {}\n    unsafe {}\n";
+        assert_eq!(
+            ascii.line_col_at(source, source.find("unsafe").unwrap()),
+            (2, 5)
+        );
+
+        let unicode = LineIndex::new("fn 漢() {}\n    unsafe {}\n");
+        assert!(!unicode.ascii);
+        assert_eq!(unicode.starts, vec![0, 12, 26]);
     }
 
     #[test]
