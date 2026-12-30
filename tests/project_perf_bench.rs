@@ -319,16 +319,17 @@ fn percentile(sorted: &[Duration], pct: f64) -> Duration {
     sorted[rank.clamp(1, sorted.len()) - 1]
 }
 
-fn report(label: &str, files: usize, mut samples: Vec<Duration>) {
+fn report(label: &str, files: usize, loc: usize, mut samples: Vec<Duration>) {
     samples.sort();
     let p50 = percentile(&samples, 50.0);
     let p95 = percentile(&samples, 95.0);
     println!(
-        "{label:<28} files={files:<4} rounds={:<3} p50={:>8.2}ms p95={:>8.2}ms throughput={:>8.0} files/s",
+        "{label:<28} files={files:<4} loc={loc:<6} rounds={:<3} p50={:>8.2}ms p95={:>8.2}ms throughput={:>8.0} files/s loc/s={:>10.0}",
         samples.len(),
         p50.as_secs_f64() * 1e3,
         p95.as_secs_f64() * 1e3,
         files as f64 / p50.as_secs_f64(),
+        loc as f64 / p50.as_secs_f64(),
     );
 }
 
@@ -372,7 +373,8 @@ fn bench_50_and_200_file_directory_and_zip_pipelines() {
             }
             let _ = fs::remove_dir_all(&out);
         }
-        report("cli directory", count, cli);
+        let loc = files.iter().map(|(_, text)| text.lines().count()).sum();
+        report("cli directory", count, loc, cli);
 
         // ZIP -> Cargo project pipeline (read + inflate + CRC + convert + write).
         let mut zip_pipeline = Vec::new();
@@ -391,7 +393,7 @@ fn bench_50_and_200_file_directory_and_zip_pipelines() {
             }
             let _ = fs::remove_dir_all(&out);
         }
-        report("zip pipeline (in-process)", count, zip_pipeline);
-        report("zip read+inflate+crc", count, zip_read_only);
+        report("zip pipeline (in-process)", count, loc, zip_pipeline);
+        report("zip read+inflate+crc", count, loc, zip_read_only);
     }
 }

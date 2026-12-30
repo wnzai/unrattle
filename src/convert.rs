@@ -1516,10 +1516,13 @@ impl LineIndex {
             return None;
         }
         const MAX_CHARS: usize = 120;
-        if trimmed.len() <= MAX_CHARS {
+        if trimmed.is_ascii() && trimmed.len() <= MAX_CHARS {
             return Some(trimmed.to_owned());
         }
         let mut chars = trimmed.chars();
+        if !trimmed.is_ascii() && trimmed.chars().count() <= MAX_CHARS {
+            return Some(trimmed.to_owned());
+        }
         let taken: String = chars.by_ref().take(MAX_CHARS).collect();
         if chars.next().is_some() {
             Some(format!("{taken}…"))
@@ -4960,6 +4963,14 @@ mod tests {
         );
         let fn_off = src.find("数学").unwrap();
         assert_eq!(idx.line_col_at(src, fn_off), (2, 4));
+    }
+
+    #[test]
+    fn snippet_limit_counts_unicode_characters_not_utf8_bytes() {
+        let src = format!("{}\n", "界".repeat(80));
+        let idx = LineIndex::new(&src);
+        let expected = "界".repeat(80);
+        assert_eq!(idx.snippet_at(&src, 1).as_deref(), Some(expected.as_str()));
     }
 
     #[test]
