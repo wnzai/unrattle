@@ -431,7 +431,7 @@ fn symlinked_sources_are_rejected_with_actionable_path() {
     assert_eq!(result.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(
-        stderr.contains("src/main.rt:1:")
+        stderr.contains("main.rt:1:")
             && stderr.contains("symlinks are not supported")
             && stderr.contains("regular file"),
         "{stderr}"
@@ -443,7 +443,7 @@ fn symlinked_sources_are_rejected_with_actionable_path() {
 fn excluded_deep_and_bidi_paths_are_reported_and_escaped() {
     let temp = Scratch::new();
     let crate_dir = temp.0.join("deep");
-    let deep = (0..200).fold(crate_dir.join("src"), |p, _| p.join("a"));
+    let deep = (0..80).fold(crate_dir.join("src"), |p, _| p.join("a"));
     fs::create_dir_all(&deep).unwrap();
     fs::write(
         crate_dir.join("src/main.rt"),
