@@ -92,8 +92,8 @@ await assert.rejects(read(zip([['a\\b.rt', 'x'], ['a/b.rt', 'y']])), {
   key: 'duplicatePath', args: ['a/b.rt'],
 });
 
-// Deeply nested paths (> 32 segments) are rejected in both ZIP and local folder imports.
-const deepPath = 'd/'.repeat(32) + 'main.rt';
+// Deeply nested paths (> 256 segments) are rejected in both ZIP and local folder imports.
+const deepPath = 'd/'.repeat(257) + 'main.rt';
 await assert.rejects(read(zip([[deepPath, 'fn main() {}']])), {
   key: 'pathDepth', args: [deepPath, '32'],
 });
