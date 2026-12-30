@@ -366,3 +366,6 @@ footer a:hover{color:var(--ink)}
 
 .playground-note { margin: .8rem 0 0; color: #4b5563; font-size: .9rem; }
 .playground-note a { color: inherit; }
+@media (prefers-color-scheme: dark) {
+  .playground-note { color: #d1d5db; }
+}
