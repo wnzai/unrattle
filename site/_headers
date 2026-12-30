@@ -1,12 +1,16 @@
 /assets/social-preview.png
   Content-Type: image/png
 
-# Content-hashed JS/CSS/WASM written by scripts/hash-site-assets.py. Every file
-# under these prefixes is named by its SHA-256 digest, so it never changes.
-/v/*
-  Cache-Control: public, max-age=31536000, immutable
-/playground/v/*
-  Cache-Control: public, max-age=31536000, immutable
+# Content-hashed JS/CSS/WASM. scripts/hash-site-assets.py replaces the marker
+# below with one exact rule per file it wrote, so only files that exist get a
+# one-year immutable lifetime. There is deliberately no /v/* or /playground/v/*
+# splat: Cloudflare attaches matching _headers rules to 404 responses too, and
+# a missing hashed URL (for example during a deploy) must never be cached.
+# @hashed-assets
+
+# 404.html is served for every missing path; it must never be cached long.
+/404.html
+  Cache-Control: public, max-age=0, must-revalidate
 
 # Entry points and Service Workers keep stable URLs and must always revalidate.
 /

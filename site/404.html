@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<!-- Served with HTTP 404 for every missing path, at any depth, on Cloudflare
+     Pages and GitHub Pages. It loads nothing else: style, script and icon are
+     inline, so it renders the same at /playground/v/missing.wasm as at /404.html.
+     The CSP hashes are checked by site/playground/tests/headers.mjs. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-rkbYUtCwujh6tjrSox6pUIgVbuLxIIyphljduswlHZA='; script-src 'sha256-M1ft3I7LApbuS6viRVEcgtc2ZSvtpYm4R69Ft6HIHjo='; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Page not found · UnRattle</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='1' y='1' width='62' height='62' rx='13' fill='%2317191d'/%3E%3Crect x='7' y='22' width='10' height='20' rx='5' fill='%23e6e6ec'/%3E%3Crect x='20' y='15' width='12' height='34' rx='6' fill='%23e6e6ec'/%3E%3Cpath d='M38 15 L54 32 L38 49' fill='none' stroke='%233b82f6' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#ffffff;--fg:#0a0a0a;--mut:#52525b;--soft:#f8fafc;--line:#e5e7eb;--edge:#d4d7dd;--btn:#0a0a0a;--btn-fg:#ffffff;--ring:#2563eb;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0e;--fg:#f4f4f8;--mut:#a1a1aa;--soft:#131318;--line:#26262c;--edge:#3f3f46;--btn:#f4f4f8;--btn-fg:#0b0b0e;--ring:#60a5fa;color-scheme:dark}}
+*{box-sizing:border-box}
+html{background:var(--bg);color:var(--fg);-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Hiragino Sans","Noto Sans CJK SC","Malgun Gothic",sans-serif}
+header,main,footer{width:100%;max-width:40rem;margin:0 auto;padding:0 24px}
+header{padding-top:28px}
+.brand{display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--fg);font-weight:650;font-size:17px;letter-spacing:-.01em;text-decoration:none;border-radius:8px}
+.brand svg{flex:none}
+main{flex:1;display:flex;flex-direction:column;justify-content:center;padding-top:56px;padding-bottom:56px}
+.code{margin:0 0 20px;font:600 13px/1 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.08em;color:var(--mut)}
+h1{margin:0 0 14px;font-size:clamp(30px,6vw,44px);line-height:1.1;letter-spacing:-.025em;font-weight:700}
+p{margin:0;color:var(--mut);max-width:34rem}
+.path{margin:28px 0 0;padding:12px 14px;background:var(--soft);border:1px solid var(--line);border-radius:10px;font-size:13px}
+.path span{display:block;margin-bottom:4px;color:var(--mut);font-size:12px}
+.path code{display:block;color:var(--fg);font:13px/1.5 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:10px;border:1px solid var(--edge);background:var(--bg);color:var(--fg);font-weight:600;font-size:15px;text-decoration:none;transition:background-color .15s,border-color .15s}
+.btn:hover{border-color:var(--mut)}
+.btn.primary{background:var(--btn);border-color:var(--btn);color:var(--btn-fg)}
+.btn.primary:hover{opacity:.88}
+a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+footer{padding-bottom:28px;font-size:13px}
+footer p{max-width:none;border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:420px){header,main,footer{padding-left:20px;padding-right:20px}main{padding-top:40px}.actions{flex-direction:column}.btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" id="brand" href="/" aria-label="UnRattle home"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="13" fill="#17191d" stroke="#3a3f4a" stroke-width="2"/><rect x="7" y="22" width="10" height="20" rx="5" fill="#e6e6ec"/><rect x="20" y="15" width="12" height="34" rx="6" fill="#e6e6ec"/><path d="M38 15 L54 32 L38 49" fill="none" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>UnRattle</a>
+</header>
+<main>
+  <p class="code">404</p>
+  <h1 id="title">This page isn’t here</h1>
+  <p id="lead">The link may be mistyped, or it points to a file from an earlier release. Go back to the home page or open the Playground to continue.</p>
+  <div class="path" id="path" hidden><span id="path-label">Requested path</span><code id="path-value"></code></div>
+  <div class="actions">
+    <a class="btn primary" id="home" href="/">Back to home</a>
+    <a class="btn" id="playground" href="/playground/">Open Playground</a>
+  </div>
+</main>
+<footer><p>UnRattle · Rattle → Rust</p></footer>
+<script>
+(() => {
+  const TEXT = {
+    en: ['Page not found', 'This page isn’t here', 'The link may be mistyped, or it points to a file from an earlier release. Go back to the home page or open the Playground to continue.', 'Requested path', 'Back to home', 'Open Playground'],
+    'zh-CN': ['页面不存在', '页面不存在', '链接可能有误，或指向旧版本中已被替换的文件。请返回首页，或打开 Playground 继续。', '请求路径', '返回首页', '打开 Playground'],
+    'zh-TW': ['找不到頁面', '找不到此頁面', '連結可能有誤，或指向舊版本中已被取代的檔案。請返回首頁，或開啟 Playground 繼續。', '請求路徑', '返回首頁', '開啟 Playground'],
+    ja: ['ページが見つかりません', 'ページが見つかりません', 'リンクが間違っているか、以前のリリースで置き換えられたファイルを指しています。ホームに戻るか、Playground を開いて続けてください。', 'リクエストされたパス', 'ホームへ戻る', 'Playground を開く'],
+    ko: ['페이지를 찾을 수 없음', '페이지를 찾을 수 없습니다', '링크가 잘못되었거나 이전 릴리스에서 교체된 파일을 가리킵니다. 홈으로 돌아가거나 Playground를 열어 계속하세요.', '요청한 경로', '홈으로', 'Playground 열기'],
+    es: ['Página no encontrada', 'Esta página no existe', 'Puede que el enlace esté mal escrito o apunte a un archivo de una versión anterior. Vuelve al inicio o abre el Playground para continuar.', 'Ruta solicitada', 'Volver al inicio', 'Abrir Playground'],
+    de: ['Seite nicht gefunden', 'Diese Seite gibt es nicht', 'Der Link ist möglicherweise falsch oder verweist auf eine Datei aus einer früheren Version. Kehre zur Startseite zurück oder öffne den Playground.', 'Angeforderter Pfad', 'Zur Startseite', 'Playground öffnen'],
+    fr: ['Page introuvable', 'Cette page n’existe pas', 'Le lien est peut-être erroné ou renvoie à un fichier d’une version précédente. Revenez à l’accueil ou ouvrez le Playground pour continuer.', 'Chemin demandé', 'Retour à l’accueil', 'Ouvrir le Playground'],
+  };
+  const pick = (tag) => {
+    if (!tag) return null;
+    if (/^zh(-|$)/i.test(tag)) return /-(Hant|TW|HK|MO)\b/i.test(tag) ? 'zh-TW' : 'zh-CN';
+    const code = tag.split('-')[0].toLowerCase();
+    return Object.prototype.hasOwnProperty.call(TEXT, code) ? code : null;
+  };
+  const query = pick(new URL(location.href).searchParams.get('lang'));
+  let stored = null;
+  try { stored = pick(localStorage.getItem('unrattle-lang')); } catch {}
+  const lang = query || stored || pick(navigator.language) || 'en';
+  // A GitHub Pages project site lives under /<repository>/; Cloudflare serves the site root.
+  const base = location.hostname.endsWith('.github.io') ? '/' + (location.pathname.split('/')[1] || '') + '/' : '/';
+  const suffix = query ? '?lang=' + encodeURIComponent(query) : '';
+  const [title, heading, lead, label, home, playground] = TEXT[lang];
+  document.documentElement.lang = lang;
+  document.title = title + ' · UnRattle';
+  document.getElementById('title').textContent = heading;
+  document.getElementById('lead').textContent = lead;
+  document.getElementById('path-label').textContent = label;
+  document.getElementById('home').textContent = home;
+  document.getElementById('playground').textContent = playground;
+  document.getElementById('brand').href = document.getElementById('home').href = base + suffix;
+  document.getElementById('playground').href = base + 'playground/' + suffix;
+  if (location.pathname !== '/404.html' && !location.pathname.endsWith('/404.html')) {
+    let shown = location.pathname;
+    try { shown = decodeURI(shown); } catch {}
+    document.getElementById('path-value').textContent = shown;
+    document.getElementById('path').hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

@@ -3,24 +3,38 @@ const cacheName = 'unrattle-playground-aa8f52e84edde6c20257656effaeec5e9d958c298
 const shell = ["./", "./index.html", "./manifest.webmanifest", "./logo-mark.svg",
   "../favicon.ico", "../language.js", "./boot.js", "./playground.css", "./playground.js", "./update.js", "./messages.js",
   "./examples.js", "./import.js", "./archive.js", "./zip.js", "./pkg/unrattle_wasm.js", "./pkg/unrattle_wasm_bg.wasm", "./pkg/word_frequency-rs.zip"];
-// A connection that drops mid-download can still end as a complete 200
-// response with a short body. Refuse to install a shell whose WASM does not
-// validate, so a truncated module is never served from the offline cache.
-async function checkWasm(cache) {
-  for (const path of shell.filter(p => p.endsWith('.wasm'))) {
-    const response = await cache.match(new URL(path, location.href));
-    if (!response || !WebAssembly.validate(await response.arrayBuffer())) throw new Error('Invalid cached WASM: ' + path);
+// Only a response that is really the expected file may enter Cache Storage.
+// A host can answer a missing file with 404, or (as Cloudflare Pages does
+// without a root 404.html) with 200 and the home page HTML; a dropped
+// connection can end as a 200 with a short body. Reject all of these before
+// anything is written, so a bad download never replaces a healthy copy.
+const wantsHtml = path => path.endsWith('/') || path.endsWith('.html');
+async function accept(path, response) {
+  if (!response || response.status !== 200 || response.type === 'opaque') {
+    throw new Error(`HTTP ${response ? response.status : 'error'} for ${path}`);
   }
+  const type = (response.headers.get('Content-Type') || '').toLowerCase();
+  if (!wantsHtml(path) && type.startsWith('text/html')) throw new Error(`HTML served for ${path}`);
+  if (path.endsWith('.wasm') && !WebAssembly.validate(await response.clone().arrayBuffer())) {
+    throw new Error(`Invalid WASM: ${path}`);
+  }
+  return response;
 }
-self.addEventListener('install', event => event.waitUntil(
-  caches.open(cacheName).then(cache =>
-    cache.addAll(shell.map(path => new Request(path, { cache: 'reload' })))
-      .then(() => checkWasm(cache))
-      .catch(async error => {
-        // A failed install must leave the active worker's cache usable.
-        if (!self.registration.active || !(await cache.keys()).length) await caches.delete(cacheName);
-        throw error;
-      }))));
+// Download and check the whole shell first, then write it. A failed install
+// writes nothing, so the active worker's cache stays as it was.
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const responses = await Promise.all(shell.map(async path =>
+    [path, await accept(path, await fetch(new Request(path, { cache: 'reload' })))]));
+  const cache = await caches.open(cacheName);
+  try {
+    await Promise.all(responses.map(([path, response]) => cache.put(new URL(path, location.href), response)));
+  } catch (error) {
+    // Storage full: drop the partial copy. cacheName is stamped from this
+    // shell's contents, so it is never the active worker's cache.
+    await caches.delete(cacheName);
+    throw error;
+  }
+})()));
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
@@ -38,17 +52,16 @@ self.addEventListener('fetch', event => {
   // a retry really re-downloads, and fall back to the offline shell.
   if (url.searchParams.has('retry')) {
     event.respondWith(fetch(event.request).then(async response => {
-      if (response.status === 200 && url.pathname.endsWith('.wasm')) {
-        // Repair the shell key used by ordinary reloads. Cache failures must
-        // never discard a usable network response.
+      if (url.pathname.endsWith('.wasm')) {
+        // Repair the shell key used by ordinary reloads, but only with a
+        // checked module. Cache failures must never discard the response.
         try {
-          if (WebAssembly.validate(await response.clone().arrayBuffer())) {
-            url.search = '';
-            const cache = await caches.open(cacheName);
-            await cache.put(url, response.clone());
-          }
+          const checked = await accept(url.pathname, response.clone());
+          url.search = '';
+          const cache = await caches.open(cacheName);
+          await cache.put(url, checked);
         } catch {
-          // Storage may be unavailable or full.
+          // Not a valid module, or storage is unavailable or full.
         }
       }
       return response;

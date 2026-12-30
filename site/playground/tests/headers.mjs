@@ -5,6 +5,13 @@
 // HTML entry points and Service Workers always revalidate, no file receives two
 // Cache-Control values, no unhashed static asset is left outside `v/`, and every
 // HTML/JS/CSS/Service Worker reference resolves to a staged file.
+// Missing-path checks: a root 404.html exists (Cloudflare Pages then answers
+// missing paths with 404 instead of 200 + index.html), it loads nothing
+// relative and its CSP hashes match, and no URL outside the staged hashed files,
+// including missing /v/ and /playground/v/ names, matches an immutable rule.
+// Cloudflare applies _headers to 404 responses too, so this is what keeps a
+// missing hashed URL out of long-lived caches.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -37,6 +44,10 @@ for (const [index, raw] of fs.readFileSync(path.join(root, '_headers'), 'utf8').
   }
 }
 ok(rules.length > 0, '_headers has rules');
+// https://developers.cloudflare.com/pages/configuration/headers/
+ok(rules.length <= 100, `_headers has ${rules.length} rules; Cloudflare Pages allows 100`);
+ok(fs.readFileSync(path.join(root, '_headers'), 'utf8').split(/\r?\n/).every((l) => l.length <= 2000), '_headers lines are at most 2,000 characters');
+ok(!fs.readFileSync(path.join(root, '_headers'), 'utf8').includes('@hashed-assets'), '_headers marker was replaced by generated rules');
 
 const toRegex = (pattern) => new RegExp('^' + pattern
   .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
@@ -90,6 +101,42 @@ ok(cacheOf('/sw.js').length === 1 && cacheOf('/sw.js')[0] === REVALIDATE, '/sw.j
 const social = headersFor('/assets/social-preview.png');
 ok(social.get('content-type')?.[0] === 'image/png' && !social.has('cache-control'), '/assets/social-preview.png keeps Content-Type: image/png');
 
+// Missing paths: a root 404.html turns off Cloudflare's SPA fallback, and no
+// rule that sets an immutable Cache-Control may match a path that is not a
+// staged hashed file. Exact rules (no splat, no placeholder) are the only safe form.
+ok(files.includes('404.html'), 'artifact has a root 404.html (Cloudflare serves HTTP 404, not the SPA index.html)');
+for (const rule of rules) {
+  if (!rule.headers.some((h) => h.name === 'cache-control' && /immutable/.test(h.value))) continue;
+  ok(!/[*:]/.test(rule.pattern), `immutable rule ${rule.pattern} is exact (no splat or placeholder)`);
+  ok(HASHED.test(rule.pattern.slice(1)) && files.includes(rule.pattern.slice(1)), `immutable rule ${rule.pattern} names a staged hashed file`);
+}
+const hashedFiles = files.filter((f) => HASHED.test(f));
+const missing = ['/v/missing.0123456789ab.js', '/v/home.000000000000.css', '/playground/v/unrattle_wasm_bg.000000000000.wasm',
+  '/playground/v/nonexistent.wasm', '/playground/v/', '/v/', '/playground/v/a/b.js', '/playground/pkg/unrattle_wasm_bg.wasm',
+  '/v/' + (hashedFiles.find((f) => f.startsWith('v/')) ?? 'x').slice(2) + '.map', '/playground/v/x.js',
+  '/' + (hashedFiles[0] ?? 'v/x.js').toUpperCase(), '/nope', '/playground/nope'];
+for (const hashed of hashedFiles) missing.push('/' + hashed.replace(/\.([0-9a-f]{12})\./, (_, d) => '.' + [...d].reverse().join('') + '.'));
+for (const url of missing.filter((u) => !files.includes(u.slice(1)))) {
+  const cache = cacheOf(url);
+  ok(!cache.some((v) => /immutable|max-age=[1-9]/.test(v)), `missing ${url} matches no long-lived Cache-Control (got ${JSON.stringify(cache)})`);
+}
+{
+  const cache = cacheOf('/404.html');
+  ok(cache.length === 1 && cache[0] === REVALIDATE, `/404.html revalidates (got ${JSON.stringify(cache)})`);
+  const html = fs.readFileSync(path.join(root, '404.html'), 'utf8');
+  const local = [...html.matchAll(/\s(?:src|href)=["']([^"']+)["']/g)].map((m) => m[1]).filter((u) => !/^(?:\/|data:|https:)/.test(u));
+  ok(local.length === 0, `404.html has no relative src/href that breaks at deep paths (${local.join(', ')})`);
+  ok(!/<link[^>]+rel=["']stylesheet|<script[^>]+src=/.test(html), '404.html inlines its style and script');
+  const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
+  const sha = (text) => `'sha256-${crypto.createHash('sha256').update(text).digest('base64')}'`;
+  const style = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  ok(/default-src 'none'/.test(csp), '404.html CSP defaults to none');
+  for (const text of style) ok(csp.includes(`style-src ${sha(text)}`), '404.html CSP hash matches its <style>');
+  for (const text of script) ok(csp.includes(`script-src ${sha(text)}`), '404.html CSP hash matches its <script>');
+  ok(!/\sstyle=|\son[a-z]+=/i.test(html), '404.html has no inline style or event attributes');
+}
+
 // Every local reference must resolve to a staged file.
 const isLocal = (url) => url && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\{|\$)/i.test(url);
 const stripQuery = (url) => url.replace(/[?#].*$/, '');
@@ -137,4 +184,4 @@ for (const worker of files.filter((f) => f.endsWith('sw.js'))) {
   }
 }
 
-console.log(`headers: ${rules.length} rules valid, ${statics.length} hashed assets immutable, ${entries.length} entry points revalidate, ${refs} references resolve (${checks} checks)`);
+console.log(`headers: ${rules.length} rules valid, ${statics.length} hashed assets immutable, ${missing.length} missing paths not immutable, 404.html present, ${entries.length} entry points revalidate, ${refs} references resolve (${checks} checks)`);

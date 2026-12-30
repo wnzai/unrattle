@@ -3,8 +3,7 @@
 
     python3 scripts/hash-site-assets.py _site
 
-Layout after hashing (every file in these directories is content-addressed, so
-`_headers` can mark them immutable with plain single-splat rules):
+Layout after hashing (every file in these directories is content-addressed):
 
     /<name>.js                    -> /v/<name>.<sha256[:12]>.js
     /playground/**/<name>.<ext>   -> /playground/v/<name>.<sha256[:12]>.<ext>
@@ -19,6 +18,11 @@ attributes, JS `import`/`export ... from`, dynamic `import()`,
 original location and rewritten as a relative URL from its final location, so
 the same artifact works under GitHub Pages (`/unrattle/`) and Cloudflare (`/`).
 A relative reference to a .js/.css/.wasm file that is not staged is an error.
+
+`_headers` gets one exact `Cache-Control: immutable` rule per hashed file in
+place of its `# @hashed-assets` line. Cloudflare Pages applies matching
+`_headers` rules to 404 responses as well, so a splat such as `/v/*` would make
+a missing hashed URL look immutable; exact rules only ever match real files.
 """
 import hashlib
 import json
@@ -45,6 +49,11 @@ CSS_REFS = [
     re.compile(r'(?P<pre>\burl\(\s*)(?P<q>["\']?)(?P<url>[^"\')\s]+)(?P=q)(?=\s*\))'),
     re.compile(r'(?P<pre>@import\s+)(?P<q>["\'])(?P<url>[^"\']+)(?P=q)'),
 ]
+IMMUTABLE = 'Cache-Control: public, max-age=31536000, immutable'
+HEADERS_MARKER = '# @hashed-assets'
+# Cloudflare Pages limits: https://developers.cloudflare.com/pages/configuration/headers/
+MAX_HEADER_RULES = 100
+MAX_HEADER_LINE = 2000
 SW_SHELL = re.compile(r'(const shell = )(\[.*?\]);', re.DOTALL)
 
 
@@ -191,12 +200,39 @@ def main(root):
         source = source[:found.start(2)] + json.dumps(shell, ensure_ascii=False) + source[found.end(2):]
         worker.write_text(source, encoding='utf-8')
 
+    write_headers(root, sorted(mapping.values()))
+
     for old, new in mapping.items():
         print(f'{old} -> {new}')
     # Directories emptied by the move (e.g. playground/pkg/ keeps the ZIP).
     for directory in sorted({(root / rel).parent for rel in mapping}, reverse=True):
         if directory != root and directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
+
+
+def write_headers(root, hashed):
+    """Replace the `_headers` marker with one exact immutable rule per hashed file."""
+    headers = root / '_headers'
+    if not headers.is_file():
+        raise SystemExit(f'{headers}: missing; the Pages artifact needs its _headers file')
+    lines = headers.read_text(encoding='utf-8').splitlines()
+    if lines.count(HEADERS_MARKER) != 1:
+        raise SystemExit(f'{headers}: expected exactly one {HEADERS_MARKER!r} line')
+    for line in lines:
+        rule = line.strip()
+        if line and not line[0].isspace() and not rule.startswith('#') \
+                and rule.startswith(('/v/', '/playground/v/')):
+            raise SystemExit(f'{headers}: hashed-asset rule {rule!r} must be generated, not written by hand')
+    at = lines.index(HEADERS_MARKER)
+    generated = [part for rel in hashed for part in (f'/{rel}', f'  {IMMUTABLE}')]
+    lines[at:at + 1] = generated
+    rules = sum(1 for line in lines if line.strip() and not line[0].isspace() and not line.startswith('#'))
+    if rules > MAX_HEADER_RULES:
+        raise SystemExit(f'{headers}: {rules} rules exceed the Cloudflare Pages limit of {MAX_HEADER_RULES}')
+    long = [line for line in lines if len(line) > MAX_HEADER_LINE]
+    if long:
+        raise SystemExit(f'{headers}: line longer than {MAX_HEADER_LINE} characters: {long[0][:60]}...')
+    headers.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

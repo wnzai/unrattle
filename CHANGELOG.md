@@ -4,6 +4,11 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Fixed
+
+- Missing hashed site files now return HTTP 404 with a new `404.html` instead of the home page with HTTP 200. Only files that exist are marked `immutable` in `_headers`, so a missing file is never cached for a year.
+- The Playground's offline cache and WebAssembly loader reject 404 responses, HTML served in place of JS/CSS/WASM, and truncated or invalid modules. A bad download no longer replaces a working cache, and Retry recovers as soon as the server returns the correct file.
+
 ## [0.6.23] - 2026-12-29
 
 This release includes all changes listed under 0.6.22 and fixes the Windows release test by using valid quotation marks in its directory name.
