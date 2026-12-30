@@ -554,6 +554,20 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
         if matches!(part, "" | "." | "..") {
             return Err(format!("path traversal in ZIP entry: '{raw}'"));
         }
+        if part.ends_with(['.', ' ']) || part.contains(['|', '?', '*', '<', '>']) {
+            return Err(format!("unsafe ZIP entry path component: '{raw}'"));
+        }
+        let stem = part.split('.').next().unwrap_or(part);
+        if matches!(
+            stem.to_ascii_lowercase().as_str(),
+            "con" | "prn" | "aux" | "nul"
+        ) || (stem.is_ascii()
+            && stem.len() == 4
+            && matches!(stem[..3].to_ascii_lowercase().as_str(), "com" | "lpt")
+            && stem.as_bytes()[3].is_ascii_digit())
+        {
+            return Err(format!("reserved ZIP entry path component: '{raw}'"));
+        }
         depth += 1;
         if depth > MAX_PATH_DEPTH {
             return Err(format!(
@@ -1057,6 +1071,17 @@ pub fn make_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zip_paths_match_playground_safety_for_trailing_and_reserved_names() {
+        for path in ["src/main.rt.", "src/main.rs ", "src/CON.rs", "src/com1.txt"] {
+            assert!(
+                normalize_entry_path(path).is_err(),
+                "accepted unsafe {path:?}"
+            );
+        }
+        assert_eq!(normalize_entry_path("src/ok.rs").unwrap(), "src/ok.rs");
+    }
     use std::io::Cursor;
 
     #[test]
