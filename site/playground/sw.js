@@ -1,22 +1,45 @@
 // Pages and CI stamp the complete staged shell with scripts/sw-cache.py.
-const cacheName = 'unrattle-playground-aa8f52e84edde6c20257656effaeec5e9d958c29877b61564795f2cf5914cccf';
+const cacheName = 'unrattle-playground-6fb0abf7cbe34f21d0d2dc71c51a22eb871d864be0f44aa8f71cef902b1b1656';
 const shell = ["./", "./index.html", "./manifest.webmanifest", "./logo-mark.svg",
   "../favicon.ico", "../language.js", "./boot.js", "./playground.css", "./playground.js", "./update.js", "./messages.js",
   "./examples.js", "./import.js", "./archive.js", "./zip.js", "./pkg/unrattle_wasm.js", "./pkg/unrattle_wasm_bg.wasm", "./pkg/word_frequency-rs.zip"];
 // Only a response that is really the expected file may enter Cache Storage.
 // A host can answer a missing file with 404, or (as Cloudflare Pages does
-// without a root 404.html) with 200 and the home page HTML; a dropped
-// connection can end as a 200 with a short body. Reject all of these before
-// anything is written, so a bad download never replaces a healthy copy.
-const wantsHtml = path => path.endsWith('/') || path.endsWith('.html');
+// without a root 404.html) with 200 and the home page HTML, and a proxy can
+// relabel that HTML as text/plain or application/octet-stream or redirect to
+// it; a dropped connection can end as a 200 with a short body. Reject all of
+// these before anything is written, so a bad download never replaces a
+// healthy copy.
+const JS_TYPES = ['text/javascript', 'application/javascript', 'application/x-javascript', 'text/ecmascript', 'application/ecmascript'];
+const extension = path => (path.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+const mime = response => (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+// Text after an optional BOM and whitespace: JS and CSS never start with '<',
+// so '<!doctype', '<html', '<?xml' or '<!--' there means an HTML/XML page.
+const lead = async response => new TextDecoder().decode((await response.clone().arrayBuffer()).slice(0, 512))
+  .replace(/^\uFEFF/, '').trimStart();
 async function accept(path, response) {
   if (!response || response.status !== 200 || response.type === 'opaque') {
     throw new Error(`HTTP ${response ? response.status : 'error'} for ${path}`);
   }
-  const type = (response.headers.get('Content-Type') || '').toLowerCase();
-  if (!wantsHtml(path) && type.startsWith('text/html')) throw new Error(`HTML served for ${path}`);
-  if (path.endsWith('.wasm') && !WebAssembly.validate(await response.clone().arrayBuffer())) {
-    throw new Error(`Invalid WASM: ${path}`);
+  const ext = extension(new URL(path, location.href).pathname);
+  const type = mime(response);
+  const asset = ['js', 'mjs', 'css', 'wasm'].includes(ext);
+  if (asset && response.redirected) throw new Error(`Redirected: ${path} -> ${response.url}`);
+  if (ext === 'js' || ext === 'mjs') {
+    if (!JS_TYPES.includes(type)) throw new Error(`Not JavaScript (${type || 'no type'}): ${path}`);
+    if ((await lead(response)).startsWith('<')) throw new Error(`Markup served for ${path}`);
+  } else if (ext === 'css') {
+    if (type !== 'text/css') throw new Error(`Not CSS (${type || 'no type'}): ${path}`);
+    if ((await lead(response)).startsWith('<')) throw new Error(`Markup served for ${path}`);
+  } else if (ext === 'wasm') {
+    if (type === 'text/html' || !WebAssembly.validate(await response.clone().arrayBuffer())) {
+      throw new Error(`Invalid WASM: ${path}`);
+    }
+  } else if (ext !== 'html' && !path.endsWith('/')) {
+    // Icons, manifest and ZIP: no HTML page may stand in for them either.
+    if (type === 'text/html' || /^<(?:!doctype\s+html|html[\s>])/i.test(await lead(response))) {
+      throw new Error(`HTML served for ${path}`);
+    }
   }
   return response;
 }

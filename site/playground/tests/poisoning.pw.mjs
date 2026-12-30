@@ -6,13 +6,16 @@
 //   200 truncated        short WASM body with application/wasm
 //   200 not-\0asm        bytes that are not a WASM module
 //   200 text/html (js)   HTML in place of the wasm-bindgen glue
+//   200 text/plain (js)  HTML body relabelled by a proxy as text/plain
+//   200 octet-stream     HTML body as application/octet-stream for JS or CSS
+//   302 redirect         JS/CSS/WASM moved to another URL (real bytes there)
 // Checks, for a first visit and for an upgrade over a healthy install:
 //   * the poisoned response is never written to Cache Storage, and a healthy
 //     cached copy is never replaced;
 //   * a failed install leaves the previous worker and its cache in charge;
 //   * the page shows the localized failure and Retry, without losing an edit;
 //   * once the host serves the real files, Retry recovers at once and the
-//     offline cache holds valid WASM.
+//     offline cache holds valid WASM, JS and CSS, so an offline reload converts.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -41,16 +44,23 @@ const home = fs.existsSync(path.join(site, 'index.html')) ? fs.readFileSync(path
 let attack = null;
 const hits = [];
 const kind = (pathname) => /unrattle_wasm_bg(?:\.[0-9a-f]{12})?\.wasm$/.test(pathname) ? 'wasm'
-  : /unrattle_wasm(?:\.[0-9a-f]{12})?\.js$/.test(pathname) ? 'glue' : null;
+  : /unrattle_wasm(?:\.[0-9a-f]{12})?\.js$/.test(pathname) ? 'glue'
+  : /\/playground\/(?:v\/)?playground(?:\.[0-9a-f]{12})?\.css$/.test(pathname) ? 'css'
+  : /\/playground\/(?:v\/)?messages(?:\.[0-9a-f]{12})?\.js$/.test(pathname) ? 'module' : null;
+const fakeHtml = Buffer.from('\uFEFF\n  <!DOCTYPE html><html>wrong</html>\n');
 const server = createServer((req, res) => {
-  const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const url = new URL(req.url, 'http://x');
+  const pathname = decodeURIComponent(url.pathname);
   const k = kind(pathname);
-  if (attack && k && attack.targets.includes(k)) {
+  if (attack && k && attack.targets.includes(k) && !url.searchParams.has('moved')) {
     hits.push(`${attack.name} ${pathname}`);
     if (attack.name === '404-html') { res.writeHead(404, { 'Content-Type': types['.html'], 'Cache-Control': 'no-store' }); return res.end(notFound); }
     if (attack.name === 'spa-200-html') { res.writeHead(200, { 'Content-Type': types['.html'], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(home); }
     const real = fs.readFileSync(path.join(site, pathname));
     if (attack.name === 'truncated') { res.writeHead(200, { 'Content-Type': types['.wasm'] }); return res.end(real.subarray(0, real.length >> 1)); }
+    if (attack.name === 'plain-html') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(fakeHtml); }
+    if (attack.name === 'octet-html') { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(fakeHtml); }
+    if (attack.name === 'redirect') { res.writeHead(302, { Location: `${pathname}?moved=1`, 'Cache-Control': 'no-store' }); return res.end(); }
     if (attack.name === 'bad-magic') { res.writeHead(200, { 'Content-Type': types['.wasm'] }); return res.end(Buffer.concat([Buffer.from('<!do'), real.subarray(4)])); }
   }
   let file = path.join(site, pathname);
@@ -77,6 +87,13 @@ const inspectCaches = (page) => page.evaluate(async () => {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (response.status !== 200) out.bad.push(`${key} ${pathname} status ${response.status}`);
       if (/\.(?:js|css|wasm)$/.test(pathname) && type.startsWith('text/html')) out.bad.push(`${key} ${pathname} is HTML`);
+      const text = new TextDecoder().decode(bytes.slice(0, 256)).replace(/^\uFEFF/, '').trimStart();
+      if (/\.m?js$/.test(pathname) && (!/^(?:text|application)\/(?:x-)?(?:java|ecma)script\b/.test(type) || text.startsWith('<'))) {
+        out.bad.push(`${key} ${pathname} is not JavaScript (${type})`);
+      }
+      if (pathname.endsWith('.css') && (!type.startsWith('text/css') || text.startsWith('<'))) {
+        out.bad.push(`${key} ${pathname} is not CSS (${type})`);
+      }
       if (pathname.endsWith('.wasm')) {
         out.wasm++;
         if (!WebAssembly.validate(bytes)) out.bad.push(`${key} ${pathname} invalid WASM (${bytes.length} bytes)`);
@@ -107,6 +124,18 @@ const attacks = [
   { name: 'bad-magic', targets: ['wasm'] },
   { name: '404-html', targets: ['glue'] },
   { name: 'spa-200-html', targets: ['glue'] },
+  { name: 'plain-html', targets: ['glue'] },
+  { name: 'octet-html', targets: ['glue'] },
+];
+// The page itself keeps working under these (CSS is cosmetic, redirects are
+// followed, messages.js is cached by the worker before the page needs it
+// again); only the Service Worker may not keep what it was given.
+const workerOnly = [
+  { name: 'octet-html', targets: ['css'] },
+  { name: 'plain-html', targets: ['module'] },
+  { name: 'redirect', targets: ['css'] },
+  { name: 'redirect', targets: ['glue'] },
+  { name: 'redirect', targets: ['wasm'] },
 ];
 const browser = await browserType.launch();
 let passed = 0;
@@ -150,6 +179,37 @@ try {
     await context.close();
   }
 
+  // 1b. The worker alone must reject relabelled HTML and redirects: install
+  //     fails and caches nothing, and once the host heals an offline reload
+  //     still converts (the reviewer's reproduction of the cache-poisoning bug).
+  for (const a of workerOnly) {
+    const label = `${engine} first visit, worker sees ${a.name} for ${a.targets.join('+')}`;
+    const context = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: 'en-US' });
+    const page = await context.newPage();
+    attack = a;
+    hits.length = 0;
+    await page.goto(playground, { waitUntil: 'domcontentloaded' });
+    const sw = await settle(page);
+    assert.ok(hits.length > 0, `${label}: the attack was served`);
+    assert.equal(sw.state, 'redundant', `${label}: worker install is rejected (${JSON.stringify(sw)})`);
+    const before = await inspectCaches(page);
+    assert.deepEqual(before.bad, [], `${label}: poisoned entries in Cache Storage`);
+    assert.ok(!before.keys.includes(cacheName()), `${label}: no cache left by the rejected install`);
+    attack = null;
+    await page.reload();
+    await page.waitForSelector('#status.ok', { timeout: 30_000 });
+    assert.equal((await settle(page)).state, 'activated', `${label}: worker installs after recovery`);
+    const after = await inspectCaches(page);
+    assert.deepEqual(after.bad, [], `${label}: cache after recovery`);
+    await context.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('#status.ok, #status.bad', { timeout: 30_000 });
+    assert.equal(await page.locator('#status.ok').count(), 1, `${label}: offline reload converts`);
+    console.log(`ok - ${label}: install rejected, nothing cached, offline reload converts after recovery`);
+    passed++;
+    await context.close();
+  }
+
   // 2. Upgrade over a healthy install: a new release whose files are poisoned
   //    must not replace the working cache, and the page keeps working offline.
   {
@@ -171,7 +231,7 @@ try {
       execFileSync('python3', [path.join(repo, 'scripts/sw-cache.py'), path.join(site, 'playground')]);
       const newName = cacheName();
       assert.notEqual(newName, oldName);
-      for (const a of attacks.filter((x) => x.targets.includes('wasm'))) {
+      for (const a of [...attacks, ...workerOnly]) {
         attack = a;
         const update = await page.evaluate(async () => {
           const reg = await navigator.serviceWorker.getRegistration();
@@ -188,11 +248,12 @@ try {
         assert.ok(state.keys.includes(oldName), `${label} ${a.name}: active cache kept`);
         assert.ok(!state.keys.includes(newName), `${label} ${a.name}: no partial cache for the rejected release`);
         assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), `${label} ${a.name}: page still controlled`);
-        console.log(`ok - ${label}, ${a.name}: release rejected, healthy cache ${oldName.slice(-8)} kept`);
+        console.log(`ok - ${label}, ${a.name} for ${a.targets.join('+')}: release rejected, healthy cache ${oldName.slice(-8)} kept`);
         passed++;
       }
       // Ordinary reload while the host still poisons WASM is answered from the
       // healthy cache; then the host heals and the new release installs.
+      assert.equal(attacks[1].name, 'spa-200-html');
       attack = attacks[1];
       await page.reload();
       await page.waitForSelector('#status.ok', { timeout: 30_000 });
@@ -219,7 +280,7 @@ try {
 
     // 3. Retry while the host still poisons WASM must not repair the cache
     //    with the poisoned body (the ?retry=N path in the worker).
-    for (const a of attacks.filter((x) => x.targets.includes('wasm'))) {
+    for (const a of [...attacks, ...workerOnly].filter((x) => x.targets.includes('wasm'))) {
       attack = a;
       const repaired = await page.evaluate(async () => {
         const reg = await navigator.serviceWorker.ready;

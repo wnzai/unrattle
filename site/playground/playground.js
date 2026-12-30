@@ -423,8 +423,11 @@ async function loadConverter() {
     // the glue's plain URL is refreshed the same way so the next ordinary load
     // works. Any other failure surfaces at once; Retry uses ?retry=N, which
     // the Service Worker sends to the network.
-    const html = (response) => (response.headers.get('Content-Type') || '').toLowerCase().startsWith('text/html');
-    const usable = (response) => response.ok && !html(response);
+    // Anything not labelled as WASM or a generic binary (a proxy may send
+    // octet-stream) is a stand-in page; a redirect is never the real module.
+    const type = (response) => (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const html = (response) => !['application/wasm', 'application/octet-stream', ''].includes(type(response));
+    const usable = (response) => response.ok && !response.redirected && !html(response);
     const refresh = (url) => {
       const plain = new URL(url);
       plain.search = '';
@@ -440,7 +443,7 @@ async function loadConverter() {
       }
       if (wasmAttempt > 1) refresh(glue);
       let response = await fetch(asset, { signal: controller.signal });
-      if (response.ok && html(response)) response = await fetch(asset, { signal: controller.signal, cache: 'reload' });
+      if (response.ok && (html(response) || response.redirected)) response = await fetch(asset, { signal: controller.signal, cache: 'reload' });
       if (!usable(response)) {
         throw new Error(`WASM unavailable: HTTP ${response.status} ${response.headers.get('Content-Type') || 'no type'}`);
       }

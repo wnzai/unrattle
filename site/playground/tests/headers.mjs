@@ -121,8 +121,13 @@ for (const url of missing.filter((u) => !files.includes(u.slice(1)))) {
   ok(!cache.some((v) => /immutable|max-age=[1-9]/.test(v)), `missing ${url} matches no long-lived Cache-Control (got ${JSON.stringify(cache)})`);
 }
 {
-  const cache = cacheOf('/404.html');
-  ok(cache.length === 1 && cache[0] === REVALIDATE, `/404.html revalidates (got ${JSON.stringify(cache)})`);
+  // Cloudflare pretty URLs: /404.html -> 308 -> /404 (200, same page). Both
+  // hops carry one explicit revalidating Cache-Control and nothing immutable.
+  for (const url of ['/404.html', '/404', '/404/']) {
+    const cache = cacheOf(url);
+    if (url === '/404/') { ok(!cache.some((v) => /immutable|max-age=[1-9]/.test(v)), `${url} is never long-lived (got ${JSON.stringify(cache)})`); continue; }
+    ok(cache.length === 1 && cache[0] === REVALIDATE, `${url} revalidates (got ${JSON.stringify(cache)})`);
+  }
   const html = fs.readFileSync(path.join(root, '404.html'), 'utf8');
   const local = [...html.matchAll(/\s(?:src|href)=["']([^"']+)["']/g)].map((m) => m[1]).filter((u) => !/^(?:\/|data:|https:)/.test(u));
   ok(local.length === 0, `404.html has no relative src/href that breaks at deep paths (${local.join(', ')})`);

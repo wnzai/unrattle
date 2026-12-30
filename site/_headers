@@ -8,8 +8,12 @@
 # a missing hashed URL (for example during a deploy) must never be cached.
 # @hashed-assets
 
-# 404.html is served for every missing path; it must never be cached long.
+# 404.html is the body of every 404 (which Cloudflare sends with no-store).
+# Requested directly, pretty URLs answer /404.html with a 308 to /404 and then
+# 200 with the same page: both must revalidate, never be cached long.
 /404.html
+  Cache-Control: public, max-age=0, must-revalidate
+/404
   Cache-Control: public, max-age=0, must-revalidate
 
 # Entry points and Service Workers keep stable URLs and must always revalidate.

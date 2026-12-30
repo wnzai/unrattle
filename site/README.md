@@ -52,8 +52,10 @@ these rules.
 `404.html` inlines its style, script and icon, so it renders correctly at any
 depth. Its CSP hashes are checked by `headers.mjs`. The Service Worker
 downloads and validates the whole shell before writing anything. It rejects
-non-200 responses, HTML served for JS/CSS/WASM, and invalid WASM, so a bad
-release never replaces a working offline cache
+non-200 responses and redirects for JS/CSS/WASM. JS must have a JavaScript
+MIME type and CSS must be `text/css`, and neither may start with `<` after any
+BOM or whitespace. WASM must pass `WebAssembly.validate`. A bad release
+therefore never replaces a working offline cache
 (`site/playground/tests/poisoning.pw.mjs`).
 
 ## Brand assets
