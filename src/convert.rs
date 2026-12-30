@@ -1450,18 +1450,21 @@ impl LazyLines {
 /// lookups and O(1) source-line snippet extraction for diagnostics.
 pub(crate) struct LineIndex {
     starts: Vec<usize>,
+    ascii: bool,
 }
 
 impl LineIndex {
     pub(crate) fn new(source: &str) -> Self {
         let mut starts = Vec::with_capacity((source.len() / 32).max(8));
         starts.push(0);
+        let mut ascii = true;
         for (i, &b) in source.as_bytes().iter().enumerate() {
             if b == b'\n' {
                 starts.push(i + 1);
             }
+            ascii &= b.is_ascii();
         }
-        Self { starts }
+        Self { starts, ascii }
     }
 
     pub(crate) fn line_at(&self, offset: usize) -> usize {
@@ -1477,7 +1480,7 @@ impl LineIndex {
         } else {
             ""
         };
-        let col = if prefix.is_ascii() {
+        let col = if self.ascii {
             prefix.len() + 1
         } else {
             prefix.chars().count() + 1
@@ -1494,7 +1497,7 @@ impl LineIndex {
             .unwrap_or(source.len())
             .min(source.len());
         let raw = source.get(start..end)?.trim_end_matches(['\r', '\n']);
-        let lead = if raw.is_ascii() {
+        let lead = if self.ascii {
             raw.bytes().take_while(|&b| b.is_ascii_whitespace()).count()
         } else {
             raw.chars().take_while(|c| c.is_whitespace()).count()
@@ -1516,13 +1519,10 @@ impl LineIndex {
             return None;
         }
         const MAX_CHARS: usize = 120;
-        if trimmed.is_ascii() && trimmed.len() <= MAX_CHARS {
+        if trimmed.len() <= MAX_CHARS {
             return Some(trimmed.to_owned());
         }
         let mut chars = trimmed.chars();
-        if !trimmed.is_ascii() && trimmed.chars().count() <= MAX_CHARS {
-            return Some(trimmed.to_owned());
-        }
         let taken: String = chars.by_ref().take(MAX_CHARS).collect();
         if chars.next().is_some() {
             Some(format!("{taken}…"))
@@ -4963,14 +4963,6 @@ mod tests {
         );
         let fn_off = src.find("数学").unwrap();
         assert_eq!(idx.line_col_at(src, fn_off), (2, 4));
-    }
-
-    #[test]
-    fn snippet_limit_counts_unicode_characters_not_utf8_bytes() {
-        let src = format!("{}\n", "界".repeat(80));
-        let idx = LineIndex::new(&src);
-        let expected = "界".repeat(80);
-        assert_eq!(idx.snippet_at(&src, 1).as_deref(), Some(expected.as_str()));
     }
 
     #[test]

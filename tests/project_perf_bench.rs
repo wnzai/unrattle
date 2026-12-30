@@ -379,21 +379,31 @@ fn bench_50_and_200_file_directory_and_zip_pipelines() {
         // ZIP -> Cargo project pipeline (read + inflate + CRC + convert + write).
         let mut zip_pipeline = Vec::new();
         let mut zip_read_only = Vec::new();
+        let mut convert_only = Vec::new();
+        let mut write_only = Vec::new();
         for round in 0..rounds + 1 {
             let out = s.0.join(format!("zip-{count}-{round}"));
             let start = Instant::now();
             let input = zip_input(&zip, "bench");
             let read = start.elapsed();
+            let convert_start = Instant::now();
             let migration = project::migrate(input, Mode::Strict);
+            let converted = convert_start.elapsed();
+            let write_start = Instant::now();
             write_project(&out, &migration);
+            let written = write_start.elapsed();
             let elapsed = start.elapsed();
             if round > 0 {
                 zip_pipeline.push(elapsed);
                 zip_read_only.push(read);
+                convert_only.push(converted);
+                write_only.push(written);
             }
             let _ = fs::remove_dir_all(&out);
         }
         report("zip pipeline (in-process)", count, loc, zip_pipeline);
         report("zip read+inflate+crc", count, loc, zip_read_only);
+        report("phase convert", count, loc, convert_only);
+        report("phase disk write", count, loc, write_only);
     }
 }

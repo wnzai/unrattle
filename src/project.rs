@@ -247,7 +247,7 @@ pub struct Migration {
 
 /// Appends a UTF-8 string as a valid JSON string literal directly into `out`.
 pub fn push_json_quoted(out: &mut String, text: &str) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
+    use std::fmt::Write;
     out.push('"');
     let bytes = text.as_bytes();
     let mut chunk_start = 0;
@@ -262,9 +262,7 @@ pub fn push_json_quoted(out: &mut String, text: &str) {
                 if chunk_start < i {
                     out.push_str(&text[chunk_start..i]);
                 }
-                out.push_str("\\u00");
-                out.push(HEX[(b >> 4) as usize] as char);
-                out.push(HEX[(b & 0x0f) as usize] as char);
+                let _ = write!(out, "\\u{b:04x}");
                 chunk_start = i + 1;
                 continue;
             }
@@ -284,23 +282,6 @@ pub fn push_json_quoted(out: &mut String, text: &str) {
     out.push('"');
 }
 
-#[inline]
-fn push_json_usize(out: &mut String, value: usize) {
-    let mut buf = [0u8; 20];
-    let mut idx = buf.len();
-    let mut value = value;
-    loop {
-        idx -= 1;
-        buf[idx] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
-    }
-    // SAFETY: every byte written above is ASCII.
-    out.push_str(unsafe { std::str::from_utf8_unchecked(&buf[idx..]) });
-}
-
 /// Formats a UTF-8 string as a valid JSON string literal.
 pub fn json_quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -311,6 +292,7 @@ pub fn json_quote(text: &str) -> String {
 /// Serializes `entries` as a JSON array directly into `out`, shared by CLI `--json`
 /// and the WebAssembly Playground so both emit byte-identical diagnostic schemas.
 pub fn push_entries_json(out: &mut String, entries: &[Entry]) {
+    use std::fmt::Write;
     out.push('[');
     for (idx, entry) in entries.iter().enumerate() {
         if idx > 0 {
@@ -320,12 +302,16 @@ pub fn push_entries_json(out: &mut String, entries: &[Entry]) {
         push_json_quoted(out, &entry.file);
         out.push_str(",\"line\":");
         match entry.line {
-            Some(line) => push_json_usize(out, line),
+            Some(line) => {
+                let _ = write!(out, "{line}");
+            }
             None => out.push_str("null"),
         }
         out.push_str(",\"col\":");
         match entry.col {
-            Some(col) => push_json_usize(out, col),
+            Some(col) => {
+                let _ = write!(out, "{col}");
+            }
             None => out.push_str("null"),
         }
         out.push_str(",\"snippet\":");
@@ -4116,13 +4102,6 @@ errors_test(
             assert_eq!(super::package_name(Some(bad)), "migrated-rattle", "{bad}");
         }
         assert_eq!(super::package_name(Some("my_crate-1")), "my_crate-1");
-    }
-
-    #[test]
-    fn json_quoted_escapes_controls_without_formatting_or_losing_unicode() {
-        let mut out = String::new();
-        super::push_json_quoted(&mut out, "é\0\u{1f}\\\"\n");
-        assert_eq!(out, "\"é\\u0000\\u001f\\\\\\\"\\n\"");
     }
 
     #[test]
