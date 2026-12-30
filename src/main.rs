@@ -264,6 +264,16 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
         let path = entry.path();
         let kind = entry.file_type()?;
         let name = entry.file_name();
+        if path
+            .strip_prefix(root)
+            .map_or(false, |p| p.components().count() > project::MAX_PATH_DEPTH)
+        {
+            return Err(io::Error::other(format!(
+                "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
+                path.display(),
+                project::MAX_PATH_DEPTH
+            )));
+        }
         if name.to_string_lossy().starts_with('.') || name == "target" {
             continue;
         }
@@ -541,14 +551,25 @@ fn print_convert_json(
         if idx > 0 {
             json.push(',');
         }
-        push_json_quoted(&mut json, &slash(p));
+        push_json_quoted(&mut json, &project::escape_display_path(&slash(p)));
     }
     json.push_str("],\"extra_files\":[");
     for (idx, (p, _)) in migration.extra_files.iter().enumerate() {
         if idx > 0 {
             json.push(',');
         }
-        push_json_quoted(&mut json, &slash(p));
+        push_json_quoted(&mut json, &project::escape_display_path(&slash(p)));
+    }
+    json.push_str("],\"ignored_files\":[");
+    for (idx, item) in migration.ignored_files.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        json.push_str("{\"path\":");
+        push_json_quoted(&mut json, &item.path);
+        json.push_str(",\"reason\":");
+        push_json_quoted(&mut json, &item.reason);
+        json.push('}');
     }
     json.push_str("],\"entries\":");
     push_entries_json(&mut json, &migration.entries);
@@ -1645,7 +1666,18 @@ fn format_batch_json(
             item.migration.counts
         );
         push_migration_readiness_json(&mut json, &item.migration);
-        json.push_str(",\"entries\":");
+        json.push_str(",\"ignored_files\":[");
+        for (idx, ignored) in item.migration.ignored_files.iter().enumerate() {
+            if idx > 0 {
+                json.push(',');
+            }
+            json.push_str("{\"path\":");
+            push_json_quoted(&mut json, &ignored.path);
+            json.push_str(",\"reason\":");
+            push_json_quoted(&mut json, &ignored.reason);
+            json.push('}');
+        }
+        json.push_str("],\"entries\":");
         push_entries_json(&mut json, &item.migration.entries);
         json.push('}');
     }

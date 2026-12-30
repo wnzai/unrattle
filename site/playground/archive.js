@@ -1,7 +1,7 @@
 import { crc32 } from './zip.js';
 
 export const MiB = 1024 * 1024;
-export const MAX_PATH_DEPTH = 32;
+export const MAX_PATH_DEPTH = 256;
 export class ImportError extends Error {
   constructor(key, ...args) {
     super(args.join(': '));

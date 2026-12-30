@@ -88,16 +88,16 @@ pub struct Entry {
     pub suggestion: Option<String>,
 }
 
-fn escape_display_path(path: &str) -> String {
+pub fn escape_display_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
         let code = ch as u32;
         if ch.is_control()
-            || (0x202a..=0x202e).contains(&code)
-            || (0x2066..=0x2069).contains(&code)
-            || code == 0x200e
-            || code == 0x200f
-            || code == 0xfeff
+            || matches!(code,
+                0x00ad | 0x061c | 0x06dd | 0x070f | 0x180e | 0x200b..=0x200f
+                | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb
+                | 0x0890..=0x0891 | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a
+                | 0xe0001 | 0xe0020..=0xe007f)
         {
             let _ = write!(out, "\\u{{{code:X}}}");
         } else {
@@ -246,6 +246,12 @@ pub struct Readiness {
     pub reviews_by_file: FileReviews,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredFile {
+    pub path: String,
+    pub reason: String,
+}
+
 pub struct Migration {
     /// Whether the mode allows writing output (audit always does).
     pub write: bool,
@@ -261,6 +267,7 @@ pub struct Migration {
     pub extra_files: Vec<(PathBuf, String)>,
     /// Input source files examined during migration, in deterministic sorted order.
     pub source_files: Vec<String>,
+    pub ignored_files: Vec<IgnoredFile>,
     pub entries: Vec<Entry>,
 }
 
@@ -1129,6 +1136,8 @@ fn push_readiness_md_footer<'a>(md: &mut String, compatible_files: impl Iterator
     md.push_str("\n> Generated Rust carries none of Rattle's formal proofs. Verify with `cargo check`, `cargo clippy --all-targets`, and `cargo test`.\n");
 }
 
+pub const MAX_PATH_DEPTH: usize = 256;
+
 pub fn extension(path: &Path) -> Option<&str> {
     path.extension().and_then(OsStr::to_str)
 }
@@ -1841,6 +1850,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
 
     let mut located = Vec::new();
     let mut source_files_seen: Vec<String> = Vec::with_capacity(file_paths.len());
+    let mut ignored_files: Vec<IgnoredFile> = Vec::new();
     let mut output = Vec::with_capacity(file_paths.len());
     let mut project_extra_files = Vec::new();
     let mut project_issues = 0;
@@ -1928,6 +1938,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     "    {}: outside the selected source root. [excluded]",
                     escape_display_path(&slash(display))
                 );
+                ignored_files.push(IgnoredFile {
+                    path: escape_display_path(&slash(display)),
+                    reason: "outside the selected source root".into(),
+                });
             }
             continue;
         };
@@ -2213,6 +2227,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 "    {}: not referenced as a Rust module. [excluded]",
                 escape_display_path(&slash(&display))
             );
+            ignored_files.push(IgnoredFile {
+                path: escape_display_path(&slash(&display)),
+                reason: "not referenced as a Rust module".into(),
+            });
         }
         if added_extra {
             sort_by_stable(&mut pending, |a, b| a.display.cmp(&b.display));
@@ -3380,6 +3398,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         files: output,
         extra_files: project_extra_files,
         source_files: source_files_seen,
+        ignored_files,
         entries: located,
     }
 }

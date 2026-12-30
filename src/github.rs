@@ -748,17 +748,16 @@ pub(crate) fn fetch_tree(
         if !is_safe_tree_path(&entry.path) || has_hidden_or_target(&entry.path) {
             continue;
         }
-        if extension(Path::new(&entry.path)) == Some("antt") {
-            // `project::migrate` reports AnTT proof files by path without needing payload bytes.
-            files.insert(entry.path, Vec::new());
-            continue;
-        }
         let is_symlink = entry.mode == "120000";
         if is_symlink {
             return Err(Failure(format!(
                 "GitHub entry '{}' is a symlink, which is not supported; replace it with a regular file and retry",
                 entry.path
             )));
+        }
+        if extension(Path::new(&entry.path)) == Some("antt") {
+            files.insert(entry.path, Vec::new());
+            continue;
         }
         let is_regular = matches!(entry.mode.as_str(), "100644" | "100755" | "");
         if !is_symlink && !is_regular {

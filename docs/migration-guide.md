@@ -89,3 +89,7 @@ Strict mode never silently drops proofs, weakens concurrency bounds, or emits `u
 ### Symbolic links
 
 Local inputs, ZIP archives, and GitHub trees containing symbolic links are rejected. The error names the entry and asks you to replace it with a regular file, then retry the import.
+
+### Import path depth
+
+CLI and Playground accept source paths up to 256 segments. Deeper paths are rejected with the entry path and a next step to move the source closer to the selected root.
