@@ -423,10 +423,11 @@ async function loadConverter() {
     // the glue's plain URL is refreshed the same way so the next ordinary load
     // works. Any other failure surfaces at once; Retry uses ?retry=N, which
     // the Service Worker sends to the network.
-    // Anything not labelled as WASM or a generic binary (a proxy may send
-    // octet-stream) is a stand-in page; a redirect is never the real module.
+    // Anything not labelled application/wasm (or a generic octet-stream) is a
+    // stand-in such as an HTML or text/plain page, and a redirect is never the
+    // real module. Same rule as the Service Worker's WASM_TYPES.
     const type = (response) => (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    const html = (response) => !['application/wasm', 'application/octet-stream', ''].includes(type(response));
+    const html = (response) => !['application/wasm', 'application/octet-stream'].includes(type(response));
     const usable = (response) => response.ok && !response.redirected && !html(response);
     const refresh = (url) => {
       const plain = new URL(url);

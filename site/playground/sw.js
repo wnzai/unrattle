@@ -13,10 +13,16 @@ const shell = ["./", "./index.html", "./manifest.webmanifest", "./logo-mark.svg"
 const JS_TYPES = ['text/javascript', 'application/javascript', 'application/x-javascript', 'text/ecmascript', 'application/ecmascript'];
 const extension = path => (path.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
 const mime = response => (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-// Text after an optional BOM and whitespace: JS and CSS never start with '<',
-// so '<!doctype', '<html', '<?xml' or '<!--' there means an HTML/XML page.
-const lead = async response => new TextDecoder().decode((await response.clone().arrayBuffer()).slice(0, 512))
-  .replace(/^\uFEFF/, '').trimStart();
+// The whole body after an optional BOM and any amount of leading whitespace.
+// Shell files are small, so read all of it: a fixed-size prefix can be padded
+// with whitespace to hide the markup. JS and CSS never start with '<', so
+// '<!doctype', '<html', '<?xml' or '<!--' there means an HTML/XML page, and an
+// empty JS or CSS file is never a real shell file.
+const lead = async response => (await response.clone().text()).replace(/^\uFEFF/, '').trimStart();
+const markup = text => text === '' || text.startsWith('<');
+// application/wasm is what Cloudflare, GitHub Pages, Python's http.server and
+// the Android shell send; octet-stream is the only generic binary allowed.
+const WASM_TYPES = ['application/wasm', 'application/octet-stream'];
 async function accept(path, response) {
   if (!response || response.status !== 200 || response.type === 'opaque') {
     throw new Error(`HTTP ${response ? response.status : 'error'} for ${path}`);
@@ -27,12 +33,13 @@ async function accept(path, response) {
   if (asset && response.redirected) throw new Error(`Redirected: ${path} -> ${response.url}`);
   if (ext === 'js' || ext === 'mjs') {
     if (!JS_TYPES.includes(type)) throw new Error(`Not JavaScript (${type || 'no type'}): ${path}`);
-    if ((await lead(response)).startsWith('<')) throw new Error(`Markup served for ${path}`);
+    if (markup(await lead(response))) throw new Error(`Markup or empty body served for ${path}`);
   } else if (ext === 'css') {
     if (type !== 'text/css') throw new Error(`Not CSS (${type || 'no type'}): ${path}`);
-    if ((await lead(response)).startsWith('<')) throw new Error(`Markup served for ${path}`);
+    if (markup(await lead(response))) throw new Error(`Markup or empty body served for ${path}`);
   } else if (ext === 'wasm') {
-    if (type === 'text/html' || !WebAssembly.validate(await response.clone().arrayBuffer())) {
+    if (!WASM_TYPES.includes(type)) throw new Error(`Not WASM (${type || 'no type'}): ${path}`);
+    if (!WebAssembly.validate(await response.clone().arrayBuffer())) {
       throw new Error(`Invalid WASM: ${path}`);
     }
   } else if (ext !== 'html' && !path.endsWith('/')) {

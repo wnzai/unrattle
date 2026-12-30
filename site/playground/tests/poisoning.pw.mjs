@@ -9,6 +9,8 @@
 //   200 text/plain (js)  HTML body relabelled by a proxy as text/plain
 //   200 octet-stream     HTML body as application/octet-stream for JS or CSS
 //   302 redirect         JS/CSS/WASM moved to another URL (real bytes there)
+//   200 padded JS        text/javascript: BOM + 600 spaces + <!doctype html>
+//   200 text/plain WASM  the real module bytes, labelled text/plain
 // Checks, for a first visit and for an upgrade over a healthy install:
 //   * the poisoned response is never written to Cache Storage, and a healthy
 //     cached copy is never replaced;
@@ -48,6 +50,8 @@ const kind = (pathname) => /unrattle_wasm_bg(?:\.[0-9a-f]{12})?\.wasm$/.test(pat
   : /\/playground\/(?:v\/)?playground(?:\.[0-9a-f]{12})?\.css$/.test(pathname) ? 'css'
   : /\/playground\/(?:v\/)?messages(?:\.[0-9a-f]{12})?\.js$/.test(pathname) ? 'module' : null;
 const fakeHtml = Buffer.from('\uFEFF\n  <!DOCTYPE html><html>wrong</html>\n');
+// Longer than any fixed-size sniffing window.
+const paddedHtml = Buffer.from('\uFEFF' + ' '.repeat(600) + '<!doctype html><html>wrong</html>\n');
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const pathname = decodeURIComponent(url.pathname);
@@ -60,6 +64,8 @@ const server = createServer((req, res) => {
     if (attack.name === 'truncated') { res.writeHead(200, { 'Content-Type': types['.wasm'] }); return res.end(real.subarray(0, real.length >> 1)); }
     if (attack.name === 'plain-html') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(fakeHtml); }
     if (attack.name === 'octet-html') { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(fakeHtml); }
+    if (attack.name === 'padded-js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(paddedHtml); }
+    if (attack.name === 'plain-wasm') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(fs.readFileSync(path.join(site, pathname))); }
     if (attack.name === 'redirect') { res.writeHead(302, { Location: `${pathname}?moved=1`, 'Cache-Control': 'no-store' }); return res.end(); }
     if (attack.name === 'bad-magic') { res.writeHead(200, { 'Content-Type': types['.wasm'] }); return res.end(Buffer.concat([Buffer.from('<!do'), real.subarray(4)])); }
   }
@@ -87,7 +93,7 @@ const inspectCaches = (page) => page.evaluate(async () => {
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (response.status !== 200) out.bad.push(`${key} ${pathname} status ${response.status}`);
       if (/\.(?:js|css|wasm)$/.test(pathname) && type.startsWith('text/html')) out.bad.push(`${key} ${pathname} is HTML`);
-      const text = new TextDecoder().decode(bytes.slice(0, 256)).replace(/^\uFEFF/, '').trimStart();
+      const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '').trimStart();
       if (/\.m?js$/.test(pathname) && (!/^(?:text|application)\/(?:x-)?(?:java|ecma)script\b/.test(type) || text.startsWith('<'))) {
         out.bad.push(`${key} ${pathname} is not JavaScript (${type})`);
       }
@@ -96,6 +102,7 @@ const inspectCaches = (page) => page.evaluate(async () => {
       }
       if (pathname.endsWith('.wasm')) {
         out.wasm++;
+        if (!/^application\/(?:wasm|octet-stream)\b/.test(type)) out.bad.push(`${key} ${pathname} WASM typed ${type}`);
         if (!WebAssembly.validate(bytes)) out.bad.push(`${key} ${pathname} invalid WASM (${bytes.length} bytes)`);
       }
     }
@@ -126,6 +133,7 @@ const attacks = [
   { name: 'spa-200-html', targets: ['glue'] },
   { name: 'plain-html', targets: ['glue'] },
   { name: 'octet-html', targets: ['glue'] },
+  { name: 'padded-js', targets: ['glue'] },
 ];
 // The page itself keeps working under these (CSS is cosmetic, redirects are
 // followed, messages.js is cached by the worker before the page needs it
@@ -136,6 +144,9 @@ const workerOnly = [
   { name: 'redirect', targets: ['css'] },
   { name: 'redirect', targets: ['glue'] },
   { name: 'redirect', targets: ['wasm'] },
+  { name: 'padded-js', targets: ['module'] },
+  // The page refuses a text/plain module too; the worker is what must not keep it.
+  { name: 'plain-wasm', targets: ['wasm'] },
 ];
 const browser = await browserType.launch();
 let passed = 0;
