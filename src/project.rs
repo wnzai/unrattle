@@ -4928,6 +4928,51 @@ fn main() {
     }
 
     #[test]
+    fn display_paths_escape_all_bidirectional_zero_width_and_control_chars() {
+        for cp in [
+            0x202e, 0x200f, 0x2066, 0x200b, 0x200d, 0x2060, 0x061c, 0x000a,
+        ] {
+            let path = format!("x{}y", char::from_u32(cp).unwrap());
+            let escaped = super::escape_display_path(&path);
+            assert!(
+                escaped.contains(&format!("\\u{{{cp:X}}}")),
+                "{cp:X}: {escaped:?}"
+            );
+            assert!(!escaped.chars().any(|c| c as u32 == cp));
+        }
+    }
+
+    #[test]
+    fn ignored_files_are_structured_with_reasons() {
+        let migration = super::migrate(
+            super::Input {
+                directory: true,
+                files: vec![
+                    super::SourceFile {
+                        path: std::path::PathBuf::from("src/main.rt"),
+                        text: Ok("#![dialect(Rust)]\nfn main() {}\n".into()),
+                    },
+                    super::SourceFile {
+                        path: std::path::PathBuf::from("unused.rt"),
+                        text: Ok("const X: u8 = 1;\n".into()),
+                    },
+                ],
+                build_bazel: None,
+                package: "ignored".into(),
+            },
+            crate::convert::Mode::Strict,
+        );
+        assert!(
+            migration
+                .ignored_files
+                .iter()
+                .any(|f| f.path == "unused.rt" && f.reason.contains("source root")),
+            "{:?}",
+            migration.ignored_files
+        );
+    }
+
+    #[test]
     fn case_colliding_sources_are_rejected_with_location_and_fix() {
         use super::*;
         let collision = migrate(

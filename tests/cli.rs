@@ -463,6 +463,71 @@ fn excluded_deep_and_bidi_paths_are_reported_and_escaped() {
 }
 
 #[test]
+fn json_reports_ignored_files_and_escapes_path_controls() {
+    let temp = Scratch::new();
+    let input = temp.0.join("input");
+    let out = temp.0.join("out");
+    fs::create_dir_all(input.join("src")).unwrap();
+    fs::write(
+        input.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(input.join("bad\u{202e}\u{200b}.rt"), "const X: u8 = 1;\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args([
+            "convert",
+            input.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert!(json.contains("\"ignored_files\":["));
+    assert!(
+        json.contains("\\\\u{202E}") && json.contains("\\\\u{200B}"),
+        "{json}"
+    );
+}
+
+#[test]
+fn source_root_layouts_report_deep_unreachable_files() {
+    let temp = Scratch::new();
+    for root_main in [false, true] {
+        let input = temp
+            .0
+            .join(if root_main { "root-main" } else { "src-main" });
+        let base = if root_main {
+            input.clone()
+        } else {
+            input.join("src")
+        };
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("main.rt"), "#![dialect(Rust)]\nfn main() {}\n").unwrap();
+        let mut deep = input.clone();
+        for _ in 0..256 {
+            deep = deep.join("a");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("unused.rt"), "const X: u8 = 1;\n").unwrap();
+        let out = temp.0.join(if root_main { "out-root" } else { "out-src" });
+        let result = migrate(&input, &out, None);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stdout).contains("Ignored")
+                || String::from_utf8_lossy(&result.stderr).contains("Ignored")
+        );
+    }
+}
+
+#[test]
 fn package_is_named_after_the_input_directory() {
     let temp = Scratch::new();
     let project = temp.0.join("project");
