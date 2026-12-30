@@ -37,6 +37,29 @@ the site, demo or preview images. Enable Pages with "GitHub Actions" as the
 source in the repository settings first. This repository does not claim a live
 deployment until that workflow has run successfully.
 
+## Missing paths and caching
+
+`scripts/stage-site.sh` builds the artifact that `pages.yml` deploys and
+`ci.yml` tests. It includes a root `404.html`, so Cloudflare Pages answers every
+missing path with HTTP 404 instead of its single-page-app fallback (200 with
+`index.html`). Cloudflare also applies matching `_headers` rules to 404
+responses, so `_headers` has no `/v/*` splat. `scripts/hash-site-assets.py`
+writes one exact `immutable` rule for each hashed file it creates. A missing
+`/v/...` or `/playground/v/...` URL matches none of them, and Cloudflare sends
+it with `Cache-Control: no-store`. `site/playground/tests/headers.mjs` checks
+these rules.
+
+`404.html` inlines its style, script and icon, so it renders correctly at any
+depth. Its CSP hashes are checked by `headers.mjs`. The Service Worker
+downloads and validates the whole shell before writing anything. It rejects
+non-200 responses and redirects for JS/CSS/WASM. JS must have a JavaScript
+MIME type and CSS must be `text/css`. The whole body is read, and after any
+BOM and leading whitespace it must be non-empty and must not start with `<`.
+WASM must be `application/wasm` (or `application/octet-stream`) and must pass
+`WebAssembly.validate`. A bad release
+therefore never replaces a working offline cache
+(`site/playground/tests/poisoning.pw.mjs`).
+
 ## Brand assets
 
 The current art in `docs/assets/` uses the supplied Image 2.5 icon and both hero images. The site uses the flat SVG mark at small sizes. The READMEs still use the PNG artwork. The 1280×640 social preview combines the dark artwork with typeset text. Older SVGs remain available for existing links. The legacy `export.sh` script would overwrite current PNGs.

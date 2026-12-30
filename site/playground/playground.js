@@ -416,9 +416,38 @@ async function loadConverter() {
   }, WASM_SLOW_MS);
   let deadline;
   try {
+    // A host may answer a missing file with 404 or with a 200 HTML page, and
+    // an older deploy could let the HTTP cache keep that 200 for a year. Such
+    // a response is never handed to the engine. A cached-looking 200 HTML is
+    // fetched once more past the HTTP cache (which replaces the bad entry), and
+    // the glue's plain URL is refreshed the same way so the next ordinary load
+    // works. Any other failure surfaces at once; Retry uses ?retry=N, which
+    // the Service Worker sends to the network.
+    // Anything not labelled application/wasm (or a generic octet-stream) is a
+    // stand-in such as an HTML or text/plain page, and a redirect is never the
+    // real module. Same rule as the Service Worker's WASM_TYPES.
+    const type = (response) => (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const html = (response) => !['application/wasm', 'application/octet-stream'].includes(type(response));
+    const usable = (response) => response.ok && !response.redirected && !html(response);
+    const refresh = (url) => {
+      const plain = new URL(url);
+      plain.search = '';
+      return fetch(plain, { cache: 'reload' }).catch(() => {});
+    };
     const load = async () => {
-      const engine = await import(glue.href);
-      const response = await fetch(asset, { signal: controller.signal });
+      let engine;
+      try {
+        engine = await import(glue.href);
+      } catch (cause) {
+        await refresh(glue);
+        throw cause;
+      }
+      if (wasmAttempt > 1) refresh(glue);
+      let response = await fetch(asset, { signal: controller.signal });
+      if (response.ok && (html(response) || response.redirected)) response = await fetch(asset, { signal: controller.signal, cache: 'reload' });
+      if (!usable(response)) {
+        throw new Error(`WASM unavailable: HTTP ${response.status} ${response.headers.get('Content-Type') || 'no type'}`);
+      }
       await engine.default({ module_or_path: response });
       return engine;
     };

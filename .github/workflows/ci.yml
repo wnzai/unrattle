@@ -69,7 +69,7 @@ jobs:
       - name: Install Playwright for weak-network and layout tests
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright@1.66.1
-          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium webkit
       - name: Playground end-to-end test (headless Chrome)
         run: |
           google-chrome --version
@@ -89,12 +89,11 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/tests/visual_audit.pw.mjs http://127.0.0.1:8770/
       - name: Content-hashed Pages layout passes _headers checks and the browser E2E test
         run: |
-          # Same hashing and stamping as pages.yml, on a copy of the built site.
+          # The exact artifact pages.yml deploys (scripts/stage-site.sh also
+          # runs headers.mjs on it).
           hashed="$RUNNER_TEMP/hashed-site"
-          cp -R site "$hashed"
-          python3 scripts/hash-site-assets.py "$hashed"
-          python3 scripts/sw-cache.py "$hashed/playground"
-          node site/playground/tests/headers.mjs "$hashed"
+          sh scripts/stage-site.sh "$hashed"
+          node site/playground/tests/pages-parity.mjs
           python3 -m http.server 8771 --directory "$hashed" > /dev/null 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -103,6 +102,12 @@ jobs:
             sleep 0.2
           done
           node site/playground/tests/e2e.mjs "$(command -v google-chrome)" http://127.0.0.1:8771/ target/release/unrattle
+          # 404.html at deep missing paths, and a host that answers WASM/JS
+          # with 404 or 200 HTML, truncated or non-\0asm bytes (both engines).
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/tests/not_found.pw.mjs "$hashed"
+          for engine in chromium webkit; do
+            NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/poisoning.pw.mjs "$hashed" "$engine"
+          done
       - name: Validate archive handling and headless folder conversion
         run: |
           node site/playground/tests/archive.mjs
