@@ -25,7 +25,7 @@ Drop a `.rt` file, folder, ZIP, or GitHub URL to export plain `Cargo.toml` + `sr
 
 **[▶ Launch Browser Playground](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Official Website](https://unrattle.online/?lang=en)** &nbsp;·&nbsp; **[📦 v0.6.24 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ Why UnRattle](#why-unrattle)**
 
-**[Try without installing](https://unrattle.pages.dev/playground/) · [First run & OS warnings](docs/first-run.md)**<br>
+**[Try without installing (faster in mainland China)](https://unrattle.pages.dev/playground/) · [First run & OS warnings](docs/first-run.md)**<br>
 macOS builds are not notarized. Windows builds are unsigned. Managed devices may block them.
 
 ```sh
@@ -96,7 +96,7 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
 
-**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [Website](https://unrattle.online/?lang=en) ([GitHub Pages mirror](https://wnzai.github.io/unrattle/?lang=en)) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (release-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [Website](https://unrattle.online/?lang=en) ([GitHub Pages mirror](https://wnzai.github.io/unrattle/?lang=en)) · [Repo / ZIP import](docs/repository-import.md) · [Android APK (release-signed)](android/README.md) · [Quick start](#quick-start) · [Install](docs/installation.md) · [Support matrix](docs/support-matrix.md) · [Upstream measurements](#upstream-measurements) · [Offline demo](demo/index.html) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/wnzai/unrattle/discussions)** · [pages.dev mirror (faster in mainland China)](https://unrattle.pages.dev/playground/)
 
 ## `unrattle <target>` · v0.6.24
 

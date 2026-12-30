@@ -25,7 +25,7 @@ Arrastra un archivo `.rt`, carpeta, ZIP o URL de GitHub para obtener `Cargo.toml
 
 **[▶ Abrir Playground en navegador](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Sitio oficial](https://unrattle.online/?lang=es)** &nbsp;·&nbsp; **[📦 Lanzamiento v0.6.24](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ Por qué UnRattle](#why-unrattle)**
 
-**[Probar sin instalar](https://unrattle.pages.dev/playground/) · [Primer inicio y avisos](docs/first-run.md)**
+**[Probar sin instalar (más rápido en China continental)](https://unrattle.pages.dev/playground/) · [Primer inicio y avisos](docs/first-run.md)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.24/scripts/install.sh | sh -s -- v0.6.24
@@ -95,7 +95,7 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **Las demostraciones no se transfieren.** El Rust generado no hereda ninguna garantía formal de Rattle. Los archivos AnTT, la sintaxis ghost, los atributos de verificación y las demostraciones complejas deben migrarse manualmente; UnRattle informa los bloqueos reconocidos con archivo, línea y motivo sin traducirlos ni omitirlos en silencio.
 
-**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [Sitio oficial](https://unrattle.online/?lang=es) ([Espejo de GitHub Pages](https://wnzai.github.io/unrattle/?lang=es)) · [Importar repo / ZIP](docs/repository-import.md) · [APK Android (firma oficial)](android/README.md) · [Inicio rápido](#inicio-rápido) · [Instalación](docs/installation.md) · [Matriz de compatibilidad](docs/support-matrix.md) · [Resultados de las pruebas](#resultados-de-las-pruebas) · [Demo sin conexión](demo/index.html) · [Historial de cambios](CHANGELOG.md) · [Debates](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [Sitio oficial](https://unrattle.online/?lang=es) ([Espejo de GitHub Pages](https://wnzai.github.io/unrattle/?lang=es)) · [Importar repo / ZIP](docs/repository-import.md) · [APK Android (firma oficial)](android/README.md) · [Inicio rápido](#inicio-rápido) · [Instalación](docs/installation.md) · [Matriz de compatibilidad](docs/support-matrix.md) · [Resultados de las pruebas](#resultados-de-las-pruebas) · [Demo sin conexión](demo/index.html) · [Historial de cambios](CHANGELOG.md) · [Debates](https://github.com/wnzai/unrattle/discussions)** · [espejo pages.dev (más rápido en China continental)](https://unrattle.pages.dev/playground/)
 
 ## `unrattle <target>` · v0.6.24
 

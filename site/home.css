@@ -363,3 +363,6 @@ footer a:hover{color:var(--ink)}
   nav ul{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;gap:.85rem;padding:.12rem 1.4rem .12rem 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent)}
   nav ul::-webkit-scrollbar{display:none}
 }
+
+.playground-note { margin: .8rem 0 0; color: var(--muted, #687080); font-size: .9rem; }
+.playground-note a { color: inherit; }

@@ -25,7 +25,7 @@
 
 **[▶ 브라우저에서 바로 체험 (Playground)](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 공식 사이트](https://unrattle.online/?lang=ko)** &nbsp;·&nbsp; **[📦 v0.6.24 릴리스](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ 왜 UnRattle인가](#why-unrattle)**
 
-**[설치 없이 체험](https://unrattle.pages.dev/playground/) · [첫 실행 및 보안 경고](docs/first-run.md)**
+**[설치 없이 체험 (중국 본토에서 더 빠름)](https://unrattle.pages.dev/playground/) · [첫 실행 및 보안 경고](docs/first-run.md)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.24/scripts/install.sh | sh -s -- v0.6.24
@@ -95,7 +95,7 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **증명은 이전되지 않습니다.** 생성된 Rust에는 Rattle의 형식적 보장이 전혀 남지 않습니다. AnTT 파일, ghost 문법, 검증 속성, 복잡한 증명은 직접 이전해야 하며, UnRattle은 인식된 차단 항목을 파일·줄 번호·사유로 보고합니다.
 
-**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [공식 사이트](https://unrattle.online/?lang=ko) ([GitHub Pages 미러](https://wnzai.github.io/unrattle/?lang=ko)) · [저장소 / ZIP 가져오기](docs/repository-import.md) · [Android APK (정식 서명)](android/README.md) · [빠른 시작](#빠른-시작) · [설치](docs/installation.md) · [지원 목록](docs/support-matrix.md) · [측정 결과](#측정-결과) · [오프라인 데모](demo/index.html) · [변경 기록](CHANGELOG.md) · [토론](https://github.com/wnzai/unrattle/discussions)** · [pages.dev 미러 (중국 본토에서 더 빠름)](https://unrattle.pages.dev/playground/)
 
 ## `unrattle <target>` · v0.6.24
 

@@ -21,11 +21,11 @@
 
 拖入 `.rt` 文件、文件夹、ZIP 或 GitHub 链接，一键导出标准 `Cargo.toml` + `src/*.rs` + `MIGRATION.md`；遇到形式化证明或 `unsafe` 精确标出 `文件:行号`，严格模式绝不静默丢弃。
 
-[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.online/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
+[![Stars](https://img.shields.io/github/stars/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle) [![Release](https://img.shields.io/github/v/release/wnzai/unrattle?style=for-the-badge&color=2563eb&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases/latest) [![Downloads](https://img.shields.io/github/downloads/wnzai/unrattle/total?style=for-the-badge&color=0284c7&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/releases) [![License](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge&labelColor=0b0b0e)](LICENSE) [![Rust](https://img.shields.io/badge/Pure-Rust_%2F_WASM-1d4ed8?style=for-the-badge&logo=rust&logoColor=white&labelColor=0b0b0e)](src) [![Playground](https://img.shields.io/badge/Playground-Try_Online-0ea5e9?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=0b0b0e)](https://unrattle.pages.dev/playground/) [![CI](https://img.shields.io/github/actions/workflow/status/wnzai/unrattle/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0b0b0e)](https://github.com/wnzai/unrattle/actions/workflows/ci.yml)
 
-**[▶ 立即浏览器试用（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.24 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ 为什么选 UnRattle](#why-unrattle)**
+**[▶ 立即浏览器试用（Playground，中国大陆访问更快）](https://unrattle.pages.dev/playground/)** · [unrattle.online 备用入口](https://unrattle.online/playground/) · [GitHub Pages 备用镜像](https://wnzai.github.io/unrattle/playground/)** &nbsp;·&nbsp; **[🌐 官方网站](https://unrattle.online/?lang=zh-CN)** &nbsp;·&nbsp; **[📦 v0.6.24 发布页](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ 为什么选 UnRattle](#why-unrattle)**
 
-**[免安装体验](https://unrattle.pages.dev/playground/) · [首次使用与系统拦截说明](docs/first-run.md#中文)**<br>
+**[免安装体验（中国大陆访问更快）](https://unrattle.pages.dev/playground/) · [首次使用与系统拦截说明](docs/first-run.md#中文)**<br>
 macOS 未公证，Windows 未签名。受管设备可能禁止运行。
 
 ```sh
@@ -40,7 +40,7 @@ unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_progr
 
 <br />
 
-<a href="https://unrattle.online/playground/?lang=zh-CN&example=word_frequency">
+<a href="https://unrattle.pages.dev/playground/?lang=zh-CN&example=word_frequency">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif" />
     <img src="docs/assets/demo-light.gif" width="960" alt="UnRattle 实时转换舞台：蓝色扫描光带逐行剥离 .rt 与 BUILD.bazel 生成标准 Rust Cargo.toml + src/*.rs，右上实时显示行数、耗时与逐字节一致状态，严格模式把证明阻塞项钉到精确行号" />
@@ -61,7 +61,7 @@ unrattle https://github.com/anthropics/rattle/tree/main/rattle/tests/first_progr
 
 ## 可复现实例：`word_frequency`（`.rt` → Cargo ZIP）与行号阻塞定位
 
-1. **浏览器直接试用（零安装）：** 打开 [Playground `word_frequency` 示例](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency)，查看生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`，点击 **下载 Cargo ZIP** 解压后执行 `cargo run --offline`。
+1. **浏览器直接试用（零安装）：** 打开 [Playground `word_frequency` 示例（中国大陆访问更快）](https://unrattle.pages.dev/playground/?lang=zh-CN&example=word_frequency)（备用：[unrattle.online](https://unrattle.online/playground/?lang=zh-CN&example=word_frequency) · [GitHub Pages](https://wnzai.github.io/unrattle/playground/?lang=zh-CN&example=word_frequency)），查看生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`，点击 **下载 Cargo ZIP** 解压后执行 `cargo run --offline`。
 2. **或用 CLI 直接运行上游文件**（[`anthropics/rattle`](https://github.com/anthropics/rattle) `@3237c14`）：
 
 ```sh
@@ -118,7 +118,7 @@ unrattle https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67
 
 ## 在线试用
 
-[https://unrattle.online/playground/](https://unrattle.online/playground/?lang=zh-CN) 在浏览器中运行转换器。它和 CLI 是同一份
+[https://unrattle.pages.dev/playground/](https://unrattle.pages.dev/playground/?lang=zh-CN) 在浏览器中运行转换器。它和 CLI 是同一份
 `unrattle::project::migrate` 代码，编译为 WebAssembly（`wasm/`），在本地处理源码。
 
 - 左侧编辑 Rattle 源码，右侧实时显示生成的 Rust、`MIGRATION.md` 和 `Cargo.toml`；被拒绝的行会高亮并给出原因。

@@ -90,8 +90,9 @@ if (stage) {
     const upstream = scene === SCENES[0];
     $('stage-sub').hidden = !upstream;
     stage.querySelector('.conv-foot a[download]').hidden = !upstream;
-    const lang = document.documentElement.lang || 'en';
-    $('stage-open').href = scene.open + (scene.open.includes('?') ? '&' : '?') + 'lang=' + encodeURIComponent(lang);
+    const lang = document.documentElement.lang || new URL(location.href).searchParams.get('lang') || 'en';
+    const playgroundOrigin = lang === 'zh-CN' || lang === 'zh-TW' ? 'https://unrattle.pages.dev' : '';
+    $('stage-open').href = playgroundOrigin + '/' + scene.open + (scene.open.includes('?') ? '&' : '?') + 'lang=' + encodeURIComponent(lang);
     $('stage-cmd').innerHTML = '<span class="p">$</span> ' + esc(scene.cmd);
     const badge = $('stage-badge');
     badge.className = 'badge ' + (scene.ok ? 'ok' : 'bad') + (done ? ' on' : '');

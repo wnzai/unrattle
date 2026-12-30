@@ -25,7 +25,7 @@
 
 **[▶ ブラウザーで今すぐ試す（Playground）](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 公式サイト](https://unrattle.online/?lang=ja)** &nbsp;·&nbsp; **[📦 v0.6.24 リリース](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ なぜ UnRattle か](#why-unrattle)**
 
-**[インストール不要のデモ](https://unrattle.pages.dev/playground/) · [初回起動と警告](docs/first-run.md)**
+**[インストール不要のデモ（中国大陸から高速）](https://unrattle.pages.dev/playground/) · [初回起動と警告](docs/first-run.md)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.24/scripts/install.sh | sh -s -- v0.6.24
@@ -95,7 +95,7 @@ contract.rt:5: ensures requires migration because strict conversion cannot prese
 
 > **証明は移行されません。** 生成された Rust に Rattle の形式的保証は引き継がれません。AnTT ファイル、ghost 構文、検証属性、複雑な証明は手動移行が必要であり、UnRattle は認識されたブロック箇所をファイル・行番号・理由で報告します。
 
-**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [公式サイト](https://unrattle.online/?lang=ja) ([GitHub Pages ミラー](https://wnzai.github.io/unrattle/?lang=ja)) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（リリース署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)**
+**[v0.6.24 CLI](https://github.com/wnzai/unrattle/releases/tag/v0.6.24) · [公式サイト](https://unrattle.online/?lang=ja) ([GitHub Pages ミラー](https://wnzai.github.io/unrattle/?lang=ja)) · [リポジトリ / ZIP 読み込み](docs/repository-import.md) · [Android APK（リリース署名）](android/README.md) · [クイックスタート](#クイックスタート) · [インストール](docs/installation.md) · [対応一覧](docs/support-matrix.md) · [測定結果](#測定結果) · [オフラインデモ](demo/index.html) · [変更履歴](CHANGELOG.md) · [ディスカッション](https://github.com/wnzai/unrattle/discussions)** · [pages.dev ミラー（中国大陸から高速）](https://unrattle.pages.dev/playground/)
 
 ## `unrattle <target>` · v0.6.24
 
