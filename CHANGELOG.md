@@ -2,6 +2,12 @@
 
 All notable changes are documented here using [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## v0.6.25 — Run50 integrity fixes
+
+- Report skipped source files with reasons and next steps.
+- Reject symbolic links consistently across CLI, GitHub, ZIP, and Playground imports.
+- Escape bidi and control characters in diagnostic paths.
+
 ## [Unreleased]
 
 ### Fixed
@@ -9,7 +15,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 - Missing hashed site files now return HTTP 404 with a new `404.html` instead of the home page with HTTP 200. Only files that exist are marked `immutable` in `_headers`, so a missing file is never cached for a year.
 - The Playground's offline cache and WebAssembly loader reject 404 responses, HTML served in place of JS/CSS/WASM, and truncated or invalid modules. A bad download no longer replaces a working cache, and Retry recovers as soon as the server returns the correct file.
 
-## [0.6.24] - 2026-12-30
+## [0.6.25] - 2026-12-30
 
 ### Fixed
 
@@ -369,8 +375,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.24...HEAD
-[0.6.24]: https://github.com/wnzai/unrattle/compare/v0.6.23...v0.6.24
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.25...HEAD
+[0.6.25]: https://github.com/wnzai/unrattle/compare/v0.6.23...v0.6.25
 [0.6.23]: https://github.com/wnzai/unrattle/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/wnzai/unrattle/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/wnzai/unrattle/compare/v0.6.20...v0.6.21
