@@ -510,38 +510,27 @@ fn apply_zip64_extra(
 /// ZIP entry paths (path traversal, absolute/UNC paths, drive letters, control
 /// characters, empty segments, and excessive nesting depth).
 pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
-    if raw.is_empty() || raw.len() > 512 {
+    if raw.is_empty() || raw.len() > 513 {
         return Err(format!("unsafe ZIP entry path length: '{raw}'"));
     }
     if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return Err(format!("control character in ZIP entry path: '{raw}'"));
     }
-    if raw.contains(':') {
+    let mut decoded = raw.to_owned();
+    for _ in 0..4 {
+        if !decoded.contains('%') {
+            break;
+        }
+        decoded = percent_decode_once(&decoded)
+            .ok_or_else(|| format!("unsafe percent-encoded ZIP entry path: '{raw}'"))?;
+    }
+    if decoded.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return Err(format!("control character in ZIP entry path: '{raw}'"));
+    }
+    if decoded.contains(':') {
         return Err(format!("unsafe ZIP entry path (drive or colon): '{raw}'"));
     }
-    // ZIP names are not URLs, but reject encoded separators and dot bytes too.
-    // Some archive consumers decode these before extraction, which would
-    // otherwise bypass the traversal checks below.
-    let bytes = raw.as_bytes();
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = |b: u8| match b {
-                b'0'..=b'9' => b - b'0',
-                b'a'..=b'f' => b - b'a' + 10,
-                b'A'..=b'F' => b - b'A' + 10,
-                _ => 16,
-            };
-            let value = (hex(bytes[i + 1]) << 4) | hex(bytes[i + 2]);
-            if value < 16 || matches!(value, b'%' | b'.' | b'/' | b'\\' | b':') {
-                return Err(format!("unsafe encoded ZIP entry path: '{raw}'"));
-            }
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    let normalized = raw.replace('\\', "/");
+    let normalized = decoded.replace('\\', "/");
     if normalized.starts_with('/') {
         return Err(format!("unsafe absolute ZIP entry path: '{raw}'"));
     }
@@ -554,7 +543,7 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
         if matches!(part, "" | "." | "..") {
             return Err(format!("path traversal in ZIP entry: '{raw}'"));
         }
-        if part.ends_with(['.', ' ']) || part.contains(['|', '?', '*', '<', '>']) {
+        if part.ends_with(['.', ' ']) || part.contains(['|', '?', '*', '<', '>', '"']) {
             return Err(format!("unsafe ZIP entry path component: '{raw}'"));
         }
         let stem = part.split('.').next().unwrap_or(part);
@@ -564,7 +553,7 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
         ) || (stem.is_ascii()
             && stem.len() == 4
             && matches!(stem[..3].to_ascii_lowercase().as_str(), "com" | "lpt")
-            && stem.as_bytes()[3].is_ascii_digit())
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
         {
             return Err(format!("reserved ZIP entry path component: '{raw}'"));
         }
@@ -576,6 +565,33 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
         }
     }
     Ok(normalized)
+}
+
+fn percent_decode_once(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let hex = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex(bytes[i + 1])?;
+            let lo = hex(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn u16_le(b: &[u8]) -> u16 {
@@ -1074,13 +1090,38 @@ mod tests {
 
     #[test]
     fn zip_paths_match_playground_safety_for_trailing_and_reserved_names() {
-        for path in ["src/main.rt.", "src/main.rs ", "src/CON.rs", "src/com1.txt"] {
+        for path in [
+            "src/main.rt.",
+            "src/main.rs ",
+            "src/CON.rs",
+            "src/com1.txt",
+            "src/lpt9.rs",
+            "src/bad\"name.rs",
+            "a/bad\x7f.rt",
+            "src/main.rs%20",
+            "src/main.rt%2e",
+            "src/%43%4f%4e.rs",
+            "src/%2543%254f%254e.rs",
+            "%2e%2e/escape.rt",
+            "%252e%252e/escape.rt",
+            "..%2fevil.rt",
+            "%5cevil.rt",
+            "%2fabsolute.rt",
+        ] {
             assert!(
                 normalize_entry_path(path).is_err(),
                 "accepted unsafe {path:?}"
             );
         }
-        assert_eq!(normalize_entry_path("src/ok.rs").unwrap(), "src/ok.rs");
+        for path in [
+            "src/ok.rs",
+            "src/com0.rs",
+            "src/lpt0.rs",
+            "src/console.rs",
+            "src/CON .rs",
+        ] {
+            assert_eq!(normalize_entry_path(path).unwrap(), path);
+        }
     }
     use std::io::Cursor;
 
