@@ -484,3 +484,7 @@ and notice in `tests/fixtures/official/`.
 ---
 
 <sub>Independent open-source project; not affiliated with or endorsed by Anthropic.</sub>
+
+### Symlink policy
+
+UnRattle does not support symbolic links in local inputs, GitHub trees, or ZIP archives. The CLI and Playground name the rejected entry and explain how to replace it with a regular file before retrying. This prevents links from escaping the selected source root and keeps CLI and WASM imports consistent.

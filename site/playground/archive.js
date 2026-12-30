@@ -416,8 +416,10 @@ export async function unzip(file, signal, filename = file.name) {
       check(pos + 46 + nameLen + extraLen + commentLen <= end);
       check(size !== 0xffffffff && length !== 0xffffffff && offset !== 0xffffffff);
       const rawPath = name(pos + 46, nameLen);
-      check((u16(pos + 40) & 0xf000) !== 0xa000);
       const { path, isDir } = normalizeArchivePath(rawPath, true);
+      if ((u16(pos + 40) & 0xf000) === 0xa000) {
+        throw new ImportError('symlink', path);
+      }
       const key = path.normalize().toLowerCase();
       const prev = seen.get(key);
       if (prev) {

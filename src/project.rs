@@ -88,6 +88,25 @@ pub struct Entry {
     pub suggestion: Option<String>,
 }
 
+fn escape_display_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        let code = ch as u32;
+        if ch.is_control()
+            || (0x202a..=0x202e).contains(&code)
+            || (0x2066..=0x2069).contains(&code)
+            || code == 0x200e
+            || code == 0x200f
+            || code == 0xfeff
+        {
+            let _ = write!(out, "\\u{{{code:X}}}");
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 impl Entry {
     pub fn severity(&self) -> &'static str {
         match self.label {
@@ -120,7 +139,7 @@ impl Entry {
         suggestion: Option<String>,
     ) -> Self {
         Self {
-            file,
+            file: escape_display_path(&file),
             output: None,
             line,
             col,
@@ -445,6 +464,7 @@ pub fn push_migration_readiness_json(out: &mut String, migration: &Migration) {
 
 fn push_report_entry(entries: &mut String, file: &str, entry: &Entry) {
     use std::fmt::Write;
+    let file = escape_display_path(file);
     match entry.line {
         Some(n) => {
             let _ = writeln!(
@@ -1906,7 +1926,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 let _ = writeln!(
                     entries,
                     "    {}: outside the selected source root. [excluded]",
-                    slash(display)
+                    escape_display_path(&slash(display))
                 );
             }
             continue;
@@ -2191,7 +2211,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             let _ = writeln!(
                 entries,
                 "    {}: not referenced as a Rust module. [excluded]",
-                slash(&display)
+                escape_display_path(&slash(&display))
             );
         }
         if added_extra {
@@ -2871,8 +2891,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 );
             }
         }
-        let display_slash = slash(display);
-        let target_slash = slash(&target);
+        let display_slash = escape_display_path(&slash(display));
+        let target_slash = escape_display_path(&slash(&target));
         source_files_seen.push(display_slash.clone());
         if count_path_get(&destinations, &target).is_some_and(|count| count > 1) {
             push_finding(

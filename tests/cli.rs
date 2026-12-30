@@ -415,7 +415,7 @@ fn single_file_with_out_of_line_module_points_to_directory_conversion() {
 }
 
 #[test]
-fn symlinked_sources_are_followed() {
+fn symlinked_sources_are_rejected_with_actionable_path() {
     let temp = Scratch::new();
     let crate_dir = temp.0.join("linked");
     fs::create_dir_all(crate_dir.join("src")).unwrap();
@@ -427,8 +427,39 @@ fn symlinked_sources_are_followed() {
         return; // Creating symlinks needs developer mode on Windows.
     }
     let project = temp.0.join("project");
-    success(migrate(&crate_dir, &project, None));
-    assert!(project.join("src/main.rs").is_file());
+    let result = migrate(&crate_dir, &project, None);
+    assert_eq!(result.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("src/main.rt:1:")
+            && stderr.contains("symlinks are not supported")
+            && stderr.contains("regular file"),
+        "{stderr}"
+    );
+    assert!(!project.exists());
+}
+
+#[test]
+fn excluded_deep_and_bidi_paths_are_reported_and_escaped() {
+    let temp = Scratch::new();
+    let crate_dir = temp.0.join("deep");
+    let deep = (0..200).fold(crate_dir.join("src"), |p, _| p.join("a"));
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(
+        crate_dir.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main() {}\n",
+    )
+    .unwrap();
+    let bidi = deep.join("bad\u{202e}.rt");
+    fs::write(&bidi, "const X: u8 = 1;\n").unwrap();
+    let project = temp.0.join("project");
+    let result = migrate(&crate_dir, &project, None);
+    assert_eq!(result.status.code(), Some(0));
+    let report = fs::read_to_string(project.join("MIGRATION.md")).unwrap();
+    assert!(
+        report.contains("bad\\u{202E}.rt") && !report.contains('\u{202e}'),
+        "{report}"
+    );
 }
 
 #[test]
@@ -2899,8 +2930,8 @@ fn symlinked_subdir_loop_and_broken_source_symlink_report_location_and_next_step
     let loop_err = String::from_utf8_lossy(&loop_res.stderr);
     assert!(
         loop_err.contains("self_loop:1:")
-            && loop_err.contains("symlinked subdirectories are not followed")
-            && loop_err.contains("copy the directory contents"),
+            && loop_err.contains("symlinks are not supported")
+            && loop_err.contains("regular file"),
         "{loop_err}"
     );
     assert!(
@@ -2937,8 +2968,8 @@ fn symlinked_subdir_loop_and_broken_source_symlink_report_location_and_next_step
     let broken_err = String::from_utf8_lossy(&broken_res.stderr);
     assert!(
         broken_err.contains("broken.rt:1:")
-            && broken_err.contains("expected a regular source file")
-            && broken_err.contains("fix or remove the symlink"),
+            && broken_err.contains("symlinks are not supported")
+            && broken_err.contains("regular file"),
         "{broken_err}"
     );
     assert!(!broken_out.exists(), "broken symlink must not write out");

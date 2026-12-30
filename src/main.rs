@@ -267,13 +267,13 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
         if name.to_string_lossy().starts_with('.') || name == "target" {
             continue;
         }
-        if kind.is_dir() {
-            collect(root, &path, files)?;
-        } else if kind.is_symlink() && fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+        if kind.is_symlink() {
             return Err(io::Error::other(format!(
-                "{}:1: symlinked subdirectories are not followed to prevent loops and escaping the input root; copy the directory contents into the crate or remove the symlink",
+                "{}:1: symlinks are not supported; replace this entry with a regular file and retry",
                 path.display()
             )));
+        } else if kind.is_dir() {
+            collect(root, &path, files)?;
         } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
             || (name == "BUILD.bazel" && dir != root)
         {
@@ -564,6 +564,17 @@ fn migrate_single_input(
     opts: ConvertOpts,
 ) -> Result<bool, Failure> {
     let migration = project::migrate(data, mode);
+    if !opts.json && !opts.quiet {
+        for line in migration
+            .report
+            .lines()
+            .filter(|line| line.contains("[excluded]"))
+        {
+            eprintln!(
+                "Ignored {line}. Next: use the selected source root or add a module declaration so the file is reachable."
+            );
+        }
+    }
     if !migration.write {
         if opts.json {
             print_convert_json(&migration, out, mode, None);
@@ -1188,9 +1199,12 @@ fn migrate_archive_with_opts<R: Read + Seek>(
         if stripped.is_empty() || entry.is_dir {
             continue;
         }
-        if !entry.is_symlink {
-            all_regular.insert(stripped.to_owned(), idx);
+        if entry.is_symlink {
+            return Err(Failure(format!(
+                "ZIP entry '{stripped}' is a symlink, which is not supported; replace it with a regular file and re-pack the archive"
+            )));
         }
+        all_regular.insert(stripped.to_owned(), idx);
         let rel = if let Some(sub) = &subdir_prefix {
             if let Some(rest) = stripped.strip_prefix(sub.as_str()) {
                 matched_any = true;
