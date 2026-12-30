@@ -95,10 +95,10 @@ await assert.rejects(read(zip([['a\\b.rt', 'x'], ['a/b.rt', 'y']])), {
 // Deeply nested paths (> 256 segments) are rejected in both ZIP and local folder imports.
 const deepPath = 'd/'.repeat(257) + 'main.rt';
 await assert.rejects(read(zip([[deepPath, 'fn main() {}']])), {
-  key: 'pathDepth', args: [deepPath, '32'],
+  key: 'pathDepth', args: [deepPath, '256'],
 });
 await assert.rejects(local([[deepPath, new TextEncoder().encode('fn main() {}')]]), {
-  key: 'pathDepth', args: [deepPath, '32'],
+  key: 'pathDepth', args: [deepPath, '256'],
 });
 
 // Empty ZIP, directory-only ZIP, and zero-.rt/non-source-only ZIP give actionable diagnostics.

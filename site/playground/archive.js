@@ -12,14 +12,14 @@ export class ImportError extends Error {
 export const isIgnoredPath = path => path.split('/').some(p => p.startsWith('.') || p === 'target' || p === '__MACOSX');
 export const relevant = path => /(?:\.(rt|rs|antt)|(?:^|\/)BUILD\.bazel)$/.test(path)
   && !isIgnoredPath(path);
-export const safePath = path => path.length > 0 && path.length <= 512
+export const safePath = path => path.length > 0 && path.length <= 4096
   && path.split('/').length <= MAX_PATH_DEPTH
   && path.split('/').every(part =>
     part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f\x7f]/.test(part)
     && !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(part.split('.', 1)[0].trimEnd()));
 
 export function normalizeArchivePath(raw, allowTrailingSlash = true) {
-  if (typeof raw !== 'string' || !raw || raw.length > 513 || /[\x00-\x1f\x7f]/.test(raw) || raw.includes(':')) {
+  if (typeof raw !== 'string' || !raw || raw.length > 4097 || /[\x00-\x1f\x7f]/.test(raw) || raw.includes(':')) {
     throw new ImportError('unsafePath', String(raw || '(empty)'));
   }
   // ZIP names are not URLs, but reject percent-encoded separators and dot
