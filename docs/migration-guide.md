@@ -85,3 +85,7 @@ Strict mode never silently drops proofs, weakens concurrency bounds, or emits `u
 ### 7. Plain Rattle files without `#![dialect(Rust)]`, named impl aliases, and C FFI
 - **Why rejected:** Plain Rattle uses linear drop semantics (`#[derive(Drop)]`), named impl aliases (`impl Trait for T as Alias`), or C `cc_deps` that do not map 1:1 to standard Rust.
 - **Recovery:** Migrate named impl aliases to newtype wrapper structs (`struct Alias(T);`), migrate C FFI via `build.rs` + `cc`/`bindgen`, and add `#![dialect(Rust)]` only after verifying Rust overflow, drop, and panic semantics match your program.
+
+### Symbolic links
+
+Local inputs, ZIP archives, and GitHub trees containing symbolic links are rejected. The error names the entry and asks you to replace it with a regular file, then retry the import.

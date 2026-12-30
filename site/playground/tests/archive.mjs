@@ -136,7 +136,7 @@ assert.equal(plainSrc.importSummary.skippedCount, 0);
 for (const [mutate, expected] of [
   [b => b[30]++, { key: 'badZip', args: ['sample.zip'] }], // local name
   [b => b[30 + file[0].length]++, { key: 'badZip', args: ['sample.zip'] }], // CRC
-  [(b, c) => b[c+41] = 0xa0, { key: 'badZip', args: ['sample.zip'] }], // symlink
+  [(b, c) => b[c+41] = 0xa0, { key: 'symlink', args: ['demo/src/main.rs'] }], // symlink
   [(b, c) => b[c+27] = 0x40, { key: 'zipLimit', args: ['demo/src/main.rs', '32 MiB'] }], // declared size
   [(b, c) => b[c+8] = 1, { key: 'badZip', args: ['sample.zip'] }], // encrypted
 ]) {
@@ -144,6 +144,10 @@ for (const [mutate, expected] of [
   mutate(b, new DataView(b.buffer).getUint32(b.length-6, true));
   await assert.rejects(read(b), expected);
 }
+const symlinkZip = valid.slice();
+const symlinkCd = new DataView(symlinkZip.buffer).getUint32(symlinkZip.length - 6, true);
+symlinkZip[symlinkCd + 41] = 0xa0;
+await assert.rejects(read(symlinkZip), { key: 'symlink', args: ['demo/src/main.rs'] });
 await assert.rejects(read(valid.slice(0,-1)), { key: 'badZip', args: ['sample.zip'] });
 await assert.rejects(read(new TextEncoder().encode('not a zip file')), { key: 'badZip', args: ['sample.zip'] });
 await assert.rejects(read(new Uint8Array(16779383)), { key: 'zipLimit', args: ['sample.zip', '16 MiB'] });

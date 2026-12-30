@@ -754,6 +754,12 @@ pub(crate) fn fetch_tree(
             continue;
         }
         let is_symlink = entry.mode == "120000";
+        if is_symlink {
+            return Err(Failure(format!(
+                "GitHub entry '{}' is a symlink, which is not supported; replace it with a regular file and retry",
+                entry.path
+            )));
+        }
         let is_regular = matches!(entry.mode.as_str(), "100644" | "100755" | "");
         if !is_symlink && !is_regular {
             continue;
