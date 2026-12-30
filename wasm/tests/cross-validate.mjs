@@ -83,6 +83,45 @@ try {
     cases.push({ name, input: file, ...opts });
   };
 
+  // .rt modules use the dialect frontend; Rust path attributes live in the .rs entry.
+  const project = {
+    'src/main.rs': '#[cfg_attr(all(), path = "parts/value.in")]\nmod value;\nmod math;\nfn main() { assert_eq!(math::计算(value::X), 7); }\n',
+    'src/parts/value.in': 'pub const X: u8 = 7;\n',
+    'src/math.rt': '#![dialect(Rust)]\n// 中文注释\nmacro_rules! identity { ($x:expr) => { $x } }\npub fn 计算<T>(x:T)->T { identity!(x) }\n',
+  };
+  addDir('conditional_local', project, {
+    expectWrite: { strict: true, checked: true }, cargoModes: ['strict', 'checked'], denyWarnings: true,
+  });
+  addDir('conditional_contract', {
+    ...project,
+    'src/math.rt': '#![dialect(Rust)]\npub fn 计算(x:u8)->u8 requires { x ≡ 7 } { x }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], denyWarnings: true });
+  const unsafe = ['', '   ', '../outside.rs', 'a/../../b.rs', '..\\outside.rs', '/etc/passwd',
+    'C:\\foo.rs', '\\\\server\\share', 'a\x00.rs', 'a\t.rs', 'NUL.rs', 'COM1/foo.rs', 'x.rs/'];
+  for (const [i, raw] of unsafe.entries()) {
+    const literal = JSON.stringify(raw).replace('\\u0000', '\\0');
+    for (const attr of [`path = ${literal}`, `cfg_attr(all(), path = "ok.rs", cfg_attr(any(), path = ${literal}))`]) {
+      addDir(`invalid_${i}_${attr.startsWith('cfg') ? 'mixed' : 'direct'}`, {
+        'src/main.rs': `mod math;\n  #[${attr}]\nmod value;\nfn main() {}\n`,
+        'src/math.rt': project['src/math.rt'],
+        'src/ok.rs': 'pub const X: u8 = 7;\n',
+      }, { expectWrite: { strict: false, checked: false }, pathError: true });
+    }
+  }
+
+  addDir('duplicate_paths', {
+    'src/main.rs': 'mod math;\n  #[cfg_attr(all(), path = "ok.rs", path = "ok.rs")]\nmod value;\nfn main() {}\n',
+    'src/math.rt': project['src/math.rt'],
+    'src/ok.rs': '',
+  }, { expectWrite: { strict: false, checked: false }, pathError: true });
+
+  for (const [name, decl] of [['inline', 'mod value {}'], ['external', 'mod value;']]) {
+    addDir(`mixed_${name}`, {
+      'src/main.rs': `#[path = "ok.rs"]\n  #[cfg_attr(any(), path = "../escape.rs")]\n${decl}\nfn main() {}\n`,
+      'src/ok.rs': '',
+    }, { expectWrite: { strict: false, checked: false }, pathError: true });
+  }
+
   addDir('unicode_mod_combo', {
     'BUILD.bazel': 'program_test(name = "unicode_mod_combo", deps = ["//library/core", "//library/std"])\n',
     'src/main.rt': '\u{feff}#![dialect(Rust)]\r\nmod 数学;\r\nmod sub;\r\nfn main() -> u8 {\r\n    if 数学::计算(3, 4) + sub::ten() == 17 { return 0; }\r\n    1\r\n}\r\n',
@@ -487,6 +526,10 @@ try {
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
       }
+      if (tc.pathError && !result.entries.some(e => e.code === 'UR4006' && e.severity === 'blocker'
+          && e.line === 2 && e.col === 3 && e.suggestion)) {
+        problems.push('missing actionable UR4006 at 2:3');
+      }
       if (tc.expressionGate !== undefined) {
         const hits = result.entries.filter((entry) => entry.code === 'UR5102');
         if (hits.length !== Number(tc.expressionGate) || hits.some(e => e.line !== 3 || e.col !== 3)) {
@@ -497,15 +540,18 @@ try {
         problems.push(`expected entry containing ${JSON.stringify(tc.expectMsg)}`);
       }
       if (result.write) {
-        if (fs.readFileSync(path.join(out, 'MIGRATION.md'), 'utf8') !== result.report) problems.push('MIGRATION.md differs');
+        const expected = new Map([['MIGRATION.md', result.report]]);
         if (mode !== 'audit') {
-          if (fs.readFileSync(path.join(out, 'Cargo.toml'), 'utf8') !== result.manifest) problems.push('Cargo.toml differs');
-          const written = walk(path.join(out, 'src'), path.join(out, 'src'), [], true).sort().map((p) => p.split(path.sep).join('/'));
-          const generated = result.files.map(([p]) => p).sort();
-          if (JSON.stringify(written) !== JSON.stringify(generated)) problems.push(`files ${written} vs ${generated}`);
-          for (const [p, rust] of result.files) {
-            if (fs.readFileSync(path.join(out, 'src', p), 'utf8') !== rust) problems.push(`src/${p} differs`);
-          }
+          expected.set('Cargo.toml', result.manifest);
+          for (const [file, body] of result.files) expected.set(`src/${file}`, body);
+          for (const [file, body] of result.extra_files ?? []) expected.set(file, body);
+        }
+        const actual = walk(out, out, [], true).map(p => p.split(path.sep).join('/')).sort();
+        if (JSON.stringify(actual) !== JSON.stringify([...expected.keys()].sort())) {
+          problems.push(`output tree differs: ${actual} vs ${[...expected.keys()]}`);
+        }
+        for (const [file, body] of expected) {
+          if (!actual.includes(file) || !fs.readFileSync(path.join(out, file)).equals(Buffer.from(body))) problems.push(`${file} differs`);
         }
       } else if (run.stderr !== `${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
         problems.push('stderr report differs');
@@ -536,6 +582,7 @@ try {
 
       if (result.write && tc.cargoModes?.includes(mode)) {
         const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
+        if (tc.denyWarnings) env.RUSTFLAGS = '-Dwarnings';
         const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
         if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);
         if (tc.clippyModes?.includes(mode)) {
@@ -565,7 +612,7 @@ try {
   console.log(`cross-validate: ${runs - parityFailures}/${runs} parity runs identical, ${cargoRuns} Cargo check+test runs passed${clippyNote}`);
   if (failures.length) {
     console.error(failures.join('\n'));
-    process.exit(1);
+    process.exitCode = 1;
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

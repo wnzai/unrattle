@@ -58,7 +58,8 @@ export function normalizeArchivePath(raw, allowTrailingSlash = true) {
 }
 
 function normalizePosix(base, raw, allowDir = false) {
-  if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
+  if (!raw.trim() || /[\x00-\x1f\x7f-\x9f]/.test(raw) || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
+  if (!allowDir && ['', '.', '..'].includes(raw.split('/').at(-1))) return null;
   const parts = base ? base.split('/').filter(Boolean) : [];
   for (const seg of raw.split('/')) {
     if (!seg || seg === '.') continue;
@@ -66,7 +67,7 @@ function normalizePosix(base, raw, allowDir = false) {
       if (!parts.length) return null;
       parts.pop();
     } else {
-      if (seg.startsWith('.') || seg === 'target') return null;
+      if (seg.startsWith('.') || seg === 'target' || !safePath(seg)) return null;
       parts.push(seg);
     }
   }

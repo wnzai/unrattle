@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
 import { zip } from '../zip.js';
-import { MiB, bounded, ImportError } from '../archive.js';
+import { MiB, bounded, ImportError, discoverPathTargets } from '../archive.js';
 import { TEXT } from '../messages.js';
+
+for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in', '../escape.in']) {
+  const source = `#[cfg_attr(all(), path = "${raw}")] mod child;`;
+  assert.deepEqual([...discoverPathTargets('main.rs', source)], [], raw);
+}
+assert.deepEqual([...discoverPathTargets('main.rs', '#[cfg_attr(all(), path = "data/表.in")] mod child;')], ['data/表.in']);
 
 const read = bytes => local([['sample.zip', new File([bytes], 'sample.zip')]]);
 const file = ['demo/src/main.rs', 'fn main() {}'];

@@ -3577,6 +3577,18 @@ fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Res
         if let Ok(inner) = list.parse_args_with(
             syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
         ) {
+            // Sibling paths expand together under one predicate. Nested
+            // cfg_attr alternatives have independent predicates.
+            if inner
+                .iter()
+                .skip(1)
+                .filter(|m| m.path().is_ident("path"))
+                .count()
+                > 1
+            {
+                out.push(Err(()));
+                return;
+            }
             for inner_meta in inner.iter().skip(1) {
                 collect_cfg_attr_meta_paths(inner_meta, depth + 1, out);
             }
@@ -3656,7 +3668,7 @@ fn collect_modules(
                             Rejected,
                             "UR4006",
                             "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
-                            Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
+                            Some("Keep one crate-local string literal path per condition and gate alternatives separately.".into()),
                         ));
                         // The lexical pass may already have classified this
                         // attribute as retained. Replace that provisional result
@@ -3700,7 +3712,7 @@ fn collect_modules(
             None => {
                 if !bad_path {
                     if let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop() {
-                        if cfg_gated {
+                        if cfg_gated || !cfg_paths.is_empty() {
                             let mut all = vec![(attr_line, attr_col, raw_path)];
                             all.extend(cfg_paths);
                             module_refs.push(ModuleRef::ConditionalPaths {
@@ -3710,7 +3722,7 @@ fn collect_modules(
                                 raw_paths: all,
                                 name: fs_name,
                                 display_path: inline.clone(),
-                                cfg_gated: true,
+                                cfg_gated,
                             });
                         } else {
                             module_refs.push(ModuleRef::ExplicitPath {
@@ -3747,6 +3759,20 @@ fn collect_modules(
             }
             Some((_, nested_items)) => {
                 let mut child_cfg_gated = cfg_gated;
+                if !bad_path && !cfg_paths.is_empty() {
+                    // Validate any cfg_attr path on inline modules too, and treat
+                    // child `mod` declarations as conditionally located since the
+                    // parent directory depends on target cfg evaluation.
+                    child_cfg_gated = true;
+                    for (attr_line, attr_col, raw_path) in cfg_paths {
+                        module_refs.push(ModuleRef::InlinePathDir {
+                            line: attr_line,
+                            col: attr_col,
+                            steps: steps.clone(),
+                            raw_path,
+                        });
+                    }
+                }
                 if !bad_path && let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop()
                 {
                     module_refs.push(ModuleRef::InlinePathDir {
@@ -3757,20 +3783,6 @@ fn collect_modules(
                     });
                     steps.push(DirStep::InlinePath(raw_path));
                 } else {
-                    if !bad_path && !cfg_paths.is_empty() {
-                        // Validate any cfg_attr path on inline modules too, and treat
-                        // child `mod` declarations as conditionally located since the
-                        // parent directory depends on target cfg evaluation.
-                        child_cfg_gated = true;
-                        for (attr_line, attr_col, raw_path) in cfg_paths {
-                            module_refs.push(ModuleRef::InlinePathDir {
-                                line: attr_line,
-                                col: attr_col,
-                                steps: steps.clone(),
-                                raw_path,
-                            });
-                        }
-                    }
                     steps.push(DirStep::InlineMod(fs_name));
                 }
                 collect_modules(

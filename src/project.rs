@@ -1180,9 +1180,13 @@ fn is_reserved_package_name(name: &str) -> bool {
     ) {
         return true;
     }
-    let lower = name.to_ascii_lowercase();
+    reserved_device(name)
+}
+
+fn reserved_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
     matches!(
-        lower.as_str(),
+        stem.to_ascii_lowercase().as_str(),
         "con"
             | "prn"
             | "aux"
@@ -1419,11 +1423,14 @@ fn normalize_local_path(
     raw: &str,
     allow_dir: bool,
 ) -> Result<PathBuf, &'static str> {
-    if raw.is_empty() || raw.chars().any(char::is_control) {
+    if raw.trim().is_empty() || raw.chars().any(char::is_control) {
         return Err("path must be a non-empty relative path without control characters");
     }
     if raw.starts_with('/') || raw.contains('\\') || raw.contains(':') {
         return Err("path must be a relative path inside the crate source root");
+    }
+    if !allow_dir && matches!(raw.rsplit('/').next(), Some("" | "." | "..")) {
+        return Err("module path must end in a file name");
     }
     let mut parts: Vec<String> = base_dir
         .components()
@@ -1443,6 +1450,14 @@ fn normalize_local_path(
             other => {
                 if other.starts_with('.') || other == "target" {
                     return Err("path cannot reference hidden or target paths");
+                }
+                if reserved_device(other)
+                    || other.ends_with(['.', ' '])
+                    || other.contains(['|', '?', '*', '<', '>', '"'])
+                {
+                    return Err(
+                        "use portable file names without reserved device names, trailing dots or spaces, or Windows-invalid characters",
+                    );
                 }
                 parts.push(other.to_owned());
             }
@@ -2887,6 +2902,16 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
             }
         }
+        // Resolution can reject an attribute provisionally retained by the lexer.
+        let rejected_paths: std::collections::BTreeSet<_> = converted
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR4006")
+            .map(|f| (f.line, f.col))
+            .collect();
+        converted
+            .findings
+            .retain(|f| f.code != "UR5101" || !rejected_paths.contains(&(f.line, f.col)));
         sort_by_stable(&mut converted.findings, |a, b| {
             (
                 a.line,
@@ -4674,6 +4699,35 @@ rattle_library(
             "{:?}",
             res_both.findings
         );
+    }
+
+    #[test]
+    fn module_paths_are_portable_and_confined() {
+        let root = std::path::Path::new("");
+        for raw in [
+            "",
+            "  ",
+            "../outside.rs",
+            "a/../../b.rs",
+            r"..\outside.rs",
+            "/etc/passwd",
+            r"C:\foo.rs",
+            r"\\server\share",
+            "a\0.rs",
+            "a\n.rs",
+            "NUL.rs",
+            "com1/foo.rs",
+            "lPt9.in",
+            "dir./x.rs",
+            "x.rs/",
+            "x.rs/.",
+        ] {
+            assert!(
+                super::normalize_local_path(root, raw, false).is_err(),
+                "{raw:?}"
+            );
+        }
+        assert!(super::normalize_local_path(root, "中文/表 格.in", false).is_ok());
     }
 
     #[test]

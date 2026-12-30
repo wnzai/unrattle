@@ -3285,3 +3285,21 @@ fn complex_multi_module_readiness_rule_codes_degraded_contracts_and_clippy_zero_
         "{dup_stdout}"
     );
 }
+
+#[test]
+fn unsafe_conditional_inline_path_blocks_migration_at_attribute() {
+    let tmp = Scratch::new();
+    let src = tmp.0.join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("main.rs"), "#[path = \"safe\"]\n  #[cfg_attr(all(), path = \"../escape\")]\nmod child {}\nfn main() {}\n").unwrap();
+    let out = tmp.0.join("out");
+    let result = migrate(&src, &out, Some("--json"));
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(result.status.code(), Some(1), "{json}");
+    assert!(
+        json.contains("UR4006") && json.contains("\"line\":2,\"col\":3"),
+        "{json}"
+    );
+    assert!(json.contains("relative directory"), "{json}");
+    assert!(!out.exists());
+}
