@@ -87,6 +87,7 @@
       <button type="button" id="tab-manifest" aria-pressed="false" aria-controls="output-pane" data-tab="manifest">Cargo.toml</button>
     </div>
     <button id="download" type="button" data-first="cargo" disabled>Download Cargo ZIP</button>
+    <span id="download-feedback" hidden></span>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
   <span id="toast" class="sr-only" role="status" aria-live="polite"></span>
@@ -144,6 +145,7 @@
           <span id="readiness-compatible" class="pill ok" hidden></span>
           <button type="button" id="readiness-degraded" class="pill pill-btn info" aria-pressed="false" hidden></button>
           <button type="button" id="readiness-blockers" class="pill pill-btn" aria-pressed="true" aria-expanded="false"></button>
+          <button type="button" id="excluded-report" class="pill pill-btn info" aria-controls="out" hidden></button>
           <button type="button" id="readiness-reviews" class="pill pill-btn" aria-pressed="false" aria-expanded="false"></button>
         </div>
         <div class="readiness-actions">

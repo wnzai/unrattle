@@ -106,6 +106,7 @@ jobs:
           # 404.html at deep missing paths, and a host that answers WASM/JS
           # with 404 or 200 HTML, truncated or non-\0asm bytes (both engines).
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/tests/not_found.pw.mjs "$hashed"
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/diagnostics.pw.mjs http://127.0.0.1:8771/
           for engine in chromium webkit; do
             NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/poisoning.pw.mjs "$hashed" "$engine"
           done
