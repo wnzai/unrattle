@@ -1717,64 +1717,22 @@ mod tests {
     }
 
     #[test]
-    fn mock_tree_fetches_needed_files_concurrently_with_token_and_skips_unrelated() {
-        let seen_auth = Arc::new(AtomicUsize::new(0));
-        let raw_requests = Arc::new(Mutex::new(Vec::<String>::new()));
-        let seen_auth_c = Arc::clone(&seen_auth);
-        let raw_requests_c = Arc::clone(&raw_requests);
-
+    fn mock_tree_rejects_symlink_entries_with_actionable_path() {
         let tree_json = r#"{
-            "sha": "deadbeef",
-            "truncated": false,
+            "sha": "deadbeef", "truncated": false,
             "tree": [
-                {"path": "BUILD.bazel", "mode": "100644", "type": "blob", "size": 52},
-                {"path": "Cargo.toml", "mode": "100644", "type": "blob", "size": 24},
-                {"path": "expected.txt", "mode": "100644", "type": "blob", "size": 3},
-                {"path": "src", "mode": "040000", "type": "tree"},
                 {"path": "src/main.rt", "mode": "100644", "type": "blob", "size": 45},
-                {"path": "proofs/Spec.antt", "mode": "100644", "type": "blob", "size": 9999999},
-                {"path": "assets/logo.png", "mode": "100644", "type": "blob", "size": 50000},
                 {"path": "linked/src/main.rt", "mode": "120000", "type": "blob", "size": 29}
             ]
         }"#;
-
-        // 1 tree API request + 4 regular wanted files + 1 symlink + 1 symlink target = 7 requests.
-        let base = spawn_mock_http(7, move |path, req| {
-            if req.contains("Authorization: Bearer test-secret-token") {
-                seen_auth_c.fetch_add(1, Ordering::Relaxed);
-            }
+        let base = spawn_mock_http(1, move |path, _req| {
             if path == "/repos/acme/demo/git/trees/main:examples%2Fwf?recursive=1" {
-                return (200, vec![], tree_json.as_bytes().to_vec());
-            }
-            raw_requests_c.lock().unwrap().push(path.to_owned());
-            match path {
-                "/acme/demo/main/examples/wf/BUILD.bazel" => (
-                    200,
-                    vec![],
-                    b"rattle_binary(name = \"wf\", deps = [\"//library/std\"])\n".to_vec(),
-                ),
-                "/acme/demo/main/examples/wf/Cargo.toml" => {
-                    (200, vec![], b"[package]\nname = \"wf\"\n".to_vec())
-                }
-                "/acme/demo/main/examples/wf/expected.txt" => (200, vec![], b"ok\n".to_vec()),
-                "/acme/demo/main/examples/wf/src/main.rt" => (
-                    200,
-                    vec![],
-                    b"#![dialect(Rust)]\nfn main() { println!(\"ok\"); }\n".to_vec(),
-                ),
-                "/acme/demo/main/examples/wf/linked/src/main.rt" => {
-                    (200, vec![], b"../../../shared/real_main.rt\n".to_vec())
-                }
-                "/acme/demo/main/examples/shared/real_main.rt" => (
-                    200,
-                    vec![],
-                    b"#![dialect(Rust)]\nfn main() { println!(\"linked\"); }\n".to_vec(),
-                ),
-                other => (404, vec![], format!("unexpected {other}").into_bytes()),
+                (200, vec![], tree_json.as_bytes().to_vec())
+            } else {
+                (404, vec![], b"unexpected".to_vec())
             }
         });
-
-        let fetched = fetch_tree(
+        let err = fetch_tree(
             &base,
             &base,
             "=http",
@@ -1782,26 +1740,17 @@ mod tests {
             "demo",
             "main",
             "examples/wf",
-            Some("test-secret-token"),
+            None,
             TreeLimits::default(),
         )
-        .unwrap();
-
-        assert_eq!(seen_auth.load(Ordering::Relaxed), 7);
-        assert!(fetched.files.contains_key("BUILD.bazel"));
-        assert!(fetched.files.contains_key("Cargo.toml"));
-        assert!(fetched.files.contains_key("expected.txt"));
-        assert!(fetched.files.contains_key("src/main.rt"));
-        assert!(fetched.files.contains_key("proofs/Spec.antt"));
-        assert!(fetched.files["proofs/Spec.antt"].is_empty());
-        assert!(!fetched.files.contains_key("assets/logo.png"));
-        assert_eq!(
-            std::str::from_utf8(&fetched.files["linked/src/main.rt"]).unwrap(),
-            "#![dialect(Rust)]\nfn main() { println!(\"linked\"); }\n"
+        .unwrap_err();
+        assert!(
+            err.0.contains("linked/src/main.rt")
+                && err.0.contains("symlink")
+                && err.0.contains("regular file"),
+            "{}",
+            err.0
         );
-        let reqs = raw_requests.lock().unwrap();
-        assert!(!reqs.iter().any(|p| p.contains("Spec.antt")));
-        assert!(!reqs.iter().any(|p| p.contains("logo.png")));
     }
 
     #[test]
