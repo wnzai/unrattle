@@ -22,8 +22,16 @@ for (const bad of [
   'C:/x.rt', 'C:\\x.rt', 'a/CON.rt', 'a/bad\x7f.rt',
   '%2e%2e/escape.rt', '%2E%2e/escape.rt', '%252e%252e/escape.rt',
   '..%2fevil.rt', '%5cevil.rt', '%2fabsolute.rt',
+  'src/main.rt.', 'src/main.rs ', 'src/CON.rs', 'src/com1.txt', 'src/lpt9.rs',
+  'src/bad"name.rs', 'a/bad\x7f.rt', 'src/main.rs%20', 'src/main.rt%2e',
+  'src/%43%4f%4e.rs', 'src/%2543%254f%254e.rs',
+  '%2e%2e/escape.rt', '%252e%252e/escape.rt', '..%2fevil.rt', '%5cevil.rt', '%2fabsolute.rt',
 ]) {
   await assert.rejects(read(zip([file, [bad, '']])), { key: 'unsafePath' });
+}
+for (const good of ['src/ok.rs', 'src/com0.rs', 'src/lpt0.rs', 'src/console.rs', 'src/CON .rs']) {
+  const parsed = await read(zip([file, [good, '']]));
+  assert.ok(Object.hasOwn(parsed.files, good));
 }
 await assert.rejects(read(zip([file, ['demo/src/Main.rs', '']])), {
   key: 'caseCollision', args: ['demo/src/Main.rs', 'demo/src/main.rs'],
