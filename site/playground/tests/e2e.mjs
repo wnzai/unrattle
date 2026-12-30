@@ -695,7 +695,14 @@ try {
       ], 'home stage');
     }
     await capture('home');
-    await js("document.querySelector('.primary').click()");
+    if (lang === 'zh-CN' || lang === 'zh-TW') {
+      check(await js("new URL(document.querySelector('#run-example').href).hostname === 'unrattle.pages.dev'"), lang + ' uses the mainland-China Playground entry');
+      // The local CI server cannot follow the public pages.dev host. Continue the
+      // functional check on the same staged artifact after validating the public URL.
+      await send('Page.navigate', { url: new URL('playground/?lang=' + lang + '&example=word_frequency', base).href });
+    } else {
+      await js("document.querySelector('.primary').click()");
+    }
     await until(`document.querySelector('#status.ok') && document.documentElement.lang === '${lang}'`, lang + ' playground');
     check(await js("document.querySelector('#example').value === 'upstream/word_frequency' && document.querySelector('#out').textContent.includes('count_words')"), lang + ' runs the bundled example');
     check(await js("document.querySelector('#download').textContent") === cargoDownloadLabels[lang], lang + ' convertible download button says Cargo ZIP');
