@@ -25,7 +25,7 @@
 
 **[▶ Browser-Playground starten](https://unrattle.online/playground/)** &nbsp;·&nbsp; **[🌐 Offizielle Website](https://unrattle.online/?lang=de)** &nbsp;·&nbsp; **[📦 v0.6.24 Release](https://github.com/wnzai/unrattle/releases/tag/v0.6.24)** &nbsp;·&nbsp; **[⚡ Warum UnRattle](#why-unrattle)**
 
-**[Ohne Installation testen](https://unrattle.pages.dev/playground/) · [Erster Start und Warnungen](docs/first-run.md)**
+**[Ohne Installation testen (schneller in Festlandchina)](https://unrattle.pages.dev/playground/) · [Erster Start und Warnungen](docs/first-run.md)**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.24/scripts/install.sh | sh -s -- v0.6.24

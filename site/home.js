@@ -866,6 +866,21 @@ languageMenu(lang => {
     url.searchParams.set('lang', lang);
     link.href = 'playground/' + url.search + url.hash;
   }
+  const playgroundOrigin = lang === 'zh-CN' || lang === 'zh-TW' ? 'https://unrattle.pages.dev' : location.origin;
+  for (const link of document.querySelectorAll('a[href^="playground/"]')) {
+    if (link.hasAttribute('download')) continue;
+    const url = new URL(link.href, location.href);
+    url.searchParams.set('lang', lang);
+    link.href = playgroundOrigin + '/playground/' + url.search + url.hash;
+  }
+  const note = document.getElementById('playground-note');
+  if (note) {
+    note.innerHTML = lang === 'zh-CN'
+      ? 'Playground：<a href="https://unrattle.pages.dev/playground/">中国大陆访问更快的主入口</a> · <a href="https://unrattle.online/playground/">unrattle.online 备用</a> · <a href="https://wnzai.github.io/unrattle/playground/">GitHub Pages 备用</a>'
+      : lang === 'zh-TW'
+        ? 'Playground：<a href="https://unrattle.pages.dev/playground/">中國大陸訪問更快的主入口</a> · <a href="https://unrattle.online/playground/">unrattle.online 備用</a> · <a href="https://wnzai.github.io/unrattle/playground/">GitHub Pages 備用</a>'
+        : 'Playground: <a href="https://unrattle.online/playground/">unrattle.online</a> · <a href="https://unrattle.pages.dev/playground/">pages.dev mirror (faster in mainland China)</a> · <a href="https://wnzai.github.io/unrattle/playground/">GitHub Pages mirror</a>';
+  }
   const hud = document.getElementById('hud-verdict');
   if (hud) hud.dataset.localized = text?.hudExact ?? 'Syntax converted';
   document.querySelector('.brand').href = './?lang=' + lang;

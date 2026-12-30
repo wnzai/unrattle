@@ -311,7 +311,7 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
     {
         return Err(Failure(format!(
-            "{}: expected a .rt, .rs, .antt file or directory (local .zip archives are not read directly by the CLI; extract the archive first and pass the directory, or import the .zip in the WebAssembly Playground)",
+            "{}: expected a .rt, .rs, .antt file or directory (local .zip archives are not read directly by the CLI; extract the archive first and pass the directory, or import the .zip in the WebAssembly Playground (https://unrattle.pages.dev/playground/; mainland China users may prefer this faster entry, with https://unrattle.online/playground/ and https://wnzai.github.io/unrattle/playground/ as mirrors)",
             input.display()
         )));
     } else {

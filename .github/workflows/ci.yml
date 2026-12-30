@@ -94,6 +94,7 @@ jobs:
           hashed="$RUNNER_TEMP/hashed-site"
           sh scripts/stage-site.sh "$hashed"
           node site/playground/tests/pages-parity.mjs
+          node site/playground/tests/links.mjs
           python3 -m http.server 8771 --directory "$hashed" > /dev/null 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
