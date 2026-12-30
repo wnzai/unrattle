@@ -1180,13 +1180,23 @@ fn is_reserved_package_name(name: &str) -> bool {
     ) {
         return true;
     }
-    let lower = name.to_ascii_lowercase();
+    reserved_device(name)
+}
+
+pub fn reserved_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
     matches!(
-        lower.as_str(),
+        stem.to_ascii_lowercase().as_str(),
         "con"
             | "prn"
             | "aux"
             | "nul"
+            | "com¹"
+            | "com²"
+            | "com³"
+            | "lpt¹"
+            | "lpt²"
+            | "lpt³"
             | "com1"
             | "com2"
             | "com3"
@@ -1419,11 +1429,25 @@ fn normalize_local_path(
     raw: &str,
     allow_dir: bool,
 ) -> Result<PathBuf, &'static str> {
-    if raw.is_empty() || raw.chars().any(char::is_control) {
+    normalize_module_path(base_dir, raw, allow_dir, |_| true)
+}
+
+// Discovery only has a partial inventory. Once all referenced files are
+// loaded, validate every directory rustc must enter before following "..".
+fn normalize_module_path(
+    base_dir: &Path,
+    raw: &str,
+    allow_dir: bool,
+    directory_exists: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, &'static str> {
+    if raw.trim().is_empty() || raw.chars().any(char::is_control) {
         return Err("path must be a non-empty relative path without control characters");
     }
     if raw.starts_with('/') || raw.contains('\\') || raw.contains(':') {
         return Err("path must be a relative path inside the crate source root");
+    }
+    if !allow_dir && matches!(raw.rsplit('/').next(), Some("" | "." | "..")) {
+        return Err("module path must end in a file name");
     }
     let mut parts: Vec<String> = base_dir
         .components()
@@ -1436,6 +1460,11 @@ fn normalize_local_path(
         match seg {
             "" | "." => {}
             ".." => {
+                if !parts.is_empty() && !directory_exists(&parts.iter().collect::<PathBuf>()) {
+                    return Err(
+                        "missing intermediate directory before `..`; remove the detour or include a source file in that directory",
+                    );
+                }
                 if parts.pop().is_none() {
                     return Err("path escapes the crate source root");
                 }
@@ -1443,6 +1472,14 @@ fn normalize_local_path(
             other => {
                 if other.starts_with('.') || other == "target" {
                     return Err("path cannot reference hidden or target paths");
+                }
+                if reserved_device(other)
+                    || other.ends_with(['.', ' '])
+                    || other.contains(['|', '?', '*', '<', '>', '"'])
+                {
+                    return Err(
+                        "use portable file names without reserved device names, trailing dots or spaces, or Windows-invalid characters",
+                    );
                 }
                 parts.push(other.to_owned());
             }
@@ -2373,6 +2410,13 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
 
     // Resolve modules, dyn Trait async methods, and async Send checks after all
     // files have been visited, independent of filename order.
+    // Cargo only receives directories represented by emitted files.
+    let directory_exists = |dir: &Path| {
+        let index = destinations.partition_point(|(path, _)| path.as_path() <= dir);
+        destinations
+            .get(index)
+            .is_some_and(|(path, _)| path.starts_with(dir))
+    };
     for item in pending {
         let PendingFile {
             display,
@@ -2636,7 +2680,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
                         continue;
                     };
-                    match normalize_local_path(&dir, &raw_path, false) {
+                    match normalize_module_path(&dir, &raw_path, false, directory_exists) {
                         Err(reason) => {
                             push_finding(
                                 &mut converted.findings,
@@ -2720,7 +2764,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let mut any_found = false;
                     let mut any_invalid = false;
                     for (attr_line, attr_col, raw_path) in &raw_paths {
-                        match normalize_local_path(&dir, raw_path, false) {
+                        match normalize_module_path(&dir, raw_path, false, directory_exists) {
                             Err(reason) => {
                                 any_invalid = true;
                                 let path_prose = md_prose_path(&format!("#[path = {raw_path:?}]"));
@@ -2774,7 +2818,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, true) else {
                         continue;
                     };
-                    if let Err(reason) = normalize_local_path(&dir, &raw_path, true) {
+                    if let Err(reason) =
+                        normalize_module_path(&dir, &raw_path, true, directory_exists)
+                    {
                         let path_prose = md_prose_path(&format!("#[path = {raw_path:?}]"));
                         push_finding(
                             &mut converted.findings,
@@ -2887,6 +2933,16 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 }
             }
         }
+        // Resolution can reject an attribute provisionally retained by the lexer.
+        let rejected_paths: std::collections::BTreeSet<_> = converted
+            .findings
+            .iter()
+            .filter(|f| f.code == "UR4006")
+            .map(|f| (f.line, f.col))
+            .collect();
+        converted
+            .findings
+            .retain(|f| f.code != "UR5101" || !rejected_paths.contains(&(f.line, f.col)));
         sort_by_stable(&mut converted.findings, |a, b| {
             (
                 a.line,
@@ -4677,6 +4733,57 @@ rattle_library(
     }
 
     #[test]
+    fn parent_steps_require_emitted_intermediate_directories() {
+        let root = std::path::Path::new("");
+        let exists = |p: &std::path::Path| p == std::path::Path::new("existing");
+        assert!(
+            super::normalize_module_path(root, "absent/../ok.rs", false, exists)
+                .unwrap_err()
+                .contains("missing intermediate")
+        );
+        assert_eq!(
+            super::normalize_module_path(root, "existing/../ok.rs", false, exists).unwrap(),
+            root.join("ok.rs")
+        );
+    }
+
+    #[test]
+    fn module_paths_are_portable_and_confined() {
+        let root = std::path::Path::new("");
+        for raw in [
+            "",
+            "  ",
+            "../outside.rs",
+            "a/../../b.rs",
+            r"..\outside.rs",
+            "/etc/passwd",
+            r"C:\foo.rs",
+            r"\\server\share",
+            "a\0.rs",
+            "a\n.rs",
+            "NUL.rs",
+            "con .rs",
+            "COM¹.rs",
+            "COM².rs",
+            "COM³.rs",
+            "LPT¹.rs",
+            "LPT².rs",
+            "LPT³.rs",
+            "com1/foo.rs",
+            "lPt9.in",
+            "dir./x.rs",
+            "x.rs/",
+            "x.rs/.",
+        ] {
+            assert!(
+                super::normalize_local_path(root, raw, false).is_err(),
+                "{raw:?}"
+            );
+        }
+        assert!(super::normalize_local_path(root, "中文/表 格.in", false).is_ok());
+    }
+
+    #[test]
     fn complex_path_graphs_parent_traversal_windows_sep_unicode_spaces_and_inline_mods() {
         use super::{Input, SourceFile, migrate};
         use crate::convert::Mode;
@@ -4718,6 +4825,11 @@ fn main() {
                     SourceFile {
                         path: PathBuf::from("src/子目录/模块 名称.rs"),
                         text: Ok("pub const U: u8 = 2;\n".into()),
+                    },
+                    SourceFile {
+                        // rustc enters inline_box before following ../shared.
+                        path: PathBuf::from("src/inline_box/marker.rs"),
+                        text: Ok(String::new()),
                     },
                     SourceFile {
                         path: PathBuf::from("src/shared/table.in"),

@@ -3562,31 +3562,53 @@ fn parse_path_meta(meta: &syn::Meta) -> Option<Result<String, ()>> {
     }
 }
 
-fn collect_cfg_attr_meta_paths(meta: &syn::Meta, depth: usize, out: &mut Vec<Result<String, ()>>) {
+#[derive(Debug)]
+enum ConditionalPathError {
+    Duplicate,
+    Invalid,
+}
+
+fn collect_cfg_attr_meta_paths(
+    meta: &syn::Meta,
+    depth: usize,
+    out: &mut Vec<Result<String, ConditionalPathError>>,
+) {
     if let Some(res) = parse_path_meta(meta) {
-        out.push(res);
+        out.push(res.map_err(|_| ConditionalPathError::Invalid));
     } else if meta.path().is_ident("cfg_attr")
         && let syn::Meta::List(list) = meta
     {
         if depth >= 8 {
             if list.tokens.to_string().contains("path") {
-                out.push(Err(()));
+                out.push(Err(ConditionalPathError::Invalid));
             }
             return;
         }
         if let Ok(inner) = list.parse_args_with(
             syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
         ) {
+            // Sibling paths expand together under one predicate. Nested
+            // cfg_attr alternatives have independent predicates.
+            if inner
+                .iter()
+                .skip(1)
+                .filter(|m| m.path().is_ident("path"))
+                .count()
+                > 1
+            {
+                out.push(Err(ConditionalPathError::Duplicate));
+                return;
+            }
             for inner_meta in inner.iter().skip(1) {
                 collect_cfg_attr_meta_paths(inner_meta, depth + 1, out);
             }
         } else if list.tokens.to_string().contains("path") {
-            out.push(Err(()));
+            out.push(Err(ConditionalPathError::Invalid));
         }
     }
 }
 
-fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ()>> {
+fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, ConditionalPathError>> {
     let mut out = Vec::new();
     collect_cfg_attr_meta_paths(&attr.meta, 0, &mut out);
     out
@@ -3646,8 +3668,7 @@ fn collect_modules(
                     }
                 } else {
                     let parsed = parse_cfg_attr_paths(attr);
-                    let has_error = parsed.iter().any(|result| result.is_err());
-                    if has_error {
+                    if let Some(reason) = parsed.iter().find_map(|result| result.as_ref().err()) {
                         bad_path = true;
                         findings.push(finding(
                             source,
@@ -3655,8 +3676,11 @@ fn collect_modules(
                             offset,
                             Rejected,
                             "UR4006",
-                            "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
-                            Some("Replace the `path` value in `#[cfg_attr(..., path = \"...\")]` with a crate-local relative string literal.".into()),
+                            match reason {
+                                ConditionalPathError::Duplicate => "Duplicate path attributes in one cfg_attr expand together under the same condition.",
+                                ConditionalPathError::Invalid => "Conditional #[cfg_attr(..., path = ...)] requires a string literal path.",
+                            },
+                            Some("Keep one crate-local string literal path per condition and gate alternatives separately.".into()),
                         ));
                         // The lexical pass may already have classified this
                         // attribute as retained. Replace that provisional result
@@ -3700,7 +3724,7 @@ fn collect_modules(
             None => {
                 if !bad_path {
                     if let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop() {
-                        if cfg_gated {
+                        if cfg_gated || !cfg_paths.is_empty() {
                             let mut all = vec![(attr_line, attr_col, raw_path)];
                             all.extend(cfg_paths);
                             module_refs.push(ModuleRef::ConditionalPaths {
@@ -3710,7 +3734,7 @@ fn collect_modules(
                                 raw_paths: all,
                                 name: fs_name,
                                 display_path: inline.clone(),
-                                cfg_gated: true,
+                                cfg_gated,
                             });
                         } else {
                             module_refs.push(ModuleRef::ExplicitPath {
@@ -3747,6 +3771,20 @@ fn collect_modules(
             }
             Some((_, nested_items)) => {
                 let mut child_cfg_gated = cfg_gated;
+                if !bad_path && !cfg_paths.is_empty() {
+                    // Validate any cfg_attr path on inline modules too, and treat
+                    // child `mod` declarations as conditionally located since the
+                    // parent directory depends on target cfg evaluation.
+                    child_cfg_gated = true;
+                    for (attr_line, attr_col, raw_path) in cfg_paths {
+                        module_refs.push(ModuleRef::InlinePathDir {
+                            line: attr_line,
+                            col: attr_col,
+                            steps: steps.clone(),
+                            raw_path,
+                        });
+                    }
+                }
                 if !bad_path && let Some((_, attr_line, attr_col, raw_path)) = explicit_paths.pop()
                 {
                     module_refs.push(ModuleRef::InlinePathDir {
@@ -3757,20 +3795,6 @@ fn collect_modules(
                     });
                     steps.push(DirStep::InlinePath(raw_path));
                 } else {
-                    if !bad_path && !cfg_paths.is_empty() {
-                        // Validate any cfg_attr path on inline modules too, and treat
-                        // child `mod` declarations as conditionally located since the
-                        // parent directory depends on target cfg evaluation.
-                        child_cfg_gated = true;
-                        for (attr_line, attr_col, raw_path) in cfg_paths {
-                            module_refs.push(ModuleRef::InlinePathDir {
-                                line: attr_line,
-                                col: attr_col,
-                                steps: steps.clone(),
-                                raw_path,
-                            });
-                        }
-                    }
                     steps.push(DirStep::InlineMod(fs_name));
                 }
                 collect_modules(
@@ -5017,6 +5041,22 @@ mod tests {
             ModuleRef::ConditionalPaths { raw_paths, .. }
                 if raw_paths.iter().any(|(_, _, path)| path == "unix.rs")
         )));
+    }
+
+    #[test]
+    fn conditional_path_errors_distinguish_duplicates_from_non_literals() {
+        for (args, message) in [
+            (
+                r#"path = "ok.rs", path = "other.rs""#,
+                "Duplicate path attributes",
+            ),
+            ("path = 42", "requires a string literal path"),
+        ] {
+            let source = format!("#[cfg_attr(unix, {args})]\nmod child;");
+            let result = convert(&source, false, false, Mode::Strict);
+            let error = result.findings.iter().find(|f| f.code == "UR4006").unwrap();
+            assert!(error.message.contains(message), "{}", error.message);
+        }
     }
 
     #[test]

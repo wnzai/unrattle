@@ -16,7 +16,7 @@ export const safePath = path => path.length > 0 && path.length <= 512
   && path.split('/').length <= MAX_PATH_DEPTH
   && path.split('/').every(part =>
     part && !/[. ]$/.test(part) && !/[\\:*?"<>|\x00-\x1f\x7f]/.test(part)
-    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part));
+    && !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(part.split('.', 1)[0].trimEnd()));
 
 export function normalizeArchivePath(raw, allowTrailingSlash = true) {
   if (typeof raw !== 'string' || !raw || raw.length > 513 || /[\x00-\x1f\x7f]/.test(raw) || raw.includes(':')) {
@@ -58,7 +58,8 @@ export function normalizeArchivePath(raw, allowTrailingSlash = true) {
 }
 
 function normalizePosix(base, raw, allowDir = false) {
-  if (!raw || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
+  if (!raw.trim() || /[\x00-\x1f\x7f-\x9f]/.test(raw) || raw.startsWith('/') || raw.includes('\\') || raw.includes(':')) return null;
+  if (!allowDir && ['', '.', '..'].includes(raw.split('/').at(-1))) return null;
   const parts = base ? base.split('/').filter(Boolean) : [];
   for (const seg of raw.split('/')) {
     if (!seg || seg === '.') continue;
@@ -66,7 +67,7 @@ function normalizePosix(base, raw, allowDir = false) {
       if (!parts.length) return null;
       parts.pop();
     } else {
-      if (seg.startsWith('.') || seg === 'target') return null;
+      if (seg.startsWith('.') || seg === 'target' || !safePath(seg)) return null;
       parts.push(seg);
     }
   }
@@ -86,7 +87,25 @@ function unescapeRustStr(raw) {
     else if (n === '\\') out += '\\';
     else if (n === '"') out += '"';
     else if (n === '\'') out += '\'';
-    else out += '\\' + n;
+    else if (n === '0') out += '\0';
+    else if (n === 'x') {
+      const hex = raw.slice(i + 1, i + 3);
+      if (!/^[0-7][\da-f]$/i.test(hex)) return null;
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 2;
+    } else if (n === 'u' && raw[i + 1] === '{') {
+      const end = raw.indexOf('}', i + 2);
+      if (end < 0) return null;
+      const digits = raw.slice(i + 2, end);
+      if (!/^[\da-f][\da-f_]*$/i.test(digits)) return null;
+      const hex = digits.replaceAll('_', '');
+      const code = parseInt(hex, 16);
+      if (hex.length > 6 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+      out += String.fromCodePoint(code);
+      i = end;
+    } else if (n === '\n' || (n === '\r' && raw[i + 1] === '\n')) {
+      while (i + 1 < raw.length && /[ \t\r\n]/.test(raw[i + 1])) i++;
+    } else return null;
   }
   return out;
 }
@@ -131,7 +150,7 @@ function tokenizeRustForPaths(text) {
         const close = '"' + '#'.repeat(hashes);
         const end = text.indexOf(close, start);
         const value = end === -1 ? text.slice(start) : text.slice(start, end);
-        tokens.push({ kind: 'str', value });
+        tokens.push({ kind: rawPrefix === 1 && end !== -1 ? 'str' : 'other', value });
         i = end === -1 ? n : end + close.length;
         continue;
       }
@@ -146,7 +165,8 @@ function tokenizeRustForPaths(text) {
         if (text[j] === '"') break;
         j++;
       }
-      tokens.push({ kind: 'str', value: unescapeRustStr(text.slice(start, j)) });
+      const value = strOffset === 0 && j < n ? unescapeRustStr(text.slice(start, j)) : null;
+      tokens.push({ kind: value === null ? 'other' : 'str', value });
       i = j < n ? j + 1 : n;
       continue;
     }

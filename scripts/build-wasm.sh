@@ -37,7 +37,7 @@ fi
     cargo build --offline --locked --release --target wasm32-unknown-unknown
 )
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$out" \
-    "$root/wasm/target/wasm32-unknown-unknown/release/unrattle_wasm.wasm"
+    "${CARGO_TARGET_DIR:-$root/wasm/target}/wasm32-unknown-unknown/release/unrattle_wasm.wasm"
 
 wasm_file="$out/unrattle_wasm_bg.wasm"
 if [ -n "$wasm_opt" ]; then
