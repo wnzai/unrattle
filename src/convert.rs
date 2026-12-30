@@ -3636,7 +3636,13 @@ fn collect_modules(
                 } else {
                     for res in parse_cfg_attr_paths(attr) {
                         match res {
-                            Ok(raw) => cfg_paths.push((line, col, raw)),
+                            Ok(raw) => {
+                                // Keep cfg_attr path offsets in the same valid set as
+                                // plain #[path] attributes so the later diagnostic pass
+                                // does not report a supported path as rejected.
+                                valid_path_offsets.push(offset);
+                                cfg_paths.push((line, col, raw));
+                            }
                             Err(()) => {
                                 bad_path = true;
                                 findings.push(finding(
@@ -4972,6 +4978,29 @@ mod tests {
             "#[inline]\n#![dialect(Rust)]\nfn main() {}\n"
         ));
         assert!(!has_rust_dialect("fn main() {}\n#![dialect(Rust)]\n"));
+    }
+
+    #[test]
+    fn cfg_attr_path_is_retained_when_module_path_is_valid() {
+        let source = "#[cfg_attr(unix, path = \"unix.rs\")]\nmod platform;\n";
+        let result = convert(source, false, false, Mode::Strict);
+        assert!(
+            result
+                .findings
+                .iter()
+                .all(|finding| finding.code != "UR4006"),
+            "supported cfg_attr path was rejected: {:?}",
+            result
+                .findings
+                .iter()
+                .map(|f| &f.message)
+                .collect::<Vec<_>>()
+        );
+        assert!(result.module_refs.iter().any(|reference| matches!(
+            reference,
+            ModuleRef::ConditionalPaths { raw_paths, .. }
+                if raw_paths.iter().any(|(_, _, path)| path == "unix.rs")
+        )));
     }
 
     #[test]
