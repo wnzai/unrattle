@@ -1450,6 +1450,7 @@ impl LazyLines {
 /// lookups and O(1) source-line snippet extraction for diagnostics.
 pub(crate) struct LineIndex {
     starts: Vec<usize>,
+    #[cfg(not(target_arch = "wasm32"))]
     ascii: bool,
 }
 
@@ -1457,14 +1458,22 @@ impl LineIndex {
     pub(crate) fn new(source: &str) -> Self {
         let mut starts = Vec::with_capacity((source.len() / 32).max(8));
         starts.push(0);
+        #[cfg(not(target_arch = "wasm32"))]
         let mut ascii = true;
         for (i, &b) in source.as_bytes().iter().enumerate() {
             if b == b'\n' {
                 starts.push(i + 1);
             }
-            ascii &= b.is_ascii();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                ascii &= b.is_ascii();
+            }
         }
-        Self { starts, ascii }
+        Self {
+            starts,
+            #[cfg(not(target_arch = "wasm32"))]
+            ascii,
+        }
     }
 
     pub(crate) fn line_at(&self, offset: usize) -> usize {
@@ -1480,11 +1489,14 @@ impl LineIndex {
         } else {
             ""
         };
+        #[cfg(not(target_arch = "wasm32"))]
         let col = if self.ascii {
             prefix.len() + 1
         } else {
             prefix.chars().count() + 1
         };
+        #[cfg(target_arch = "wasm32")]
+        let col = prefix.chars().count() + 1;
         (line, col)
     }
 
@@ -1497,11 +1509,14 @@ impl LineIndex {
             .unwrap_or(source.len())
             .min(source.len());
         let raw = source.get(start..end)?.trim_end_matches(['\r', '\n']);
+        #[cfg(not(target_arch = "wasm32"))]
         let lead = if self.ascii {
             raw.bytes().take_while(|&b| b.is_ascii_whitespace()).count()
         } else {
             raw.chars().take_while(|c| c.is_whitespace()).count()
         };
+        #[cfg(target_arch = "wasm32")]
+        let lead = raw.chars().take_while(|c| c.is_whitespace()).count();
         Some(lead + 1)
     }
 
