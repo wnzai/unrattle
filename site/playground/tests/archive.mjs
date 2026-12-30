@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
 import { zip } from '../zip.js';
-import { MiB, bounded, ImportError, discoverPathTargets } from '../archive.js';
+import { MiB, MAX_PATH_DEPTH, bounded, ImportError, discoverPathTargets } from '../archive.js';
 import { TEXT } from '../messages.js';
 
 for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in', '../escape.in']) {
@@ -10,6 +10,9 @@ for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in',
   assert.deepEqual([...discoverPathTargets('main.rs', source)], [], raw);
 }
 assert.deepEqual([...discoverPathTargets('main.rs', '#[cfg_attr(all(), path = "data/表.in")] mod child;')], ['data/表.in']);
+
+assert.equal(MAX_PATH_DEPTH, 256);
+assert.ok(TEXT.en.symlink.includes('regular file') && TEXT['zh-CN'].symlink.includes('普通文件') && TEXT.ja.symlink.includes('通常のファイル'));
 
 const read = bytes => local([['sample.zip', new File([bytes], 'sample.zip')]]);
 for (const literal of [String.raw`\u{6f}k.in`, String.raw`\x6fk.in`, String.raw`\u{0_06f_}k.in`, "o\\\n   k.in", "o\\\r\n  k.in"]) {
