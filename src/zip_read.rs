@@ -519,6 +519,28 @@ pub fn normalize_entry_path(raw: &str) -> Result<String, String> {
     if raw.contains(':') {
         return Err(format!("unsafe ZIP entry path (drive or colon): '{raw}'"));
     }
+    // ZIP names are not URLs, but reject encoded separators and dot bytes too.
+    // Some archive consumers decode these before extraction, which would
+    // otherwise bypass the traversal checks below.
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = |b: u8| match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                b'A'..=b'F' => b - b'A' + 10,
+                _ => 16,
+            };
+            let value = (hex(bytes[i + 1]) << 4) | hex(bytes[i + 2]);
+            if value < 16 || matches!(value, b'%' | b'.' | b'/' | b'\\' | b':') {
+                return Err(format!("unsafe encoded ZIP entry path: '{raw}'"));
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
     let normalized = raw.replace('\\', "/");
     if normalized.starts_with('/') {
         return Err(format!("unsafe absolute ZIP entry path: '{raw}'"));
@@ -1064,6 +1086,9 @@ mod tests {
             "\\\\server\\share\\x.rt",
             "C:/x.rt",
             "C:\\x.rt",
+            "%2e%2e/escape.rt",
+            "%2E%2E/escape.rt",
+            "%2fabsolute.rt",
             "a//b.rt",
             "a\\\\b.rt",
         ] {

@@ -22,7 +22,23 @@ export function normalizeArchivePath(raw, allowTrailingSlash = true) {
   if (typeof raw !== 'string' || !raw || raw.length > 513 || /[\x00-\x1f\x7f]/.test(raw) || raw.includes(':')) {
     throw new ImportError('unsafePath', String(raw || '(empty)'));
   }
-  const normalized = raw.replace(/\\/g, '/');
+  // ZIP names are not URLs, but reject percent-encoded separators and dot
+  // segments as well. Browsers and archive tools commonly decode these names
+  // before presenting them, so accepting them would bypass the traversal
+  // check and could replace the current project with an unexpected root.
+  let decoded = raw;
+  try {
+    // Decode repeatedly so double-encoded traversal cannot become active in a
+    // later consumer. A bounded loop prevents pathological inputs.
+    for (let pass = 0; pass < 4 && decoded.includes('%'); pass++) {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    }
+  } catch {
+    throw new ImportError('unsafePath', raw);
+  }
+  const normalized = decoded.replace(/\\/g, '/');
   if (normalized.startsWith('/')) {
     throw new ImportError('unsafePath', raw);
   }

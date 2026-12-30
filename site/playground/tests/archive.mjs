@@ -20,6 +20,8 @@ for (const bad of [
   '../escape.rt', '..\\escape.rt', 'a/../b.rt', 'a\\..\\b.rt',
   '/absolute.rt', '\\absolute.rt', '\\\\server\\share\\x.rt',
   'C:/x.rt', 'C:\\x.rt', 'a/CON.rt', 'a/bad\x7f.rt',
+  '%2e%2e/escape.rt', '%2E%2e/escape.rt', '%252e%252e/escape.rt',
+  '..%2fevil.rt', '%5cevil.rt', '%2fabsolute.rt',
 ]) {
   await assert.rejects(read(zip([file, [bad, '']])), { key: 'unsafePath' });
 }
