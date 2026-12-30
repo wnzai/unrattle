@@ -103,7 +103,7 @@ fn migrate_json_owned(
             out.push(',');
         }
         out.push('[');
-        push_json_quoted(&mut out, &slash_cow(path));
+        push_json_quoted(&mut out, &project::escape_display_path(&slash_cow(path)));
         out.push(',');
         push_json_quoted(&mut out, rust);
         out.push(']');
@@ -115,12 +115,21 @@ fn migrate_json_owned(
             out.push(',');
         }
         out.push('[');
-        push_json_quoted(&mut out, &slash_cow(path));
+        push_json_quoted(&mut out, &project::escape_display_path(&slash_cow(path)));
         out.push(',');
         push_json_quoted(&mut out, text);
         out.push(']');
     }
 
+    out.push_str("],\"ignored_files\":[");
+    for (idx, item) in migration.ignored_files.iter().enumerate() {
+        if idx > 0 { out.push(','); }
+        out.push_str("{\"path\":");
+        push_json_quoted(&mut out, &item.path);
+        out.push_str(",\"reason\":");
+        push_json_quoted(&mut out, &item.reason);
+        out.push('}');
+    }
     out.push_str("],\"entries\":");
     push_entries_json(&mut out, &migration.entries);
     // Keep the CLI diagnostic schema and report identical. The editor uses
