@@ -52,6 +52,9 @@ fn cargo(project: &Path, action: &str, options: &[&str]) -> Output {
         .args([action, "--offline"])
         .args(options)
         .env("CARGO_NET_OFFLINE", "true")
+        // Generated projects must place their binaries under their own target/
+        // directory. Do not inherit the workspace test's shared target cache.
+        .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap()
 }
