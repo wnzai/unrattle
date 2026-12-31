@@ -56,7 +56,10 @@ jobs:
           cargo build --release --offline --locked
           cargo test --manifest-path wasm/Cargo.toml --offline --locked
           sh scripts/build-wasm.sh
-          node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
+          # The bundled example contains only src/. expected.txt is the test oracle.
+          mkdir -p "$RUNNER_TEMP/word_frequency"
+          cp -R tests/fixtures/official/first_programs/word_frequency/src "$RUNNER_TEMP/word_frequency/"
+          node site/playground/pack.mjs "$RUNNER_TEMP/word_frequency" site/playground/pkg/word_frequency-rs.zip
           python3 scripts/sw-cache.py site/playground
       - name: wasm and CLI produce identical output
         run: |
@@ -65,7 +68,7 @@ jobs:
             tests/fixtures/official/*.rt tests/fixtures/official/first_programs/* \
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
           node wasm/tests/cross-validate.mjs site/playground/pkg target/release/unrattle
-          node site/playground/tests/pack-parity.mjs site/playground/pkg/word_frequency-rs.zip tests/fixtures/official/first_programs/word_frequency target/release/unrattle
+          node site/playground/tests/pack-parity.mjs site/playground/pkg/word_frequency-rs.zip "$RUNNER_TEMP/word_frequency" target/release/unrattle
       - name: Install Playwright for weak-network and layout tests
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright@1.66.1

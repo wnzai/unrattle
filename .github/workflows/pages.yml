@@ -51,7 +51,11 @@ jobs:
         with:
           node-version: 22
       - name: Package the trusted word_frequency example
-        run: node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency site/playground/pkg/word_frequency-rs.zip
+        run: |
+          # The bundled example contains only src/. expected.txt is the test oracle.
+          mkdir -p "$RUNNER_TEMP/word_frequency"
+          cp -R tests/fixtures/official/first_programs/word_frequency/src "$RUNNER_TEMP/word_frequency/"
+          node site/playground/pack.mjs "$RUNNER_TEMP/word_frequency" site/playground/pkg/word_frequency-rs.zip
       - name: Stage static files
         # Same script ci.yml tests: copies the site, adds 404.html, hashes
         # JS/CSS/WASM with exact immutable _headers rules, stamps the worker
