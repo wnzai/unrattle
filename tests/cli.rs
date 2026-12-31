@@ -514,12 +514,42 @@ fn source_root_layouts_report_deep_unreachable_files() {
         fs::create_dir_all(&deep).unwrap();
         fs::write(deep.join("unused.rt"), "const X: u8 = 1;\n").unwrap();
         let out = temp.0.join(if root_main { "out-root" } else { "out-src" });
-        let result = migrate(&input, &out, None);
+        let result = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .args([
+                "convert",
+                input.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
         assert!(
             result.status.success(),
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
+        let json = String::from_utf8(result.stdout).unwrap();
+        let deep_rel = format!("{}unused", "a/".repeat(32));
+        let ignored = format!(
+            "\"ignored_files\":[{{\"path\":\"{deep_rel}.rt\",\"reason\":\"outside the selected source root\"}}]"
+        );
+        let report = fs::read_to_string(out.join("MIGRATION.md")).unwrap();
+        if root_main {
+            // A root-level main.rt makes the whole tree the source root, so the deep file is converted.
+            assert!(json.contains("\"ignored_files\":[]"), "{json}");
+            assert!(json.contains(&format!("\"{deep_rel}.rs\"")), "{json}");
+            assert!(out.join("src").join(format!("{deep_rel}.rs")).is_file());
+        } else {
+            assert!(json.contains(&ignored), "{json}");
+            assert!(
+                report.contains(&format!(
+                    "    {deep_rel}.rt: outside the selected source root. [excluded]"
+                )),
+                "{report}"
+            );
+            assert!(!out.join(format!("src/{deep_rel}.rs")).exists());
+        }
     }
 }
 
