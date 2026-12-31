@@ -94,7 +94,13 @@ jobs:
           if (results.some(row => !row.ok)) process.exitCode = 1;
           JS
           node "$RUNNER_TEMP/playwright/acceptance.mjs" "$qa/input"
-          for zip in "$qa"/*.zip; do unzip -l "$zip"; unzip -p "$zip" MIGRATION.md | grep -q 'MIGRATION' || true; done
+          for zip in "$qa"/input/*.zip; do
+            unzip -l "$zip"
+            unzip -Z1 "$zip" | grep -E '(^|/)Cargo.toml$|(^|/)MIGRATION.md$|(^|/)src/main.rs$'
+            unzip -p "$zip" Cargo.toml | grep -q '^name ='
+            unzip -p "$zip" MIGRATION.md | grep -q '# Migration'
+            unzip -p "$zip" src/main.rs | grep -q 'fn main'
+          done
       - name: Upload redacted acceptance results
         if: always()
         uses: actions/upload-artifact@v4
