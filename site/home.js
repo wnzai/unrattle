@@ -880,6 +880,15 @@ languageMenu(lang => {
       : lang === 'zh-TW'
         ? 'Playground：<a href="https://unrattle.pages.dev/playground/">中國大陸訪問更快的主入口</a> · <a href="https://unrattle.online/playground/">unrattle.online 備用</a> · <a href="https://wnzai.github.io/unrattle/playground/">GitHub Pages 備用</a>'
         : 'Playground: <a href="https://unrattle.online/playground/">unrattle.online</a> · <a href="https://unrattle.pages.dev/playground/">pages.dev mirror (faster in mainland China)</a> · <a href="https://wnzai.github.io/unrattle/playground/">GitHub Pages mirror</a>';
+    // Compact mirror names keep the three touch targets on one row.
+    for (const link of note.querySelectorAll('a')) {
+      const full = document.createElement('span');
+      full.textContent = link.textContent;
+      const short = document.createElement('span');
+      short.textContent = link.hostname === 'wnzai.github.io' ? 'GitHub' : link.hostname.replace('unrattle.pages.dev', 'pages.dev');
+      link.setAttribute('aria-label', link.textContent);
+      link.replaceChildren(full, short);
+    }
   }
   const hud = document.getElementById('hud-verdict');
   if (hud) hud.dataset.localized = text?.hudExact ?? 'Syntax converted';

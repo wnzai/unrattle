@@ -148,6 +148,8 @@ export const TEXT = {
     "nestingLimit": "Syntax nesting exceeds the converter's 128-level stack-safety limit; extract helpers or type aliases.",
     "ambiguousModule": "Ambiguous module layout (both <name>.rs and <name>/mod.rs exist); keep only one.",
     "circularModule": "Circular module dependency detected; extract shared items into a third module and import with `use`.",
+    "duplicateModule": "Duplicate module in this scope. Check for overlapping cfg conditions.",
+    "invalidModuleCfg": "Invalid module cfg predicate. Check its arguments and delimiters.",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -315,6 +317,8 @@ export const TEXT = {
     "nestingLimit": "语法嵌套深度超出 128 层栈安全上限，请拆分为辅助函数或类型别名。",
     "ambiguousModule": "模块文件存在歧义（同时存在 <name>.rs 与 <name>/mod.rs），请仅保留一个。",
     "circularModule": "检测到循环模块依赖；请将共享项提取到独立模块并通过 use 导入。",
+    "duplicateModule": "同一作用域内重复声明了模块。请检查 cfg 条件是否重叠。",
+    "invalidModuleCfg": "模块的 cfg 条件无效。请检查参数和括号。",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -482,6 +486,8 @@ export const TEXT = {
     "nestingLimit": "語法巢狀深度超出 128 層堆疊安全上限，請拆分為輔助函式或型別別名。",
     "ambiguousModule": "模組檔案存在歧義（同時存在 <name>.rs 與 <name>/mod.rs），請只保留一個。",
     "circularModule": "偵測到循環模組相依；請將共用項目抽離至第三個模組並以 use 匯入。",
+    "duplicateModule": "同一作用域內重複宣告了模組。請檢查 cfg 條件是否重疊。",
+    "invalidModuleCfg": "模組的 cfg 條件無效。請檢查參數與括號。",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -649,6 +655,8 @@ export const TEXT = {
     "nestingLimit": "構文のネスト深さが 128 段階のスタック安全上限を超えています。補助関数や型エイリアスに分割してください。",
     "ambiguousModule": "モジュール配置が曖昧です（<name>.rs と <name>/mod.rs が両方存在）。どちらか一方のみ残してください。",
     "circularModule": "モジュールの循環依存を検出しました。共通項目を別モジュールへ抽出し use で参照してください。",
+    "duplicateModule": "同じスコープでモジュールが重複しています。cfg 条件の重なりを確認してください。",
+    "invalidModuleCfg": "モジュールの cfg 条件が無効です。引数と括弧を確認してください。",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -816,6 +824,8 @@ export const TEXT = {
     "nestingLimit": "구문 중첩 깊이가 128단계 스택 안전 한도를 초과했습니다. 보조 함수나 타입 별칭으로 분리하세요.",
     "ambiguousModule": "모듈 경로가 모호합니다(<name>.rs와 <name>/mod.rs가 동시에 존재). 하나만 남기세요.",
     "circularModule": "순환 모듈 의존성이 감지되었습니다. 공통 항목을 별도 모듈로 분리하고 use로 가져오세요.",
+    "duplicateModule": "같은 범위에 모듈이 중복 선언되었습니다. cfg 조건이 겹치는지 확인하세요.",
+    "invalidModuleCfg": "모듈의 cfg 조건이 잘못되었습니다. 인수와 괄호를 확인하세요.",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -983,6 +993,8 @@ export const TEXT = {
     "nestingLimit": "El anidamiento supera el límite seguro de 128 niveles; extrae funciones auxiliares o alias de tipo.",
     "ambiguousModule": "Diseño de módulo ambiguo (existen <name>.rs y <name>/mod.rs); conserva solo uno.",
     "circularModule": "Dependencia circular de módulos detectada; extrae elementos compartidos a otro módulo e impórtalos con use.",
+    "duplicateModule": "Módulo duplicado en este ámbito. Comprueba si se solapan las condiciones cfg.",
+    "invalidModuleCfg": "Predicado cfg del módulo no válido. Revisa los argumentos y paréntesis.",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -1150,6 +1162,8 @@ export const TEXT = {
     "nestingLimit": "Die Verschachtelungstiefe überschreitet das Stack-Sicherheitslimit von 128 Ebenen; bitte Hilfsfunktionen oder Typ-Aliase extrahieren.",
     "ambiguousModule": "Mehrdeutiges Modul-Layout (<name>.rs und <name>/mod.rs existieren beide); nur eines behalten.",
     "circularModule": "Zyklische Modulabhängigkeit erkannt; gemeinsame Elemente in ein drittes Modul auslagern und per use importieren.",
+    "duplicateModule": "Modul im selben Gültigkeitsbereich doppelt deklariert. Prüfe, ob sich die cfg-Bedingungen überschneiden.",
+    "invalidModuleCfg": "Ungültige cfg-Bedingung am Modul. Prüfe Argumente und Klammern.",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -1317,6 +1331,8 @@ export const TEXT = {
     "nestingLimit": "La profondeur d’imbrication dépasse la limite sûre de 128 niveaux ; extrayez des fonctions ou alias de type.",
     "ambiguousModule": "Structure de module ambiguë (<name>.rs et <name>/mod.rs existent tous deux) ; n’en conservez qu’un.",
     "circularModule": "Dépendance circulaire de modules détectée ; extrayez les éléments partagés dans un autre module et importez-les via use.",
+    "duplicateModule": "Module déclaré deux fois dans la même portée. Vérifiez si les conditions cfg se chevauchent.",
+    "invalidModuleCfg": "Prédicat cfg du module invalide. Vérifiez les arguments et les parenthèses.",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };

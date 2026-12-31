@@ -255,5 +255,17 @@ export const EXAMPLES = [
    "src/main.rt": "#![dialect(Rust)]\n\nmod helpers;\n\nfn main() {\n    helpers::run();\n}\n"
   },
   "build": null
+ },
+ {
+  "id": "rejected/platform_cfg",
+  "group": "Rejected on purpose",
+  "name": "platform_cfg",
+  "directory": true,
+  "files": {
+   "src/lib.rs": "mod platform;\nmod storage;\n",
+   "src/platform.rs": "#[cfg(unix)]\nmod native {}\n\n#[cfg(target_os = \"linux\")]\nmod native {}\n",
+   "src/storage.rs": "// Choose a single platform to exclude.\n    #[cfg(not(unix, windows))]\n    mod disk {}\n"
+  },
+  "build": null
  }
 ];

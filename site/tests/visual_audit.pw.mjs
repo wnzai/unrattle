@@ -25,12 +25,13 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   try {
     for (const [name, path] of pages) for (const [width, height] of viewports) for (const theme of themes) {
       const locales = height === 568 ? [...primaryLocales, ...extraLocales] : primaryLocales;
-      for (const lang of locales) {
+      const states = name === 'playground' ? ['fresh', 'draft'] : ['fresh'];
+      for (const lang of locales) for (const state of states) {
         const context = await browser.newContext({
           viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce',
           serviceWorkers: 'block', hasTouch: width <= 390,
         });
-        await context.addInitScript(() => {
+        if (state === 'draft') await context.addInitScript(() => {
           const malformed = '{"files":"<img src=x onerror=alert(1)>"' + 'x'.repeat(300000);
           const pending = JSON.stringify({ files: { 'x.rs': '<script>alert(1)</script>' } });
           for (const storage of [localStorage, sessionStorage]) {
@@ -41,6 +42,9 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         });
         const page = await context.newPage();
         const errors = [];
+        page.on('console', msg => {
+          if (msg.type() === 'error') errors.push(msg.text());
+        });
         page.on('pageerror', error => errors.push(error.message));
         page.on('response', response => {
           if (response.status() >= 400 && new URL(response.url()).origin === root.origin) {
@@ -88,14 +92,13 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           });
           const query = selector => [...document.querySelectorAll(selector)];
           const text = query(name === 'home'
-            ? 'h1, h2, h3, p, nav a, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
+            ? 'h1, h2, h3, p, a[href], .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
             : '.brand, .tag, .privacy, .status, .foot a, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill:not(:disabled), .entry-code, .entry-cat, .entry-loc, .entry-tag')
             .filter(el => el.textContent.trim());
           const contrast = measure(text, el => {
             const style = getComputedStyle(el);
             const bg = background(el);
-            const px = parseFloat(style.fontSize);
-            return [over(rgba(style.color), bg), bg, px >= 24 || (px >= 18.67 && Number(style.fontWeight) >= 700) ? 3 : 4.5];
+            return [over(rgba(style.color), bg), bg, 4.5];
           });
           const outlined = query(name === 'home'
             ? '.btn, .star-btn, #lang, .copy, .scenes button'
@@ -103,10 +106,10 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           const boundaries = measure(outlined, el => {
             const style = getComputedStyle(el);
             const bg = background(el.parentElement);
-            return [over(rgba(style.borderTopColor), background(el)), bg, 3];
+            return [over(rgba(style.borderTopColor), background(el)), bg, 4.5];
           });
           const controls = query(name === 'home'
-            ? 'header a, nav a, #lang, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy'
+            ? 'a[href]:not(.skip), #lang, .scenes button, .copy'
             : '.brand, .foot a, button, select, .modes label, #import-tools summary, #url').filter(visible);
           const undersized = width <= 390 ? controls.filter(el => {
             const box = el.getBoundingClientRect();
@@ -128,8 +131,9 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             lowBoundaries: boundaries.filter(item => item.ratio < item.threshold),
           };
         }, { name, width });
-        if (screenshots && ((lang === 'en' && width !== 320) || (lang === 'ja' && width === 320))) {
-          await page.screenshot({ path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
+        // WebKit injects an inline style during screenshots, triggering the site CSP.
+        if (screenshots && state === 'fresh' && engine === 'chromium' && ((lang === 'en' && width !== 320) || (lang === 'ja' && width === 320))) {
+          await page.screenshot({ caret: 'initial', path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
         }
         await page.keyboard.press('Tab');
         const { focus, smallSkip } = await page.evaluate(({ name, width }) => {
@@ -147,7 +151,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             target.left < 0 || target.right > innerWidth };
         }, { name, width });
         if (smallSkip) metrics.undersized.push('.skip');
-        results.push({ engine, name, width, height, theme, lang, ...metrics, focus, errors });
+        results.push({ engine, name, width, height, theme, lang, state, ...metrics, focus, errors });
         await context.close();
       }
     }
@@ -159,7 +163,7 @@ console.log(JSON.stringify(results, null, 2));
 assert.ok(results.length, 'no audited browser');
 if (phase !== 'before') {
   for (const row of results) {
-    const id = `${row.engine} ${row.name} ${row.width} ${row.theme} ${row.lang}`;
+    const id = `${row.engine} ${row.name} ${row.width} ${row.theme} ${row.lang} ${row.state}`;
     assert.equal(row.overflow, 0, `${id}: horizontal overflow`);
     assert.equal(row.navHidden, 0, `${id}: hidden navigation items`);
     assert.deepEqual(row.undersized, [], `${id}: touch targets`);
