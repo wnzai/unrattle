@@ -1,0 +1,103 @@
+name: Public site acceptance
+
+on:
+  push:
+    branches: [qa-public-site-acceptance]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium-public-sites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright@1.66.1
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run public site acceptance
+        env:
+          NODE_PATH: ${{ runner.temp }}/playwright/node_modules
+        run: |
+          set -euo pipefail
+          qa="$RUNNER_TEMP/unrattle-public-site-qa"
+          mkdir -p "$qa/input/src" "$qa/out"
+          printf '#![dialect(Rust)]\nfn main() {}\n' > "$qa/input/src/main.rt"
+          printf 'const HELPER: u8 = 1;\n' > "$qa/input/src/helper.rt"
+          cat > "$qa/acceptance.mjs" <<'JS'
+          import { chromium } from 'playwright';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const root = process.argv[2];
+          const sites = ['https://unrattle.online/', 'https://wnzai.github.io/unrattle/'];
+          const results = [];
+          const browser = await chromium.launch();
+          try {
+            for (const base of sites) {
+              const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block' });
+              const page = await context.newPage();
+              page.setDefaultTimeout(120000);
+              page.setDefaultNavigationTimeout(120000);
+              const failed = [];
+              const resources = [];
+              page.on('requestfailed', request => failed.push({ url: request.url(), failure: request.failure()?.errorText ?? null }));
+              page.on('response', response => { if (/\.(?:js|css|wasm)(?:$|\?)/.test(response.url())) resources.push({ url: response.url(), status: response.status() }); });
+              const started = Date.now();
+              const row = { site: base, started, failed, resources };
+              try {
+                await page.goto(new URL('playground/?lang=en', base).href, { waitUntil: 'domcontentloaded', timeout: 120000 });
+                await page.waitForSelector('#status.ok', { timeout: 120000 });
+                row.navigation_ms = Date.now() - started;
+                row.navigation = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.toJSON());
+                row.status = await page.locator('#status').textContent();
+                await page.setInputFiles('#directory', root);
+                await page.waitForFunction(() => document.querySelector('#progress').hidden && document.querySelector('#file').options.length >= 2, null, { timeout: 120000 });
+                row.directory_files = await page.locator('#file option').allTextContents();
+                row.directory_status = await page.locator('#status').textContent();
+                await context.close();
+                const draftContext = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block' });
+                const draft = await draftContext.newPage();
+                draft.setDefaultTimeout(120000);
+                draft.setDefaultNavigationTimeout(120000);
+                await draft.goto(new URL('playground/?lang=en', base).href, { waitUntil: 'domcontentloaded', timeout: 120000 });
+                await draft.waitForSelector('#status.ok', { timeout: 120000 });
+                const source = '#![dialect(Rust)]\\nfn main() {}\\nconst DRAFT: u8 = 7;\\n';
+                await draft.locator('#input').fill(source);
+                await draft.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
+                await draft.waitForSelector('#version:not(:empty)', { timeout: 120000 });
+                row.draft_preserved = (await draft.locator('#input').inputValue()) === source;
+                const downloadEvent = draft.waitForEvent('download', { timeout: 120000 });
+                await draft.locator('#download').evaluate(element => element.click());
+                const download = await downloadEvent;
+                const zip = path.join(root, `${base.includes('github.io') ? 'pages' : 'main'}.zip`);
+                await download.saveAs(zip);
+                row.zip_name = download.suggestedFilename();
+                row.zip_bytes = fs.statSync(zip).size;
+                row.zip_path = zip;
+                row.ok = row.directory_files.length === 2 && row.draft_preserved && row.zip_bytes > 0 && failed.length === 0;
+                await draftContext.close();
+              } catch (error) {
+                row.ok = false;
+                row.error = String(error);
+              }
+              results.push(row);
+            }
+          } finally { await browser.close(); }
+          fs.writeFileSync(path.join(path.dirname(root), 'results.json'), JSON.stringify(results, null, 2));
+          console.log(JSON.stringify(results, null, 2));
+          if (results.some(row => !row.ok)) process.exitCode = 1;
+          JS
+          node "$qa/acceptance.mjs" "$qa/input"
+          for zip in "$qa"/*.zip; do unzip -l "$zip"; unzip -p "$zip" MIGRATION.md | grep -q 'MIGRATION' || true; done
+      - name: Upload redacted acceptance results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-site-acceptance-results
+          path: ${{ runner.temp }}/unrattle-public-site-qa/results.json
