@@ -90,9 +90,10 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         const report = await page.locator('#out').textContent();
         return report.includes(escaped + ':') && report.includes('[excluded]') && !report.includes('\u202e');
       });
-      await check('fileLabelsEscapeBidi', async () =>
-        (await page.locator('#file').textContent()).includes(escaped)
-        && !(await page.locator('#file').textContent()).includes('\u202e'));
+      await check('fileLabelsEscapeBidi', async () => {
+        const labels = (await page.locator('#file option').allTextContents()).join('');
+        return labels.includes(escaped) && !labels.includes('\u202e');
+      });
       await check('copyReport', async () => {
         await click('#copy');
         await page.waitForFunction(() => Boolean(window.copiedText));
