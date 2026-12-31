@@ -980,6 +980,13 @@ function convert(cachedResult = null) {
   if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
+  const ignored = state.result.ignored_files ?? [];
+  const excluded = $('excluded-report');
+  if (excluded) {
+    excluded.hidden = ignored.length === 0;
+    excluded.textContent = ignored.length ? `Excluded (${ignored.length})` : '';
+    excluded.onclick = () => { $('tab-report')?.click(); showOutput(); };
+  }
   restoreProblem();
   renderProblemsAndReadiness();
   const menu = $('generated');
@@ -999,7 +1006,7 @@ function convert(cachedResult = null) {
   render(state.files[state.current] ?? '', bad, changed);
   [...$('file').options].forEach((o) => {
     const n = problems.filter((e) => e.file === o.value).length;
-    o.textContent = n ? `${o.value}  (${n} ✗)` : o.value;
+    o.textContent = n ? `${escapeDisplayPath(o.value)}  (${n} ✗)` : escapeDisplayPath(o.value);
   });
   renderFileBar();
 }
