@@ -1442,8 +1442,8 @@ fn strip_profiles(manifest: &str) -> String {
 
 /// Keep target predicates symbolic. A junction is all when its identity is
 /// true, any when false. No host cfg values enter CLI or WASM decisions.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum CfgExpr {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CfgExpr {
     Const(bool),
     Atom(String),
     Not(Box<Self>),
@@ -1493,7 +1493,7 @@ impl CfgExpr {
     }
 
     fn atoms<'a>(&'a self, keys: &mut Vec<&'a str>) {
-        if keys.len() > 8 {
+        if keys.len() > 64 {
             return;
         }
         match self {
@@ -1508,10 +1508,13 @@ impl CfgExpr {
         }
     }
 
-    fn eval(&self, keys: &[&str], bits: usize) -> bool {
+    fn eval(&self, keys: &[&str], bits: u64) -> bool {
         match self {
             Self::Const(b) => *b,
-            Self::Atom(key) => bits & (1 << keys.iter().position(|k| k == key).unwrap()) != 0,
+            Self::Atom(key) => keys
+                .iter()
+                .position(|k| k == key)
+                .is_some_and(|position| bits & (1 << position) != 0),
             Self::Not(inner) => !inner.eval(keys, bits),
             Self::Junction(true, terms) => terms.iter().all(|term| term.eval(keys, bits)),
             Self::Junction(false, terms) => terms.iter().any(|term| term.eval(keys, bits)),
@@ -1524,134 +1527,278 @@ impl CfgExpr {
         let mut keys = Vec::new();
         self.atoms(&mut keys);
         other.atoms(&mut keys);
-        if keys.len() > 8 {
-            return self == other;
+        if keys.len() > 64 {
+            return false;
         }
-        // Each mask represents one single-valued target property. All bits
-        // clear is valid: a target may have a value absent from these guards.
-        let mut groups = [0usize; 7];
+        let same_guard = self == other;
+        // Project the target families and OS onto just the atoms in these
+        // guards. Pick at most one OS, including an unmentioned OS (None).
+        let (mut unix, mut windows, mut wasm) = (0, 0, 0);
+        let mut os_choices = vec![(0, ANY_PLATFORM)];
+        let mut free = Vec::new();
+        let mut groups = [0u64; 5];
         for (i, key) in keys.iter().enumerate() {
+            let bit = 1 << i;
             let group = match key.split_once('=') {
-                None if matches!(*key, "unix" | "windows") => 0,
-                Some(("target_os", _)) => 1,
-                Some(("target_arch", _)) => 2,
-                Some(("target_env", _)) => 3,
-                Some(("target_endian", _)) => 4,
-                Some(("target_pointer_width", _)) => 5,
-                Some(("target_vendor", _)) => 6,
-                _ => continue,
+                None if *key == "unix" => {
+                    unix = bit;
+                    continue;
+                }
+                None if *key == "windows" => {
+                    windows = bit;
+                    continue;
+                }
+                Some(("target_family", "wasm")) => {
+                    wasm = bit;
+                    continue;
+                }
+                Some(("target_os", os)) => {
+                    os_choices.push((bit, os_platforms(os)));
+                    continue;
+                }
+                Some(("target_arch", _)) => Some(0),
+                Some(("target_env", _)) => Some(1),
+                Some(("target_endian", _)) => Some(2),
+                Some(("target_pointer_width", _)) => Some(3),
+                Some(("target_vendor", _)) => Some(4),
+                _ => None,
             };
-            groups[group] |= 1 << i;
+            if let Some(group) = group {
+                groups[group] |= bit;
+            }
+            free.push(bit);
+        }
+        let wide = free.len() > 8;
+        if wide && !same_guard {
+            return false;
+        }
+        let assignment_count = if wide {
+            free.len() + 2
+        } else {
+            1 << free.len()
+        };
+        let mut families = [
+            (NEITHER, 0),
+            (UNIX, unix),
+            (WINDOWS, windows),
+            (WASM, wasm),
+            (UNIX_WASM, unix | wasm),
+            (WINDOWS_WASM, windows | wasm),
+        ];
+        // Avoid evaluating the same projected family assignment repeatedly.
+        for i in 0..families.len() {
+            let (mask, bits) = families[i];
+            if let Some((prior_mask, _)) =
+                families[..i].iter_mut().find(|(_, prior)| *prior == bits)
+            {
+                *prior_mask |= mask;
+                families[i].0 = 0;
+            }
         }
         let (mut both, mut left_only, mut right_only) = (false, false, false);
-        for bits in 0usize..1 << keys.len() {
+        for assignment in 0..assignment_count {
+            // For identical wide guards, look for a concrete witness rather
+            // than treating syntactic equality as proof of satisfiability.
+            let bits = if !wide {
+                free.iter().enumerate().fold(0, |bits, (i, bit)| {
+                    if assignment & (1 << i) == 0 {
+                        bits
+                    } else {
+                        bits | bit
+                    }
+                })
+            } else if let Some(bit) = assignment.checked_sub(1).and_then(|i| free.get(i)) {
+                *bit
+            } else if assignment == 0 {
+                0
+            } else {
+                free.iter().fold(0, |bits, bit| bits | bit)
+            };
             if groups.iter().any(|mask| (bits & mask).count_ones() > 1) {
                 continue;
             }
-            match (self.eval(&keys, bits), other.eval(&keys, bits)) {
-                (true, true) => both = true,
-                (true, false) => left_only = true,
-                (false, true) => right_only = true,
-                _ => {}
-            }
-            if left_only && right_only {
-                return false;
+            for &(os_bit, platforms) in &os_choices {
+                for (platform, family_bit) in families {
+                    if platforms & platform == 0 {
+                        continue;
+                    }
+                    let bits = bits | os_bit | family_bit;
+                    match (self.eval(&keys, bits), other.eval(&keys, bits)) {
+                        (true, true) => {
+                            if same_guard {
+                                return true;
+                            }
+                            both = true;
+                        }
+                        (true, false) => left_only = true,
+                        (false, true) => right_only = true,
+                        _ => {}
+                    }
+                    if left_only && right_only {
+                        return false;
+                    }
+                }
             }
         }
         both
     }
 
-    // Only consume the cfg grammar. Unknown predicates fall back to an
-    // opaque key, so unsupported syntax cannot turn into an unconditional mod.
-    fn parse(tokens: &mut &[&str]) -> Option<Self> {
-        let name = *tokens.split_off_first()?;
-        if take_token(tokens, "(") {
-            let mut terms = Vec::new();
-            while !take_token(tokens, ")") {
-                terms.push(Self::parse(tokens)?);
-                if !take_token(tokens, ",") {
-                    if !take_token(tokens, ")") {
-                        return None;
-                    }
-                    break;
-                }
-            }
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        use syn::{LitBool, LitStr, Token, parenthesized};
+        if input.peek(LitBool) {
+            return Ok(Self::Const(input.parse::<LitBool>()?.value));
+        }
+        let name = input.parse::<syn::Ident>()?.to_string();
+        let name = name.strip_prefix("r#").unwrap_or(&name);
+        if input.peek(syn::token::Paren) {
+            let body;
+            parenthesized!(body in input);
+            let terms = body
+                .parse_terminated(Self::parse, Token![,])?
+                .into_iter()
+                .collect::<Vec<_>>();
             return match name {
-                "all" | "any" => Some(Self::junction(name == "all", terms)),
-                "not" if terms.len() == 1 => Some(terms.pop()?.negate()),
-                _ => None,
+                "all" | "any" => Ok(Self::junction(name == "all", terms)),
+                "not" if terms.len() == 1 => Ok(terms.into_iter().next().unwrap().negate()),
+                "not" => Err(body.error("`not(...)` requires exactly one predicate")),
+                _ => Err(body.error("expected `all(...)`, `any(...)`, or `not(...)`")),
             };
         }
-        if take_token(tokens, "=") {
-            let value = tokens.split_off_first()?;
-            return Some(Self::Atom(format!("{name}={value}")));
+        if input.peek(Token![=]) {
+            input.parse::<Token![=]>()?;
+            let literal = input.parse::<LitStr>()?;
+            if !literal.suffix().is_empty() {
+                return Err(syn::Error::new(
+                    literal.span(),
+                    "expected an unsuffixed string literal",
+                ));
+            }
+            return Ok(Self::key_value(name, &literal.value()));
         }
-        Some(match name {
-            "true" => Self::Const(true),
-            "false" => Self::Const(false),
-            _ => Self::Atom(name.to_owned()),
-        })
+        Ok(Self::Atom(name.to_owned()))
     }
 
-    fn guard(source: &str, attr: &syn::Attribute) -> Self {
-        let mut text = &source[attr.bracket_token.span.join().byte_range()];
-        let mut tokens = Vec::new();
-        for token in rustc_lexer::tokenize(text) {
-            let (part, rest) = text.split_at(token.len);
-            text = rest;
-            if !matches!(
-                token.kind,
-                rustc_lexer::TokenKind::Whitespace
-                    | rustc_lexer::TokenKind::LineComment
-                    | rustc_lexer::TokenKind::BlockComment { .. }
-            ) {
-                tokens.push(part);
-            }
+    fn key_value(name: &str, value: &str) -> Self {
+        if name == "target_family" && matches!(value, "unix" | "windows") {
+            return Self::Atom(value.to_owned());
         }
-        if let ["[", "cfg", "(", body @ .., ")", "]"] = tokens.as_slice() {
-            let mut rest = body;
-            if let Some(expr) = Self::parse(&mut rest)
-                && matches!(rest, [] | [","])
+        Self::Atom(format!("{name}={value}"))
+    }
+
+    pub(crate) fn module_guard(source: &str, attr: &syn::Attribute) -> syn::Result<Self> {
+        // Common platform predicates need no nested token buffer. Restrict
+        // this path to plain words and strings and parse all other forms below.
+        if let syn::Meta::List(list) = &attr.meta
+            && let syn::MacroDelimiter::Paren(paren) = &list.delimiter
+            && let Some(args) = source.get(paren.span.join().byte_range())
+            && let Some(args) = args.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
+        {
+            let predicate = args.trim_ascii();
+            if matches!(predicate, "unix" | "windows" | "test") {
+                return Ok(Self::Atom(predicate.to_owned()));
+            }
+            if let Some((name, value)) = predicate.split_once('=')
+                && let name = name.trim_ascii()
+                && matches!(name, "target_family" | "target_os")
+                && let Some(value) = value
+                    .trim_ascii()
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             {
-                return expr;
+                return Ok(Self::key_value(name, value));
             }
         }
-        Self::Atom(tokens.join("\0"))
+        Self::guard(attr)
+    }
+
+    pub(crate) fn guard(attr: &syn::Attribute) -> syn::Result<Self> {
+        if !matches!(&attr.meta, syn::Meta::List(list) if matches!(list.delimiter, syn::MacroDelimiter::Paren(_)))
+        {
+            return Err(syn::Error::new(
+                attr.pound_token.span,
+                "expected `#[cfg(predicate)]`",
+            ));
+        }
+        attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+            let mut terms = input
+                .parse_terminated(Self::parse, syn::Token![,])?
+                .into_iter();
+            match (terms.next(), terms.next()) {
+                (Some(expr), None) => Ok(expr),
+                _ => Err(input.error("`cfg(...)` requires exactly one predicate")),
+            }
+        })
     }
 }
 
-fn take_token(tokens: &mut &[&str], expected: &str) -> bool {
-    if tokens.first() == Some(&expected) {
-        *tokens = &tokens[1..];
-        true
-    } else {
-        false
+const NEITHER: u8 = 1;
+const UNIX: u8 = 2;
+const WINDOWS: u8 = 4;
+const WASM: u8 = 8;
+const UNIX_WASM: u8 = 16;
+const WINDOWS_WASM: u8 = 32;
+const ANY_PLATFORM: u8 = NEITHER | UNIX | WINDOWS | WASM | UNIX_WASM | WINDOWS_WASM;
+
+// Verified with rustc --print cfg across the built-in target list. Each bit is
+// a possible combination of unix, windows, and wasm family membership.
+fn os_platforms(os: &str) -> u8 {
+    match os {
+        "aix" | "android" | "cygwin" | "dragonfly" | "espidf" | "freebsd" | "fuchsia" | "haiku"
+        | "hurd" | "illumos" | "ios" | "l4re" | "lynxos178" | "macos" | "managarm" | "netbsd"
+        | "nto" | "nuttx" | "openbsd" | "qnx" | "redox" | "rtems" | "solaris" | "tvos"
+        | "visionos" | "vita" | "vxworks" | "watchos" => UNIX,
+        "windows" => WINDOWS,
+        "amdhsa" | "cuda" | "helenos" | "hermit" | "hyperlight" | "motor" | "ps3" | "psp"
+        | "psx" | "qtee" | "qurt" | "solid_asp3" | "teeos" | "trusty" | "uefi" | "vexos"
+        | "xous" | "zkvm" => NEITHER,
+        "emscripten" => UNIX_WASM,
+        "wasi" => WASM,
+        "linux" => UNIX | UNIX_WASM,
+        "none" | "unknown" => NEITHER | WASM,
+        "horizon" => NEITHER | UNIX,
+        _ => ANY_PLATFORM,
     }
 }
 
 /// Track names per lexical module independently of the file a path loads.
-#[derive(Default)]
-pub(crate) struct ModuleScope(std::collections::HashMap<String, Vec<CfgExpr>>);
+pub(crate) struct ModuleScope {
+    parent: CfgExpr,
+    declared: std::collections::HashMap<String, Vec<CfgExpr>>,
+}
+
+impl Default for ModuleScope {
+    fn default() -> Self {
+        Self::under(CfgExpr::Const(true))
+    }
+}
 
 impl ModuleScope {
-    pub(crate) fn duplicate(&mut self, source: &str, module: &syn::ItemMod, name: &str) -> bool {
-        // cfg_attr selects attributes (e.g. path), not a separate name scope.
-        let guards = module
-            .attrs
-            .iter()
-            .filter(|a| a.path().is_ident("cfg"))
-            .map(|a| CfgExpr::guard(source, a))
-            .collect();
-        let guard = CfgExpr::junction(true, guards);
-        // A guard conflicts with itself exactly when it has a live assignment.
-        if guard != CfgExpr::Const(true) && !guard.conflicts(&guard) {
+    pub(crate) fn under(parent: CfgExpr) -> Self {
+        Self {
+            parent,
+            declared: Default::default(),
+        }
+    }
+
+    pub(crate) fn guard(&self, mut predicates: Vec<CfgExpr>) -> CfgExpr {
+        if self.parent != CfgExpr::Const(true) {
+            predicates.push(self.parent.clone());
+        }
+        CfgExpr::junction(true, predicates)
+    }
+
+    pub(crate) fn duplicate(&mut self, name: &str, guard: &CfgExpr) -> bool {
+        if *guard == CfgExpr::Const(false) {
             return false;
         }
-        let previous = self.0.entry(name.to_owned()).or_default();
+        let previous = self.declared.entry(name.to_owned()).or_default();
         // Implication is directional: a third declaration can imply a
         // previously rejected guard without implying the first declaration.
         let duplicate = previous.iter().any(|prior| guard.conflicts(prior));
-        previous.push(guard);
+        previous.push(guard.clone());
         duplicate
     }
 }

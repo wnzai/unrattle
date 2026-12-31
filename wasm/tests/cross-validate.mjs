@@ -67,7 +67,7 @@ function writeTree(dir, files) {
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-xval-ci-'));
-const sharedTarget = path.join(tmp, 'cargo-target');
+const sharedTarget = process.env.CARGO_TARGET_DIR || path.join(tmp, 'cargo-target');
 const scenariosDir = path.join(tmp, 'scenarios');
 fs.mkdirSync(scenariosDir, { recursive: true });
 
@@ -128,6 +128,26 @@ try {
       ? { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' }
       : { expectWrite: { strict: true, checked: true }, unblockedModules: true, cargoModes: ['strict'] });
   }
+  const cfgMatrix = fs.readFileSync(new URL('../../tests/fixtures/module-cfg-matrix.txt', import.meta.url), 'utf8');
+  for (const [i, row] of cfgMatrix.trimEnd().split(/\r?\n/).entries()) {
+    const [expected, source] = row.split('\t');
+    if (expected === '!') {
+      addDir('malformed_module_cfg_' + i, {
+        'src/lib.rs': 'mod child;',
+        'src/child.rs': '// header\r\nmod 普通 {} ' + source + ' /*\x1b\u202e*/\n pub(crate) mod x {}\nmod x {}',
+      }, { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4013',
+        cfgErrorFile: 'src/child.rs' });
+    } else {
+      addDir('platform_module_cfg_' + i, { 'src/lib.rs': source, 'src/x.rs': '' }, expected === '+'
+        ? { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' }
+        : { expectWrite: { strict: true, checked: true }, unblockedModules: true });
+    }
+  }
+  addDir('malformed_unicode_module_cfg', {
+    'src/lib.rs': '#[path = "普通\u202e.rs"] mod child;',
+    'src/普通\u202e.rs': '// header\r\nmod 普通 {} #[cfg(not())] /*\x1b\u202e*/\n pub(crate) mod x {}\nmod x {}',
+  }, { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4013',
+    cfgErrorFile: 'src/普通\\u{202E}.rs' });
   addDir('shared_module_distinct_scopes', {
     'src/lib.rs': 'pub mod a; pub mod b;',
     'src/a.rs': '#[path = "x.rs"] pub mod x;',
@@ -607,7 +627,8 @@ try {
       const out = path.join(tmp, `out-${runs}`);
       const args = ['convert', tc.input, '--out', out, ...(mode === 'strict' ? [] : [`--${mode}`])];
       const run = spawnSync(cli, args, { encoding: 'utf8' });
-      const result = JSON.parse(bindings.migrate(files, directory, pkgName, bazel, mode));
+      const wasmJson = bindings.migrate(files, directory, pkgName, bazel, mode);
+      const result = JSON.parse(wasmJson);
       result.report = withSkippedFiles(result.report, skipped);
       const problems = [];
 
@@ -616,10 +637,19 @@ try {
         problems.push('inactive or mutually exclusive declarations blocked compilation');
       }
       if (tc.rule) {
-        const blocked = tc.rule === 'UR4012';
+        const blocked = tc.rule === 'UR4012' || tc.rule === 'UR4013';
         if (result.readiness.ready_to_compile !== !blocked
             || !result.entries.some(e => e.code === tc.rule && e.label === (blocked ? 'rejected' : 'retained'))) {
           problems.push('incorrect module readiness or disposition for ' + tc.rule);
+        }
+      }
+      if (tc.cfgErrorFile) {
+        const blockers = result.entries.filter(entry => entry.severity === 'blocker');
+        const [entry] = blockers;
+        if (blockers.length !== 1 || entry.code !== 'UR4013' || entry.file !== tc.cfgErrorFile
+            || entry.line !== 2 || entry.col !== 11 || !entry.snippet?.includes('\\u{1B}\\u{202E}')
+            || !entry.suggestion?.includes('#[cfg(any(unix, windows))]')) {
+          problems.push('incorrect malformed cfg location, snippet, or repair');
         }
       }
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
@@ -667,11 +697,17 @@ try {
       if ((jsonRun.status === 0) !== result.write) {
         problems.push(`--json exit ${jsonRun.status} vs write ${result.write}`);
       } else {
-        const cliJson = JSON.parse(jsonRun.stdout);
-        if (JSON.stringify(cliJson.entries) !== JSON.stringify(result.entries)) {
+        // Compare the original JSON fields, including escaping and key order.
+        // The CLI and WASM wrap these shared fields in different envelopes.
+        const rawField = (json, field, next) => {
+          const prefix = ',"' + field + '":';
+          const end = next ? json.lastIndexOf(',"' + next + '":') : json.trimEnd().length - 1;
+          return json.slice(json.indexOf(prefix) + prefix.length, end);
+        };
+        if (rawField(jsonRun.stdout, 'entries') !== rawField(wasmJson, 'entries', 'output_targets')) {
           problems.push('--json entries differ from WASM');
         }
-        if (JSON.stringify(cliJson.readiness) !== JSON.stringify(result.readiness)) {
+        if (rawField(jsonRun.stdout, 'readiness', 'files') !== rawField(wasmJson, 'readiness')) {
           problems.push('--json readiness differs from WASM');
         }
       }
