@@ -11,6 +11,9 @@ for (const [locale, marker] of Object.entries(expected)) {
     if (!TEXT[locale]?.[key]?.includes('{0}')) throw new Error(`Missing diagnostic label ${key}: ${locale}`);
   }
   if (!TEXT[locale]?.draftModified?.includes(marker)) throw new Error(`draftModified locale mismatch: ${locale}`);
+  const omit = TEXT[locale]?.folderMayOmit;
+  if (!omit?.includes('250') || !omit.includes('ZIP') || !omit.includes('CLI')) throw new Error(`Missing folderMayOmit warning: ${locale}`);
+  if (locale !== 'en' && omit === TEXT.en.folderMayOmit) throw new Error(`Untranslated folderMayOmit: ${locale}`);
 }
 console.log('messages: draftModified translations verified');
 

@@ -3425,3 +3425,143 @@ fn unsafe_conditional_inline_path_blocks_migration_at_attribute() {
     assert!(json.contains("relative directory"), "{json}");
     assert!(!out.exists());
 }
+
+/// Escapes a string the way the CLI's JSON writer does for these inputs.
+fn json_str(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn convert_json(input: &Path, out: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["convert"])
+        .arg(input)
+        .arg("--out")
+        .arg(out)
+        .arg("--json")
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn json_rejected_symlink_prints_error_object_on_stdout() {
+    let temp = Scratch::new();
+    let input = temp.0.join("linked");
+    fs::create_dir_all(input.join("src")).unwrap();
+    fs::write(
+        input.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(input.join("stray.rt"), "const X: u8 = 1;\n").unwrap();
+    std::os::unix::fs::symlink(
+        fixture("samples/strings/src/main.rt"),
+        input.join("src/link.rt"),
+    )
+    .unwrap();
+    let out = temp.0.join("out");
+    let result = convert_json(&input, &out);
+    assert_eq!(result.status.code(), Some(2));
+    let message = format!(
+        "{}: {}:1: symlinks are not supported; replace this entry with a regular file and retry",
+        input.display(),
+        input.join("src/link.rt").display()
+    );
+    let expected = format!(
+        "{{\"status\":\"error\",\"exit_code\":2,\"code\":\"symlink\",\"message\":{},\"path\":\"src/link.rt\",\"ignored_files\":[{{\"path\":\"stray.rt\",\"reason\":\"outside the selected source root\"}}]}}\n",
+        json_str(&message)
+    );
+    assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap(),
+        format!("unrattle: {message}\n")
+    );
+    assert!(!out.exists());
+
+    // Without --json, stdout stays empty and stderr is unchanged.
+    let plain = migrate(&input, &out, None);
+    assert_eq!(plain.status.code(), Some(2));
+    assert!(plain.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(plain.stderr).unwrap(),
+        format!("unrattle: {message}\n")
+    );
+}
+
+#[test]
+fn json_rejected_deep_path_prints_error_object_on_stdout() {
+    let temp = Scratch::new();
+    let input = temp.0.join("deep");
+    // src/ + 255 x d/ + deep.rt is 257 segments from the selected root.
+    let deep = (0..255).fold(input.join("src"), |p, _| p.join("d"));
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(
+        input.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main() {}\n",
+    )
+    .unwrap();
+    fs::write(deep.join("deep.rt"), "const X: u8 = 1;\n").unwrap();
+    let out = temp.0.join("out");
+    let result = convert_json(&input, &out);
+    assert_eq!(result.status.code(), Some(2));
+    let rel = format!("src/{}deep.rt", "d/".repeat(255));
+    let message = format!(
+        "{}: {}:1: path exceeds maximum depth (256); move the source closer to the selected root and retry",
+        input.display(),
+        deep.join("deep.rt").display()
+    );
+    let expected = format!(
+        "{{\"status\":\"error\",\"exit_code\":2,\"code\":\"path_depth\",\"message\":{},\"path\":{},\"ignored_files\":[]}}\n",
+        json_str(&message),
+        json_str(&rel)
+    );
+    assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap(),
+        format!("unrattle: {message}\n")
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn json_input_and_usage_errors_print_error_object_on_stdout() {
+    let temp = Scratch::new();
+    let missing = temp.0.join("missing");
+    let result = convert_json(&missing, &temp.0.join("out"));
+    assert_eq!(result.status.code(), Some(2));
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        stdout.starts_with("{\"status\":\"error\",\"exit_code\":2,\"code\":\"error\",\"message\":")
+            && stdout.ends_with(",\"path\":null,\"ignored_files\":[]}\n")
+            && stdout.contains(&format!(
+                "\"message\":{}",
+                json_str(&format!("{}: ", missing.display())).trim_end_matches('"')
+            ))
+            && stdout.lines().count() == 1,
+        "{stdout}"
+    );
+    let usage = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .args(["convert", "--bogus", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(usage.status.code(), Some(2));
+    let stdout = String::from_utf8(usage.stdout).unwrap();
+    assert!(
+        stdout.starts_with(
+            "{\"status\":\"error\",\"exit_code\":2,\"code\":\"usage\",\"message\":\"unknown option --bogus\\nUsage: unrattle"
+        ) && stdout.ends_with(",\"path\":null,\"ignored_files\":[]}\n")
+            && stdout.lines().count() == 1,
+        "{stdout}"
+    );
+}

@@ -80,23 +80,88 @@ Exit status:
 Example:
   unrattle new hello && unrattle convert hello --run";
 
-/// A failure that is not a conversion blocker: bad arguments, missing input, or I/O.
+/// A failure that is not a conversion blocker: bad arguments, missing or
+/// rejected input, or I/O. It exits with code 2. With `--json`, stdout also
+/// gets one JSON object built from these fields (see `print_failure_json`).
 #[derive(Debug)]
-struct Failure(String);
+struct Failure {
+    /// Human-readable text, printed to stderr as `unrattle: <message>`.
+    message: String,
+    /// Stable machine-readable reason, such as `symlink` or `path_depth`.
+    code: &'static str,
+    /// The rejected entry, relative to the selected input, when known.
+    path: Option<String>,
+    /// Files the conversion would have ignored, when the input was walked.
+    ignored_files: Vec<project::IgnoredFile>,
+}
+
+/// Builds a generic failure (code `error`). Named like the type so existing
+/// `Failure(message)` call sites and `map_err(Failure)` keep working.
+#[allow(non_snake_case)]
+fn Failure(message: String) -> Failure {
+    Failure {
+        message,
+        code: "error",
+        path: None,
+        ignored_files: Vec::new(),
+    }
+}
+
+impl Failure {
+    fn rejected(code: &'static str, path: &str, message: String) -> Self {
+        Failure {
+            code,
+            path: Some(project::escape_display_path(path)),
+            ..Failure(message)
+        }
+    }
+}
 
 fn main() -> ExitCode {
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        Err(Failure(error)) => {
-            eprintln!("unrattle: {error}");
+        Err(failure) => {
+            eprintln!("unrattle: {}", failure.message);
+            if env::args_os().skip(1).any(|arg| arg == "--json") {
+                print_failure_json(&failure);
+            }
             ExitCode::from(2)
         }
     }
 }
 
+/// `{"status":"error","exit_code":2,"code":…,"message":…,"path":…|null,"ignored_files":[{"path","reason"}…]}`
+fn print_failure_json(failure: &Failure) {
+    let mut json = String::from("{\"status\":\"error\",\"exit_code\":2,\"code\":");
+    push_json_quoted(&mut json, failure.code);
+    json.push_str(",\"message\":");
+    push_json_quoted(&mut json, &failure.message);
+    json.push_str(",\"path\":");
+    match &failure.path {
+        Some(path) => push_json_quoted(&mut json, path),
+        None => json.push_str("null"),
+    }
+    json.push_str(",\"ignored_files\":[");
+    for (idx, item) in failure.ignored_files.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        json.push_str("{\"path\":");
+        push_json_quoted(&mut json, &item.path);
+        json.push_str(",\"reason\":");
+        push_json_quoted(&mut json, &item.reason);
+        json.push('}');
+    }
+    json.push_str("]}");
+    println!("{json}");
+}
+
 fn usage(problem: impl std::fmt::Display) -> Failure {
-    Failure(format!("{problem}\n{USAGE}"))
+    Failure {
+        code: "usage",
+        ..Failure(format!("{problem}\n{USAGE}"))
+    }
 }
 
 fn run() -> Result<bool, Failure> {
@@ -258,41 +323,77 @@ fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<
     eprintln!("If a toolchain override is active, use cargo +stable {cmd} in that directory.");
 }
 
-fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
+/// An entry that makes a local input unconvertible (exit code 2).
+struct Rejection {
+    code: &'static str,
+    /// Path relative to the selected root, `/`-separated.
+    path: String,
+    message: String,
+}
+
+/// Lists source files under `root`. The first symlink, over-deep path or
+/// non-regular source entry is recorded in `rejection` and skipped, and the
+/// walk continues so the caller can still report which files would be ignored.
+fn collect(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<PathBuf>,
+    rejection: &mut Option<Rejection>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         let kind = entry.file_type()?;
         let name = entry.file_name();
+        let mut reject = |code, message: String| {
+            if rejection.is_none() {
+                *rejection = Some(Rejection {
+                    code,
+                    path: slash(path.strip_prefix(root).unwrap_or(&path)),
+                    message,
+                });
+            }
+        };
         if path
             .strip_prefix(root)
             .is_ok_and(|p| p.components().count() > project::MAX_PATH_DEPTH)
         {
-            return Err(io::Error::other(format!(
-                "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
-                path.display(),
-                project::MAX_PATH_DEPTH
-            )));
+            reject(
+                "path_depth",
+                format!(
+                    "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
+                    path.display(),
+                    project::MAX_PATH_DEPTH
+                ),
+            );
+            continue;
         }
         if name.to_string_lossy().starts_with('.') || name == "target" {
             continue;
         }
         if kind.is_symlink() {
-            return Err(io::Error::other(format!(
-                "{}:1: symlinks are not supported; replace this entry with a regular file and retry",
-                path.display()
-            )));
+            reject(
+                "symlink",
+                format!(
+                    "{}:1: symlinks are not supported; replace this entry with a regular file and retry",
+                    path.display()
+                ),
+            );
         } else if kind.is_dir() {
-            collect(root, &path, files)?;
+            collect(root, &path, files, rejection)?;
         } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
             || (name == "BUILD.bazel" && dir != root)
         {
             // Follow a symlink to a file, but never into a directory, so walks cannot loop.
             if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
-                return Err(io::Error::other(format!(
-                    "{}:1: expected a regular source file (broken symlink or non-regular entry); fix or remove the symlink or replace it with a regular file",
-                    path.display()
-                )));
+                reject(
+                    "not_regular_file",
+                    format!(
+                        "{}:1: expected a regular source file (broken symlink or non-regular entry); fix or remove the symlink or replace it with a regular file",
+                        path.display()
+                    ),
+                );
+                continue;
             }
             files.push(path);
         }
@@ -304,13 +405,16 @@ fn read_source(path: &Path) -> Result<String, project::SourceError> {
     project::decode_source(fs::read(path).map_err(|error| error.to_string())?)
 }
 
-fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
+/// Reads a local file or directory. A rejected directory entry is returned
+/// beside the remaining input so the caller can report ignored files too.
+fn local(input: &Path, out: &Path) -> Result<(Input, Option<Failure>), Failure> {
     let kind =
         fs::metadata(input).map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     let mut paths = Vec::new();
+    let mut rejection = None;
     if kind.is_dir() {
         check_output_outside(input, out)?;
-        collect(input, input, &mut paths)
+        collect(input, input, &mut paths, &mut rejection)
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
         paths.push(input.to_path_buf());
@@ -370,15 +474,25 @@ fn local(input: &Path, out: &Path) -> Result<Input, Failure> {
     } else {
         project::package_name(input.file_stem().and_then(|n| n.to_str()))
     };
-    Ok(Input {
-        directory: kind.is_dir(),
-        files,
-        build_bazel: kind
-            .is_dir()
-            .then(|| fs::read_to_string(input.join("BUILD.bazel")).ok())
-            .flatten(),
-        package,
-    })
+    let rejected = rejection.map(|r| {
+        Failure::rejected(
+            r.code,
+            &r.path,
+            format!("{}: {}", input.display(), r.message),
+        )
+    });
+    Ok((
+        Input {
+            directory: kind.is_dir(),
+            files,
+            build_bazel: kind
+                .is_dir()
+                .then(|| fs::read_to_string(input.join("BUILD.bazel")).ok())
+                .flatten(),
+            package,
+        },
+        rejected,
+    ))
 }
 
 fn single(name: &str, text: Vec<u8>) -> Input {
@@ -508,7 +622,15 @@ fn migrate(
     let data = if let Some(url) = remote_file_url {
         single(source.to_str().unwrap(), github::download_file(url)?)
     } else {
-        local(input, &out)?
+        match local(input, &out)? {
+            (data, None) => data,
+            (data, Some(mut failure)) => {
+                // Nothing is written, but tell scripts which other files the
+                // conversion would have left out.
+                failure.ignored_files = project::migrate(data, mode).ignored_files;
+                return Err(failure);
+            }
+        }
     };
     migrate_single_input(data, &out, mode, action, opts)
 }
@@ -1221,9 +1343,13 @@ fn migrate_archive_with_opts<R: Read + Seek>(
             continue;
         }
         if entry.is_symlink {
-            return Err(Failure(format!(
-                "ZIP entry '{stripped}' is a symlink, which is not supported; replace it with a regular file and re-pack the archive"
-            )));
+            return Err(Failure::rejected(
+                "symlink",
+                stripped,
+                format!(
+                    "ZIP entry '{stripped}' is a symlink, which is not supported; replace it with a regular file and re-pack the archive"
+                ),
+            ));
         }
         all_regular.insert(stripped.to_owned(), idx);
         let rel = if let Some(sub) = &subdir_prefix {
@@ -2094,22 +2220,22 @@ mod archive_tests {
             path,
             io::Error::new(io::ErrorKind::PermissionDenied, "permission denied"),
         );
-        assert!(err.0.contains("/tmp/ro-output"), "{}", err.0);
+        assert!(err.message.contains("/tmp/ro-output"), "{}", err.message);
         assert!(
-            err.0
+            err.message
                 .contains("check directory permissions or choose a writable --out path"),
             "{}",
-            err.0
+            err.message
         );
         let rofs = out_io_failure(
             path,
             io::Error::new(io::ErrorKind::ReadOnlyFilesystem, "read-only"),
         );
         assert!(
-            rofs.0
+            rofs.message
                 .contains("check directory permissions or choose a writable --out path"),
             "{}",
-            rofs.0
+            rofs.message
         );
     }
 
@@ -2120,32 +2246,36 @@ mod archive_tests {
             path,
             io::Error::new(io::ErrorKind::StorageFull, "no space left on device"),
         );
-        assert!(err.0.contains("/tmp/full-disk-output"), "{}", err.0);
         assert!(
-            err.0
-                .contains("free disk space or choose a --out path on another filesystem")
-                && err.0.contains("no partial output was kept"),
+            err.message.contains("/tmp/full-disk-output"),
             "{}",
-            err.0
+            err.message
+        );
+        assert!(
+            err.message
+                .contains("free disk space or choose a --out path on another filesystem")
+                && err.message.contains("no partial output was kept"),
+            "{}",
+            err.message
         );
         #[cfg(unix)]
         {
             let raw = out_io_failure(path, io::Error::from_raw_os_error(28));
             assert!(
-                raw.0
+                raw.message
                     .contains("free disk space or choose a --out path on another filesystem"),
                 "{}",
-                raw.0
+                raw.message
             );
         }
         #[cfg(windows)]
         {
             let raw = out_io_failure(path, io::Error::from_raw_os_error(112));
             assert!(
-                raw.0
+                raw.message
                     .contains("free disk space or choose a --out path on another filesystem"),
                 "{}",
-                raw.0
+                raw.message
             );
         }
     }
@@ -2467,11 +2597,11 @@ mod archive_tests {
         server.join().unwrap();
 
         assert!(
-            err.0.contains("HTTP 429")
-                && err.0.contains("retry after 60s")
-                && err.0.contains("GITHUB_TOKEN"),
+            err.message.contains("HTTP 429")
+                && err.message.contains("retry after 60s")
+                && err.message.contains("GITHUB_TOKEN"),
             "{}",
-            err.0
+            err.message
         );
         assert!(
             !out.exists(),

@@ -891,7 +891,7 @@ fn run_check_action(offline_flag: bool, json: bool) -> Result<bool, Failure> {
     }
     let fetched = match fetch_latest_stable(MANUAL_CONNECT_TIMEOUT_SECS, MANUAL_MAX_TIME_SECS) {
         Ok(info) => info,
-        Err(Failure(msg)) => {
+        Err(Failure { message: msg, .. }) => {
             if json {
                 println!(
                     "{{\"current\":{},\"status\":\"error\",\"error\":{},\"update_available\":false,\"releases_url\":{}}}",
@@ -1004,7 +1004,7 @@ pub fn run_doctor_command(args: &[OsString]) -> Result<bool, Failure> {
                     CheckOutcome::NoStableRelease => ("no_stable_release", None, None, None),
                 }
             }
-            Err(Failure(msg)) => ("error", None, None, Some(msg)),
+            Err(Failure { message: msg, .. }) => ("error", None, None, Some(msg)),
         }
     };
 
