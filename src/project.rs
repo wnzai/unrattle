@@ -2771,8 +2771,12 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         col,
                         steps,
                         name,
+                        cfg_gated,
                         ..
                     } => {
+                        if *cfg_gated {
+                            continue;
+                        }
                         let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, false) else {
                             continue;
                         };
@@ -2973,6 +2977,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     steps,
                     name,
                     display_path,
+                    declaration,
+                    cfg_gated,
                 } => {
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, false) else {
                         continue;
@@ -2984,6 +2990,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         kind_is_dir && count_path_get(&destinations, &file_mod).is_some();
                     let has_dir_mod =
                         kind_is_dir && count_path_get(&destinations, &dir_mod).is_some();
+                    // A conditional module need not exist on this target. Only
+                    // add a Unicode path when resolution is unambiguous.
+                    if cfg_gated && has_file_mod == has_dir_mod {
+                        continue;
+                    }
                     let found = has_file_mod || has_dir_mod;
                     if !found {
                         let shown = display_path.join("::");
@@ -3046,7 +3057,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         } else {
                             dir_mod.clone()
                         };
-                        if !had_cycle_at.contains(&(line, col))
+                        if !cfg_gated
+                            && !had_cycle_at.contains(&(line, col))
                             && !path_set_insert(&mut loaded_mod_targets, chosen.clone())
                         {
                             let chosen_s = slash(&chosen);
@@ -3098,7 +3110,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     );
                                 if let Some(rel_path) = rel_str {
                                     non_ascii_mod_paths.push((
-                                        display_path,
+                                        declaration,
                                         rel_path.clone(),
                                         converted.findings.len(),
                                     ));
@@ -3411,7 +3423,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         {
             match convert::insert_mod_path_attrs(
                 &converted.rust,
-                &non_ascii_mod_paths,
+                non_ascii_mod_paths,
                 &mut converted.output_lines,
                 &mut converted.findings,
             ) {

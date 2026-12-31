@@ -230,6 +230,22 @@ try {
     }, { expectWrite: { strict: false, checked: false }, pathError: true });
   }
 
+  addDir('conditional_unicode_after_edits', {
+    'src/lib.rt': '\uFEFF#![dialect(Rust)]\r\npub fn seven(x:u8) -> u8 requires { x ≡ 7 } { x }\r\n/// Unix\r\n#[cfg(unix)] pub mod 数学;\r\n#[cfg(not(unix))] pub mod 数学;\r\n#[cfg(any())] mod 缺少;\r\n',
+    'src/数学.rt': 'pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+
+  for (const [name, body] of Object.entries({
+    no_semi: 'return 0',
+    name: 'const OK: u8 = 0; return OK;',
+    parens: '(0u8)',
+    early: 'if std::env::args().len() > 1 { return 7; } return /* 雪 */ ((0));',
+  })) {
+    addDir('numeric_tail_' + name, {
+      'src/main.rt': '#![dialect(Rust)]\nfn main() -> u8 { ' + body + ' }\n',
+    }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
+  }
+
   addDir('unicode_mod_combo', {
     'BUILD.bazel': 'program_test(name = "unicode_mod_combo", deps = ["//library/core", "//library/std"])\n',
     'src/main.rt': '\u{feff}#![dialect(Rust)]\r\nmod 数学;\r\nmod sub;\r\nfn main() -> u8 {\r\n    if 数学::计算(3, 4) + sub::ten() == 17 { return 0; }\r\n    1\r\n}\r\n',

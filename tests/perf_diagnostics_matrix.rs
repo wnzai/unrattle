@@ -132,7 +132,14 @@ fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     }
     for args in [
         &["check", "--offline"][..],
-        &["clippy", "--offline", "--", "-D", "warnings"],
+        &[
+            "clippy",
+            "--offline",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
     ] {
         if !lint && args[0] == "clippy" {
             continue;
@@ -466,4 +473,83 @@ fn rustc_target_cfgs_confirm_cross_key_rules() {
             );
         }
     }
+}
+
+#[test]
+fn conditional_unicode_paths_and_numeric_main_keep_exact_locations() {
+    let root = "\u{feff}#![dialect(Rust)]\r\n\
+                fn main() -> u8 { if std::env::args().len() > 1 { return 7; } return /* 雪 */ ((0)) }\r\n\
+                /// Unix\r\n#[cfg(unix)]\r\npub mod 数学;\r\n\
+                #[cfg(not(unix))]\r\npub mod 数学;\r\n\
+                #[cfg(any())] mod 缺少;\r\n";
+    let result = migrate(
+        project(vec![
+            SourceFile {
+                path: "src/main.rt".into(),
+                text: Ok(root.into()),
+            },
+            SourceFile {
+                path: "src/数学.rt".into(),
+                text: Ok("pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }".into()),
+            },
+        ]),
+        Mode::Strict,
+    );
+    assert!(result.write, "{}", result.report);
+    let rust = &result
+        .files
+        .iter()
+        .find(|(p, _)| p.ends_with("main.rs"))
+        .unwrap()
+        .1;
+    assert!(rust.contains("return 7;"));
+    assert!(rust.contains("/* 雪 */ 0"));
+    assert_eq!(rust.matches("#[path = \"数学.rs\"]").count(), 2);
+    let mut lines = Vec::new();
+    for entry in result.entries.iter().filter(|e| e.code == "UR4004") {
+        let (path, line) = entry.output.as_ref().unwrap();
+        assert_eq!(path, "main.rs");
+        assert!(
+            rust.lines()
+                .nth(line - 1)
+                .unwrap()
+                .contains("UnRattle: added")
+        );
+        lines.push((entry.line.unwrap(), *line));
+    }
+    assert_eq!(lines, [(5, 6), (7, 11)]);
+    verify_generated(result, true);
+}
+
+#[test]
+fn inline_module_conversion_scales_with_source_size() {
+    // No cfg attributes. A full-source search for each child item makes the
+    // padded comment disproportionately expensive as the module grows.
+    fn best(items: usize) -> std::time::Duration {
+        let mut src = String::from("#![dialect(Rust)]\npub mod inner {\n");
+        for i in 0..items {
+            src.push_str(&format!(
+                "// {:256}\npub fn f{i}() -> u32 {{ {i} }}\n",
+                "雪"
+            ));
+        }
+        src.push('}');
+        (0..3)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                let out = unrattle::convert::convert(&src, true, true, Mode::Strict);
+                let elapsed = start.elapsed();
+                assert!(out.rust.ends_with('}'));
+                elapsed
+            })
+            .min()
+            .unwrap()
+    }
+    // Eight times the input, with headroom for scheduler noise on CI.
+    let small = best(256);
+    let large = best(2048);
+    assert!(
+        large < small * 24,
+        "256 items {small:?}, 2048 items {large:?}"
+    );
 }
