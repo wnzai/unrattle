@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import init, { migrate } from './pkg/unrattle_wasm.js';
-import { github, local, safePath } from './import.js';
+import { github, local, safePath, withSkippedFiles } from './import.js';
 import { zip } from './zip.js';
-import { MiB, relevant } from './archive.js';
+import { MiB, relevant, isIgnoredPath } from './archive.js';
 
 function safeArchiveRoot(name) {
   const cleaned = String(name ?? '')
@@ -28,12 +28,12 @@ function disk(source) {
     if (stat.isSymbolicLink()) throw Error('Symlinks are unsupported');
     if (stat.isDirectory()) {
       for (const name of fs.readdirSync(file).sort()) {
-        if (!name.startsWith('.') && name !== 'target')
+        if (!isIgnoredPath(name))
           visit(path.join(file, name), relative ? relative + '/' + name : name);
       }
-    } else if (stat.isFile() && (!relative || relevant(relative))) {
+    } else if (stat.isFile()) {
       const name = relative ? dirPrefix + relative : path.basename(file);
-      if (stat.size > 16 * MiB) throw Error('Input too large');
+      if (relevant(relative) && stat.size > 16 * MiB) throw Error('Input too large');
       items.push([name, { size: stat.size, arrayBuffer: async () => (await fs.openAsBlob(file)).arrayBuffer() }]);
     }
   }
@@ -47,7 +47,7 @@ const data = await (source.startsWith('https://') ? github(source) : disk(source
 await init({ module_or_path: fs.readFileSync(new URL('./pkg/unrattle_wasm_bg.wasm', import.meta.url)) });
 const result = JSON.parse(migrate(Object.entries(data.files).flat(), data.directory, data.name, data.build ?? undefined, 'strict'));
 const root = `${safeArchiveRoot(data.name)}-rs`;
-const files = [[`${root}/MIGRATION.md`, result.report]];
+const files = [[`${root}/MIGRATION.md`, withSkippedFiles(result.report, data.importSummary?.skippedPaths)]];
 if (result.write) {
   files.push(
     [`${root}/Cargo.toml`, result.manifest],

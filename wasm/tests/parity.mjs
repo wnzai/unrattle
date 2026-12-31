@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { local, withSkippedFiles } from '../../site/playground/import.js';
 import { discoverPathTargets } from '../../site/playground/archive.js';
 
 const [pkg, cli, ...inputs] = process.argv.slice(2);
@@ -50,6 +51,11 @@ for (const input of inputs) {
   const directory = fs.statSync(input).isDirectory();
   const rel = directory ? walk(input) : [path.basename(input)];
   if (directory) discoverPathExtras(input, rel);
+  // Use the actual folder importer so an extension or path-rule divergence
+  // fails parity even when the core receives identical source text.
+  const skipped = directory ? (await local(walk(input, input, [], true).map(file => [
+    'project/' + file.split(path.sep).join('/'), fs.readFileSync(path.join(input, file)),
+  ]))).importSummary.skippedPaths : [];
   rel.sort();
   const files = rel.flatMap((r) => [r.split(path.sep).join('/'), fs.readFileSync(directory ? path.join(input, r) : input, 'utf8')]);
   const bazel = directory && fs.existsSync(path.join(input, 'BUILD.bazel')) ? fs.readFileSync(path.join(input, 'BUILD.bazel'), 'utf8') : undefined;
@@ -61,6 +67,7 @@ for (const input of inputs) {
     const args = ['convert', input, '--out', out, ...(mode === 'strict' ? [] : [`--${mode}`])];
     const run = spawnSync(cli, args, { encoding: 'utf8' });
     const result = JSON.parse(bindings.migrate(files, directory, pkgName, bazel, mode));
+    result.report = withSkippedFiles(result.report, skipped);
     const problems = [];
     if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
     if (result.write) {
@@ -103,6 +110,8 @@ for (const input of inputs) {
       problems.push(`--json wrote unexpected stderr: ${jsonRun.stderr.slice(0, 120)}`);
     } else {
       const cliJson = JSON.parse(jsonRun.stdout);
+      const actual = cliJson.ignored_files.filter(item => item.reason === 'non-source').map(item => item.path);
+      if (JSON.stringify(actual.sort()) !== JSON.stringify([...skipped].sort())) problems.push('skipped paths differ');
       if (JSON.stringify(cliJson.entries) !== JSON.stringify(result.entries)) {
         problems.push('--json entries differ from WASM');
       }

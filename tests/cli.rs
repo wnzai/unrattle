@@ -103,6 +103,12 @@ fn preserves_plain_functions_comments_and_literals() {
     success(cargo(&project, "check", &[]));
 }
 
+// Generated projects use panic=abort. Capturing Output cannot prevent macOS
+// ReportCrash from opening a dialog for each intentional contract violation.
+fn skip_abort_examples() -> bool {
+    cfg!(target_os = "macos") && std::env::var_os("GITHUB_ACTIONS").is_none()
+}
+
 #[test]
 fn strict_rejects_contracts_checked_assertions_execute_in_release() {
     let temp = Scratch::new();
@@ -128,6 +134,9 @@ fn strict_rejects_contracts_checked_assertions_execute_in_release() {
         .join("target/release")
         .join(format!("contracts{}", std::env::consts::EXE_SUFFIX));
     success(Command::new(&exe).current_dir(&project).output().unwrap());
+    if skip_abort_examples() {
+        return;
+    }
     for (arg, clause) in [("pre", "requires"), ("post", "ensures")] {
         let failed = Command::new(&exe)
             .current_dir(&project)
@@ -277,11 +286,21 @@ fn upstream_corpus() {
     for name in &names {
         let project = temp.0.join(name);
         success(migrate(&programs.join(name), &project, None));
+        // Keep compilation coverage on local macOS without launching the
+        // corpus. GitHub-hosted runners exercise all upstream outputs.
+        if skip_abort_examples() {
+            success(cargo(&project, "check", &["--quiet"]));
+            continue;
+        }
         let run = cargo(&project, "run", &["--quiet"]);
         let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
         // Six upstream programs end in a deliberate panic; only stdout is compared.
         let expected = fs::read_to_string(programs.join(name).join("expected.txt")).unwrap();
         assert_eq!(stdout, expected, "{name} output differs from upstream");
+    }
+    if skip_abort_examples() {
+        eprintln!("Official corpus compiled. Runtime checks run on GitHub Actions.");
+        return;
     }
     eprintln!(
         "Official corpus: {} first programs matched upstream output, 2 single files blocked.",
@@ -459,6 +478,57 @@ fn excluded_deep_and_bidi_paths_are_reported_and_escaped() {
     assert!(
         report.contains("bad\\u{202E}.rt") && !report.contains('\u{202e}'),
         "{report}"
+    );
+}
+
+#[test]
+fn directory_reports_non_sources_after_path_resolution() {
+    let temp = Scratch::new();
+    let input = temp.0.join("p");
+    fs::create_dir_all(input.join("src")).unwrap();
+    fs::write(
+        input.join("src/main.rt"),
+        "#![dialect(Rust)]\nfn main(){}\n",
+    )
+    .unwrap();
+    fs::write(
+        input.join("src/helper.rs"),
+        "#[path = \"module.inc\"] mod child;",
+    )
+    .unwrap();
+    fs::write(input.join("src/module.inc"), "pub fn child() {}").unwrap();
+    fs::write(input.join("BUILD.bazel"), "").unwrap();
+    let skipped = ["notes.txt", "src/a.RT", "src/b.rt.txt", "src/util．rt"];
+    for path in skipped {
+        fs::write(input.join(path), [0xff]).unwrap();
+    }
+    let out = temp.0.join("out");
+    let result = convert_json(&input, &out);
+    assert!(result.status.success());
+    let json = String::from_utf8(result.stdout).unwrap();
+    let report = fs::read_to_string(out.join("MIGRATION.md")).unwrap();
+    for path in skipped {
+        assert!(
+            json.contains(&format!(r#"{{"path":"{path}","reason":"non-source"}}"#)),
+            "{json}"
+        );
+        assert!(report.contains(path));
+    }
+    assert!(!json.contains(r#""path":"src/module.inc","reason":"non-source""#));
+    let human = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("convert")
+        .arg(input)
+        .arg("--out")
+        .arg(temp.0.join("human"))
+        .output()
+        .unwrap();
+    assert!(human.status.success());
+    let stderr = String::from_utf8(human.stderr).unwrap();
+    assert!(
+        stderr.lines().any(|line| line.contains("4 non-source")
+            && line.contains("util．rt")
+            && line.contains("rename")),
+        "{stderr}"
     );
 }
 

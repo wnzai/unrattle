@@ -10,6 +10,12 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.28] - 2026-12-31
+
+### Fixed
+
+- Directory conversion now lists skipped non-source files in MIGRATION.md and JSON `ignored_files`. The CLI suggests renaming files intended as source to use a lowercase ASCII extension.
+
 ## [0.6.27] - 2026-12-31
 
 ### Fixed

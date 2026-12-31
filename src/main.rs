@@ -341,6 +341,7 @@ fn collect(
     root: &Path,
     files: &mut Vec<PathBuf>,
     rejection: &mut Option<Rejection>,
+    skipped: &mut BTreeSet<PathBuf>,
 ) -> io::Result<()> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -401,6 +402,8 @@ fn collect(
                     continue;
                 }
                 files.push(path);
+            } else if kind.is_file() && !(name == "BUILD.bazel" && dir == root) {
+                skipped.insert(path.strip_prefix(root).unwrap().to_owned());
             }
         }
         // Visit subdirectories in read_dir order, like the recursive walk did.
@@ -415,14 +418,18 @@ fn read_source(path: &Path) -> Result<String, project::SourceError> {
 
 /// Reads a local file or directory. A rejected directory entry is returned
 /// beside the remaining input so the caller can report ignored files too.
-fn local(input: &Path, out: &Path) -> Result<(Input, Option<Failure>), Failure> {
+fn local(
+    input: &Path,
+    out: &Path,
+    skipped: &mut BTreeSet<PathBuf>,
+) -> Result<(Input, Option<Failure>), Failure> {
     let kind =
         fs::metadata(input).map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     let mut paths = Vec::new();
     let mut rejection = None;
     if kind.is_dir() {
         check_output_outside(input, out)?;
-        collect(input, &mut paths, &mut rejection)
+        collect(input, &mut paths, &mut rejection, skipped)
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
         paths.push(input.to_path_buf());
@@ -462,6 +469,7 @@ fn local(input: &Path, out: &Path) -> Result<(Input, Option<Failure>), Failure> 
             for rel in extra {
                 let full = input.join(&rel);
                 if fs::metadata(&full).is_ok_and(|meta| meta.is_file()) {
+                    skipped.remove(&rel);
                     let text = read_source(&full);
                     files.push(SourceFile { text, path: rel });
                     added = true;
@@ -627,20 +635,21 @@ fn migrate(
         }
         out
     };
+    let mut skipped = BTreeSet::new();
     let data = if let Some(url) = remote_file_url {
         single(source.to_str().unwrap(), github::download_file(url)?)
     } else {
-        match local(input, &out)? {
+        match local(input, &out, &mut skipped)? {
             (data, None) => data,
             (data, Some(mut failure)) => {
                 // Nothing is written, but tell scripts which other files the
                 // conversion would have left out.
-                failure.ignored_files = project::migrate(data, mode).ignored_files;
+                failure.ignored_files = migrate_with_skips(data, mode, skipped).ignored_files;
                 return Err(failure);
             }
         }
     };
-    migrate_single_input(data, &out, mode, action, opts)
+    migrate_single_input(data, &out, mode, action, opts, skipped)
 }
 
 fn print_convert_json(
@@ -707,15 +716,50 @@ fn print_convert_json(
     println!("{json}");
 }
 
+fn migrate_with_skips(data: Input, mode: Mode, skipped: BTreeSet<PathBuf>) -> project::Migration {
+    let mut migration = project::migrate(data, mode);
+    if !skipped.is_empty() {
+        migration
+            .report
+            .push_str("\n## Skipped non-source files\n\n");
+        for file in skipped {
+            let path = project::escape_display_path(&slash(&file));
+            migration
+                .report
+                .push_str(&format!("    {path}: non-source\n"));
+            migration.ignored_files.push(project::IgnoredFile {
+                path,
+                reason: "non-source".into(),
+            });
+        }
+    }
+    migration
+}
+
 fn migrate_single_input(
     data: Input,
     out: &Path,
     mode: Mode,
     action: Option<&str>,
     opts: ConvertOpts,
+    skipped: BTreeSet<PathBuf>,
 ) -> Result<bool, Failure> {
-    let migration = project::migrate(data, mode);
+    let count = skipped.len();
+    let migration = migrate_with_skips(data, mode, skipped);
     if !opts.json && !opts.quiet {
+        if count > 0 {
+            let sample = migration
+                .ignored_files
+                .iter()
+                .rev()
+                .take(count)
+                .map(|item| item.path.as_str())
+                .collect::<Vec<_>>();
+            eprintln!(
+                "{count} non-source file(s) skipped [{}]. If intended as source, rename to end in .rt or .rs (lowercase, ASCII dot).",
+                sample.join(", ")
+            );
+        }
         for line in migration
             .report
             .lines()
@@ -1495,7 +1539,7 @@ fn migrate_source_tree<S: SourceTree>(
         let package = project::package_name(Some(default_name));
         let empty = BTreeSet::new();
         let data = build_crate_input_from_source(source, &all_paths, "", package, &empty)?;
-        return migrate_single_input(data, out, mode, action, opts);
+        return migrate_single_input(data, out, mode, action, opts, BTreeSet::new());
     }
 
     // Multi-crate repository / directory batch conversion.

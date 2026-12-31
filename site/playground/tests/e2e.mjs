@@ -424,7 +424,10 @@ try {
   fs.rmSync(zipPath);
   const cliOut = path.join(download, 'cli');
   const fixture = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../tests/fixtures/official/first_programs/word_frequency');
-  spawnSync(cli, ['convert', fixture, '--out', cliOut]);
+  // The sample picker provides only src/. expected.txt is used below to check stdout.
+  const bundled = path.join(download, 'word_frequency');
+  fs.cpSync(path.join(fixture, 'src'), path.join(bundled, 'src'), { recursive: true });
+  spawnSync(cli, ['convert', bundled, '--out', cliOut]);
   const diff = spawnSync('diff', ['-r', path.join(unpacked, 'word_frequency-rs'), cliOut], { encoding: 'utf8' });
   check(diff.status === 0, `zip contents equal the CLI's output directory ${diff.stdout}`);
 

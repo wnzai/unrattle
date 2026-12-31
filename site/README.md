@@ -15,7 +15,9 @@ site_output=$(mktemp -d)
 mkdir -p "$site_output/demo" "$site_output/assets"
 sh scripts/build-wasm.sh
 cp -R site/playground "$site_output/"
-node site/playground/pack.mjs tests/fixtures/official/first_programs/word_frequency "$site_output/playground/pkg/word_frequency-rs.zip"
+mkdir -p "$site_output/word_frequency"
+cp -R tests/fixtures/official/first_programs/word_frequency/src "$site_output/word_frequency/"
+node site/playground/pack.mjs "$site_output/word_frequency" "$site_output/playground/pkg/word_frequency-rs.zip"
 cp site/home.css site/home.js site/stage.js site/language.js site/index.html site/favicon.svg site/favicon.ico site/apple-touch-icon.png "$site_output/"
 cp demo/index.html "$site_output/demo/"
 cp docs/assets/hero-*.webp docs/assets/playground-demo.gif docs/assets/playground*.png docs/assets/social-preview.svg docs/assets/social-preview.png \
