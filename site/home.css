@@ -370,6 +370,7 @@ footer a:hover{color:var(--ink)}
 .playground-note a span + span{display:none}
 @media(max-width:600px){
   main :is(p,caption) a{display:inline-flex;align-items:center;vertical-align:middle;min-width:44px;min-height:44px;max-width:100%;white-space:normal}
+  main .hero-limits a{display:flex;width:fit-content}
   .playground-note{display:flex;align-items:center;justify-content:space-between;margin:.2rem 0;font-size:0}
   .playground-note a{justify-content:center;font-size:.78rem}
   .playground-note a span:first-child{display:none}

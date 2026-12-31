@@ -54,7 +54,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await page.goto(new URL(`${path}?lang=${lang}`, root).href);
         if (name === 'playground') await page.waitForSelector('#version:not(:empty)');
         await page.waitForFunction(lang => document.documentElement.lang === lang, lang);
-        const metrics = await page.evaluate(({ name, width }) => {
+        const measurePage = ({ name, width }) => {
           const canvas = document.createElement('canvas');
           canvas.width = canvas.height = 1;
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -103,7 +103,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           const outlined = query(name === 'home'
             ? '.btn, .star-btn, #lang, .copy, .scenes button'
             : 'button:enabled:not(.tabs button, .sjb-step, .entry-jump), select, #url');
-          const boundaries = measure(outlined, el => {
+          const boundaries = measure(outlined.filter(el => !el.matches('.report-jump') || parseFloat(getComputedStyle(el).borderTopWidth) > 0), el => {
             const style = getComputedStyle(el);
             const bg = background(el.parentElement);
             return [over(rgba(style.borderTopColor), background(el)), bg, 4.5];
@@ -130,7 +130,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             lowText: contrast.filter(item => item.ratio < item.threshold),
             lowBoundaries: boundaries.filter(item => item.ratio < item.threshold),
           };
-        }, { name, width });
+        };
+        const metrics = await page.evaluate(measurePage, { name, width });
         // WebKit injects an inline style during screenshots, triggering the site CSP.
         if (screenshots && state === 'fresh' && engine === 'chromium' && ((lang === 'en' && width !== 320) || (lang === 'ja' && width === 320))) {
           await page.screenshot({ caret: 'initial', path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
@@ -151,6 +152,21 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             target.left < 0 || target.right > innerWidth };
         }, { name, width });
         if (smallSkip) metrics.undersized.push('.skip');
+        if (name === 'playground' && state === 'fresh' && width <= 390 && phase !== 'before') {
+          await page.selectOption('#example', 'rejected/platform_cfg');
+          await page.tap('#tab-report');
+          const jump = page.locator('.report-jump', { hasText: 'src/storage.rs:2:5' });
+          await jump.waitFor();
+          // Borderless links still participate in text contrast and target geometry.
+          const report = await page.evaluate(measurePage, { name, width });
+          for (const key of ['undersized', 'clipped', 'lowText', 'lowBoundaries']) metrics[key].push(...report[key]);
+          metrics.minText = Math.min(metrics.minText, report.minText);
+          metrics.minBoundary = Math.min(metrics.minBoundary, report.minBoundary);
+          metrics.overflow = Math.max(metrics.overflow, report.overflow);
+          await page.keyboard.press('Tab');
+          await jump.focus();
+          assert.ok(await jump.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) >= 2));
+        }
         results.push({ engine, name, width, height, theme, lang, state, ...metrics, focus, errors });
         await context.close();
       }

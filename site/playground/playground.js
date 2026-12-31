@@ -588,7 +588,7 @@ function renderSourceJumpBar() {
     ? `<span class="sjb-nav"><button type="button" id="sjb-prev" class="sjb-step" aria-label="${escape(t().prevDiagnostic || 'Previous diagnostic')}">‹</button><span class="sjb-pos">${seqIdx + 1}/${seq.length}</span><button type="button" id="sjb-next" class="sjb-step" aria-label="${escape(t().nextDiagnostic || 'Next diagnostic')}">›</button></span>`
     : '';
   bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
-  bar.innerHTML = `<div class="sjb-main" tabindex="-1"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.innerHTML = `<div class="sjb-main" tabindex="-1"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back" aria-label="${escape(t().backToDiagnostics || 'Diagnostics')}">←<span>${escape(t().backToDiagnostics || 'Diagnostics')}</span></button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
   bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {

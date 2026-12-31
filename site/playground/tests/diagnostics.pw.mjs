@@ -238,6 +238,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await location.focus();
       await page.keyboard.press('Enter');
       await verifyJump('src/storage.rs', 2, 5);
+      assert.ok(await page.locator('.sjb-actions').evaluate(el => el.offsetHeight <= 48));      assert.ok(await page.locator('.editor').evaluate(el => el.clientHeight >= 160));
       await screenshot('cfg');
       const edited = (await page.inputValue('#input')).replace('not(unix, windows)', 'not(unix)');
       await page.fill('#input', edited);
