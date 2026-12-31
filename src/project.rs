@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
+use unicode_normalization::UnicodeNormalization;
 
 /// One input file, relative to the input directory (or the file name for a
 /// single-file input). `text` is `Err` with a reason when it could not be read
@@ -1311,21 +1312,6 @@ fn count_path_get(sorted: &[(PathBuf, usize)], key: &Path) -> Option<usize> {
         .map(|idx| sorted[idx].1)
 }
 
-fn count_str_inc(sorted: &mut Vec<(String, usize)>, key: String) {
-    match sorted.binary_search_by(|(s, _)| s.as_str().cmp(key.as_str())) {
-        Ok(idx) => sorted[idx].1 += 1,
-        Err(pos) => sorted.insert(pos, (key, 1)),
-    }
-}
-
-#[inline]
-fn count_str_get(sorted: &[(String, usize)], key: &str) -> Option<usize> {
-    sorted
-        .binary_search_by(|(s, _)| s.as_str().cmp(key))
-        .ok()
-        .map(|idx| sorted[idx].1)
-}
-
 fn build_path_counts(mut items: Vec<PathBuf>) -> Vec<(PathBuf, usize)> {
     sort_by_stable(&mut items, PathBuf::cmp);
     let mut out: Vec<(PathBuf, usize)> = Vec::with_capacity(items.len());
@@ -1341,27 +1327,39 @@ fn build_path_counts(mut items: Vec<PathBuf>) -> Vec<(PathBuf, usize)> {
     out
 }
 
-fn build_str_counts(mut items: Vec<String>) -> Vec<(String, usize)> {
-    sort_by_stable(&mut items, String::cmp);
-    let mut out: Vec<(String, usize)> = Vec::with_capacity(items.len());
-    for item in items {
-        if let Some(last) = out.last_mut()
-            && last.0 == item
-        {
-            last.1 += 1;
-        } else {
-            out.push((item, 1));
-        }
-    }
-    out
-}
-
+// Match the Playground's NFC-then-lowercase key without changing the paths
+// used for module resolution, output or diagnostics.
 fn lower_path_key(s: &str) -> String {
     if s.is_ascii() {
         s.to_ascii_lowercase()
     } else {
-        s.to_lowercase()
+        s.nfc().collect::<String>().to_lowercase()
     }
+}
+
+#[derive(Clone, Copy)]
+enum PathCollision {
+    Case,
+    Unicode,
+}
+
+fn destination_collisions(destinations: &[(PathBuf, usize)]) -> BTreeMap<String, PathCollision> {
+    let mut first: BTreeMap<String, &Path> = BTreeMap::new();
+    let mut collisions = BTreeMap::new();
+    for (path, _) in destinations {
+        let raw = slash_cow(path);
+        let key = lower_path_key(&raw);
+        if let Some(previous) = first.get(&key) {
+            if raw.to_lowercase() != slash_cow(previous).to_lowercase() {
+                collisions.insert(key, PathCollision::Unicode);
+            } else {
+                collisions.entry(key).or_insert(PathCollision::Case);
+            }
+        } else {
+            first.insert(key, path);
+        }
+    }
+    collisions
 }
 
 fn has_root(sorted_files: &[PathBuf], dir: &Path) -> bool {
@@ -2001,12 +1999,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let has_conventional_root = kind_is_dir && has_root(&file_paths, base);
 
     let mut raw_destinations: Vec<PathBuf> = Vec::new();
-    let mut raw_destinations_ci: Vec<String> = Vec::new();
     let mut rs_relatives: Vec<PathBuf> = Vec::new();
     let mut has_rt_source = false;
     if kind_is_dir {
         raw_destinations.reserve(file_paths.len());
-        raw_destinations_ci.reserve(file_paths.len());
         for file in &file_paths {
             if matches!(extension(file), Some("rt" | "rs"))
                 && let Ok(relative) = file.strip_prefix(base)
@@ -2017,13 +2013,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     rs_relatives.push(relative.to_path_buf());
                 }
                 let dest = relative.with_extension("rs");
-                raw_destinations_ci.push(lower_path_key(&slash_cow(&dest)));
                 raw_destinations.push(dest);
             }
         }
     }
     let mut destinations = build_path_counts(raw_destinations);
-    let mut destinations_ci = build_str_counts(raw_destinations_ci);
     sort_by_stable(&mut rs_relatives, PathBuf::cmp);
     rs_relatives.dedup();
 
@@ -2389,7 +2383,6 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 if let Some(pos) = extra_files.iter().position(|(k, _, _)| k == &norm) {
                     let (_, display, source) = extra_files.remove(pos);
                     path_set_insert(&mut rs_relatives, norm.clone());
-                    count_str_inc(&mut destinations_ci, lower_path_key(&slash_cow(&norm)));
                     count_path_inc(&mut destinations, norm.clone());
                     path_set_insert(&mut path_loaded, norm.clone());
                     let (mut converted, source_text) = match source {
@@ -2659,6 +2652,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             .get(index)
             .is_some_and(|(path, _)| path.starts_with(dir))
     };
+    let collisions = destination_collisions(&destinations);
     for (item, node_id) in pending.into_iter().zip(node_ids) {
         let PendingFile {
             display,
@@ -3127,22 +3121,34 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     "Rename or remove one of the colliding `.rt`/`.rs` inputs that both emit `src/{target_slash}`."
                 )),
             );
-        } else if count_str_get(&destinations_ci, &lower_path_key(&target_slash))
-            .is_some_and(|count| count > 1)
-        {
+        } else if let Some(collision) = collisions.get(&lower_path_key(&slash_cow(&target))) {
             let target_code = md_code_span(&format!("src/{target_slash}"));
+            let (message, fix) = match collision {
+                PathCollision::Unicode => (
+                    format!(
+                        "Unicode-colliding sources map to src/{target_slash}; their Unicode spellings differ but they look the same apart from possible letter case."
+                    ),
+                    format!(
+                        "Rename or remove one of the inputs targeting {target_code} so each output path is unique after Unicode NFC normalization and lowercasing."
+                    ),
+                ),
+                PathCollision::Case => (
+                    format!(
+                        "case-colliding sources map to src/{target_slash}; files differing only by letter case overwrite each other on macOS and Windows."
+                    ),
+                    format!(
+                        "Rename or remove one of the case-colliding inputs targeting {target_code} so every output path is unique regardless of letter case."
+                    ),
+                ),
+            };
             push_finding(
                 &mut converted.findings,
                 1,
                 Some(1),
                 Disposition::Rejected,
                 "UR4007",
-                format!(
-                    "case-colliding sources map to src/{target_slash}; files differing only by letter case overwrite each other on macOS and Windows."
-                ),
-                Some(format!(
-                    "Rename or remove one of the case-colliding inputs targeting {target_code} so every output path is unique regardless of letter case."
-                )),
+                message,
+                Some(fix),
             );
         }
         if !non_ascii_mod_paths.is_empty()

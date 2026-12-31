@@ -2493,6 +2493,70 @@ mod archive_tests {
     }
 
     #[test]
+    fn unicode_collisions_block_archive_and_tree_before_writing() {
+        let tmp = TempDirGuard::new("unrattle-unicode-collision").unwrap();
+        let source = b"#![dialect(Rust)]\nfn main() {}\n";
+        for (index, (first, second, message)) in [
+            ("中文é.rt", "中文e\u{301}.rt", "Unicode-colliding"),
+            ("中文É.rt", "中文e\u{301}.rt", "Unicode-colliding"),
+            ("中文E\u{301}.rt", "中文e\u{301}.rt", "case-colliding"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let paths = [
+                "src/main.rt".to_owned(),
+                format!("src/{first}"),
+                format!("src/{second}"),
+            ];
+            let files = paths
+                .iter()
+                .map(|path| (path.clone(), source.to_vec()))
+                .collect();
+            let out = tmp.0.join("out");
+            assert!(
+                !migrate_fetched_tree(
+                    github::FetchedTree { files },
+                    "repo",
+                    &out,
+                    Mode::Strict,
+                    None
+                )
+                .unwrap()
+            );
+            assert!(!out.exists());
+
+            let entries: Vec<_> = paths
+                .iter()
+                .map(|path| (path.as_str(), source.as_slice()))
+                .collect();
+            let bytes = zip_read::make_stored_zip(&entries);
+            let mut archive = ZipArchive::open(Cursor::new(bytes), Limits::default()).unwrap();
+            assert!(
+                !migrate_archive(&mut archive, None, "repo", &out, Mode::Strict, None).unwrap()
+            );
+            assert!(!out.exists());
+            let audit = tmp.0.join(format!("audit-{index}"));
+            assert!(
+                migrate_archive(&mut archive, None, "repo", &audit, Mode::Audit, None).unwrap()
+            );
+            let report = fs::read_to_string(audit.join("MIGRATION.md")).unwrap();
+            for path in &paths[1..] {
+                assert!(report.contains(&format!("{path}:1:1")), "{report}");
+            }
+            assert_eq!(
+                report
+                    .lines()
+                    .filter(|line| line.contains(message) && line.contains("[rejected]"))
+                    .count(),
+                2,
+                "{report}"
+            );
+            assert_eq!(report.matches("Rename or remove").count(), 2, "{report}");
+        }
+    }
+
+    #[test]
     fn archive_with_case_colliding_sources_blocks_without_overwriting() {
         let zip_bytes = zip_read::make_stored_zip(&[
             (
