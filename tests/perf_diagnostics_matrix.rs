@@ -224,6 +224,11 @@ fn duplicate_modules_block_only_matching_names_and_guards_in_one_scope() {
 #[test]
 fn module_guards_normalize_without_assuming_the_host_target() {
     for root in [
+        "#[cfg(unix)] mod x; #[cfg(windows)] mod x;",
+        "#[cfg(all(unix, windows))] mod x; #[cfg(unix)] mod x;",
+        "#[cfg(feature = \"a\")] mod x; #[cfg(feature = \"b\")] mod x;",
+        "#[cfg(target_os=\"linux\")] mod x; #[cfg(target_os=\"macos\")] mod x;",
+        "#[cfg(all(target_os=\"linux\",target_os=\"macos\"))] mod x; mod x;",
         "#[cfg(any())] mod x; #[cfg(any())] mod x;",
         "#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;",
         "#[cfg(not(all()))] mod x; #[cfg(not(all()))] mod x;",
@@ -241,7 +246,14 @@ fn module_guards_normalize_without_assuming_the_host_target() {
         verify_generated(result, false);
     }
     for root in [
+        "#[cfg_attr(unix, path = \"x.rs\")] mod x; mod x;",
+        "#[cfg(unix)] mod x; mod x;",
+        "#[cfg(unix)] mod x; #[cfg(any(unix, windows))] mod x;",
+        "#[cfg(all(unix, any(unix, windows)))] mod x; #[cfg(unix)] mod x;",
+        "#[cfg(not(any(unix, windows)))] mod x; #[cfg(all(not(unix), not(windows)))] mod x;",
         "mod x; #[cfg(all())] mod x;",
+        "#[cfg(any(a,b,c,d,e,f,g,h,i))] mod x; #[cfg(any(i,h,g,f,e,d,c,b,a))] mod x;",
+        "#[cfg(windows)] mod x; #[cfg(unix)] mod x; #[cfg(all(unix,test))] mod x;",
         "mod x; #[cfg(true)] mod x;",
         "mod x; #[cfg(any(unix,not(unix)))] mod x;",
         "#[cfg(unix)] mod x; #[cfg(all(unix))] mod x;",
@@ -261,6 +273,50 @@ fn module_guards_normalize_without_assuming_the_host_target() {
                 .iter()
                 .any(|e| e.code == "UR4012" && e.severity() == "blocker"),
             "{root}"
+        );
+    }
+}
+
+#[test]
+fn module_guards_keep_all_prior_declarations_and_bound_the_truth_table() {
+    // The second declaration implies the first. Only the third implies neither
+    // the first nor its negation, but the second implies the third.
+    let result = modules(
+        "#[cfg(a)] mod x;\n#[cfg(all(a,b))] mod x;\n#[cfg(b)] mod x;",
+        Mode::Checked,
+    );
+    let blocked: Vec<_> = result
+        .entries
+        .iter()
+        .filter(|e| e.code == "UR4012")
+        .map(|e| e.line)
+        .collect();
+    assert_eq!(blocked, [Some(2), Some(3)]);
+    for key in [
+        "target_os",
+        "target_arch",
+        "target_env",
+        "target_endian",
+        "target_pointer_width",
+        "target_vendor",
+    ] {
+        let source = format!(r#"#[cfg(all({key}="a", {key}="b"))] mod x; mod x;"#);
+        assert!(
+            !modules(&source, Mode::Checked)
+                .entries
+                .iter()
+                .any(|e| e.code == "UR4012"),
+            "{key}"
+        );
+    }
+    for (atoms, duplicate) in [("a,b,c,d,e,f,g,h", true), ("a,b,c,d,e,f,g,h,i", false)] {
+        let source = format!("#[cfg(a)] mod x; #[cfg(any({atoms}))] mod x;");
+        assert_eq!(
+            modules(&source, Mode::Checked)
+                .entries
+                .iter()
+                .any(|e| e.code == "UR4012"),
+            duplicate
         );
     }
 }

@@ -104,6 +104,16 @@ try {
     'src/x.rs': '',
   }, { expectWrite: { strict: false, checked: false }, rule: 'UR4012' });
   for (const [name, source, blocked] of [
+    ['cfg_attr_path', '#[cfg_attr(unix, path = "x.rs")] mod x; mod x;', true],
+    ['unconditional', '#[cfg(unix)] mod x; mod x;', true],
+    ['broader_any', '#[cfg(unix)] mod x; #[cfg(any(unix, windows))] mod x;', true],
+    ['absorption', '#[cfg(all(unix, any(unix, windows)))] mod x; #[cfg(unix)] mod x;', true],
+    ['de_morgan', '#[cfg(not(any(unix, windows)))] mod x; #[cfg(all(not(unix), not(windows)))] mod x;', true],
+    ['target_families', '#[cfg(unix)] mod x; #[cfg(windows)] mod x;', false],
+    ['dead_target', '#[cfg(all(unix, windows))] mod x; #[cfg(unix)] mod x;', false],
+    ['features', '#[cfg(feature = "a")] mod x; #[cfg(feature = "b")] mod x;', false],
+    ['different_os', '#[cfg(target_os="linux")] mod x; #[cfg(target_os="macos")] mod x;', false],
+    ['dead_os', '#[cfg(all(target_os="linux",target_os="macos"))] mod x; mod x;', false],
     ['empty_any', '#[cfg(any())] mod x; #[cfg(any())] mod x;', false],
     ['exclusive', '#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;', false],
     ['empty_all', 'mod x; #[cfg(all())] mod x;', true],

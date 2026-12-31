@@ -1444,7 +1444,7 @@ fn strip_profiles(manifest: &str) -> String {
 
 /// Keep target predicates symbolic. A junction is all when its identity is
 /// true, any when false. No host cfg values enter CLI or WASM decisions.
-#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum CfgExpr {
     Const(bool),
     Atom(String),
@@ -1492,6 +1492,75 @@ impl CfgExpr {
             1 => items.pop().unwrap(),
             _ => Self::Junction(all, items),
         }
+    }
+
+    fn atoms<'a>(&'a self, keys: &mut Vec<&'a str>) {
+        if keys.len() > 8 {
+            return;
+        }
+        match self {
+            Self::Atom(key) if !keys.contains(&key.as_str()) => keys.push(key),
+            Self::Not(inner) => inner.atoms(keys),
+            Self::Junction(_, terms) => {
+                for term in terms {
+                    term.atoms(keys);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn eval(&self, keys: &[&str], bits: usize) -> bool {
+        match self {
+            Self::Const(b) => *b,
+            Self::Atom(key) => bits & (1 << keys.iter().position(|k| k == key).unwrap()) != 0,
+            Self::Not(inner) => !inner.eval(keys, bits),
+            Self::Junction(true, terms) => terms.iter().all(|term| term.eval(keys, bits)),
+            Self::Junction(false, terms) => terms.iter().any(|term| term.eval(keys, bits)),
+        }
+    }
+
+    /// A conflict needs a live shared assignment and implication in either
+    /// direction. Mere overlap (e.g. two independent features) is insufficient.
+    fn conflicts(&self, other: &Self) -> bool {
+        let mut keys = Vec::new();
+        self.atoms(&mut keys);
+        other.atoms(&mut keys);
+        if keys.len() > 8 {
+            return self == other;
+        }
+        // Each mask represents one single-valued target property. All bits
+        // clear is valid: a target may have a value absent from these guards.
+        let mut groups = [0usize; 7];
+        for (i, key) in keys.iter().enumerate() {
+            let group = match key.split_once('=') {
+                None if matches!(*key, "unix" | "windows") => 0,
+                Some(("target_os", _)) => 1,
+                Some(("target_arch", _)) => 2,
+                Some(("target_env", _)) => 3,
+                Some(("target_endian", _)) => 4,
+                Some(("target_pointer_width", _)) => 5,
+                Some(("target_vendor", _)) => 6,
+                _ => continue,
+            };
+            groups[group] |= 1 << i;
+        }
+        let (mut both, mut left_only, mut right_only) = (false, false, false);
+        for bits in 0usize..1 << keys.len() {
+            if groups.iter().any(|mask| (bits & mask).count_ones() > 1) {
+                continue;
+            }
+            match (self.eval(&keys, bits), other.eval(&keys, bits)) {
+                (true, true) => both = true,
+                (true, false) => left_only = true,
+                (false, true) => right_only = true,
+                _ => {}
+            }
+            if left_only && right_only {
+                return false;
+            }
+        }
+        both
     }
 
     // Only consume the cfg grammar. Unknown predicates fall back to an
@@ -1564,18 +1633,28 @@ fn take_token(tokens: &mut &[&str], expected: &str) -> bool {
 
 /// Track names per lexical module independently of the file a path loads.
 #[derive(Default)]
-pub(crate) struct ModuleScope(std::collections::HashSet<(String, CfgExpr)>);
+pub(crate) struct ModuleScope(std::collections::HashMap<String, Vec<CfgExpr>>);
 
 impl ModuleScope {
     pub(crate) fn duplicate(&mut self, source: &str, module: &syn::ItemMod, name: &str) -> bool {
+        // cfg_attr selects attributes (e.g. path), not a separate name scope.
         let guards = module
             .attrs
             .iter()
-            .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+            .filter(|a| a.path().is_ident("cfg"))
             .map(|a| CfgExpr::guard(source, a))
             .collect();
         let guard = CfgExpr::junction(true, guards);
-        guard != CfgExpr::Const(false) && !self.0.insert((name.to_owned(), guard))
+        // A guard conflicts with itself exactly when it has a live assignment.
+        if guard != CfgExpr::Const(true) && !guard.conflicts(&guard) {
+            return false;
+        }
+        let previous = self.0.entry(name.to_owned()).or_default();
+        // Implication is directional: a third declaration can imply a
+        // previously rejected guard without implying the first declaration.
+        let duplicate = previous.iter().any(|prior| guard.conflicts(prior));
+        previous.push(guard);
+        duplicate
     }
 }
 
