@@ -2148,7 +2148,7 @@ async function main() {
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
     const epoch = langEpoch;
-    const md = reportText(state.result);
+    const md = computeReadiness(state.result).markdown || state.result.report;
     try {
       await navigator.clipboard.writeText(md);
       flashButton($('copy-report'), t().copiedReport, true, epoch);
@@ -2158,7 +2158,7 @@ async function main() {
   });
   $('export-report')?.addEventListener('click', () => {
     if (!state.result) return;
-    const md = reportText(state.result);
+    const md = computeReadiness(state.result).markdown || state.result.report;
     const filename = `${safeArchiveRoot(state.name)}-readiness.md`;
     downloadText(filename, md);
     flashButton($('export-report'), `${t().exportedReport || t().downloaded} ${filename}`, true);
