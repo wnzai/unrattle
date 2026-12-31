@@ -88,8 +88,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           });
           const query = selector => [...document.querySelectorAll(selector)];
           const text = query(name === 'home'
-            ? 'h1, h2, h3, p, nav a, .btn, .hero-links a, .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
-            : '.brand, .tag, .privacy, .status, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill:not(:disabled), .entry-code, .entry-cat, .entry-loc, .entry-tag')
+            ? 'h1, h2, h3, p, nav a, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
+            : '.brand, .tag, .privacy, .status, .foot a, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill:not(:disabled), .entry-code, .entry-cat, .entry-loc, .entry-tag')
             .filter(el => el.textContent.trim());
           const contrast = measure(text, el => {
             const style = getComputedStyle(el);
@@ -106,8 +106,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             return [over(rgba(style.borderTopColor), background(el)), bg, 3];
           });
           const controls = query(name === 'home'
-            ? 'header a, nav a, #lang, .btn, .hero-links a, .scenes button, .copy'
-            : '.brand, button, select, .modes label, #import-tools summary, #url').filter(visible);
+            ? 'header a, nav a, #lang, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy'
+            : '.brand, .foot a, button, select, .modes label, #import-tools summary, #url').filter(visible);
           const undersized = width <= 390 ? controls.filter(el => {
             const box = el.getBoundingClientRect();
             return box.width < 44 || box.height < 44;
@@ -132,13 +132,21 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           await page.screenshot({ path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
         }
         await page.keyboard.press('Tab');
-        const focus = await page.evaluate(() => {
+        const { focus, smallSkip } = await page.evaluate(({ name, width }) => {
           const el = document.activeElement;
           const style = getComputedStyle(el);
           const box = el.getBoundingClientRect();
-          return el !== document.body && el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
+          const focus = el !== document.body && el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
             box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
-        });
+          if (name !== 'home' || width > 390) return { focus, smallSkip: false };
+          // WebKit's keyboard preferences can put a form control first in the tab order.
+          const skip = document.querySelector('.skip');
+          skip.focus();
+          const target = skip.getBoundingClientRect();
+          return { focus, smallSkip: target.width < 44 || target.height < 44 ||
+            target.left < 0 || target.right > innerWidth };
+        }, { name, width });
+        if (smallSkip) metrics.undersized.push('.skip');
         results.push({ engine, name, width, height, theme, lang, ...metrics, focus, errors });
         await context.close();
       }

@@ -11,7 +11,12 @@ const { AUDIT_DIR: screenshots, AUDIT_PHASE: phase, AUDIT_ENGINE: onlyEngine } =
 const deep = 'nested/'.repeat(20) + 'hidden\u202e.rt';
 const escaped = 'nested/'.repeat(20) + 'hidden\\u{202E}.rt';
 const main = '#![dialect(Rust)]\nfn main() {}\n';
-const fixture = zip([['demo/src/main.rt', main], ['demo/' + deep, 'const VALUE: u8 = 1;\n']]);
+const separatorPaths = ['nested/a\u2028line.rt', 'nested/b\u2029paragraph.rt'];
+const excludedPaths = [...separatorPaths, deep];
+const fixture = zip([
+  ['demo/src/main.rt', main],
+  ...excludedPaths.map(path => ['demo/' + path, 'const VALUE: u8 = 1;\n']),
+]);
 const symlink = zip([['demo/src/link\u202e.rt', 'main.rt']]);
 symlink[new DataView(symlink.buffer).getUint32(symlink.length - 6, true) + 41] = 0xa0;
 const collect = [];
@@ -46,7 +51,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         buffer: Buffer.from(filename === 'symlink.zip' ? symlink : fixture),
       });
       await loadZip('deep.zip');
-      await page.waitForFunction(() => document.querySelector('#file').options.length === 2);
+      await page.waitForFunction(count => document.querySelector('#file').options.length === count, excludedPaths.length + 1);
       const screenshot = async name => {
         if (screenshots && theme === 'dark') {
           await page.screenshot({ path: join(screenshots, `${phase}-${engine}-${name}-${width}.png`) });
@@ -58,6 +63,18 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await shortcut.tap();
         return await page.locator('#tab-report').getAttribute('aria-pressed') === 'true'
           && await page.locator('#out .excluded-line').first().isVisible();
+      });
+      await check('exclusionSeparatorsCountAndFocus', async () => {
+        const shortcut = page.locator('#excluded-report');
+        if (!await shortcut.isVisible()) return false;
+        assert.equal(await shortcut.textContent(), `Excluded (${excludedPaths.length})`);
+        await shortcut.tap();
+        const lines = page.locator('#out .excluded-line');
+        assert.equal(await lines.count(), excludedPaths.length);
+        const text = await lines.allTextContents();
+        assert.ok(separatorPaths.every(path => text.some(line => line.startsWith(`    ${path}:`))));
+        return await lines.first().evaluate((line, path) =>
+          line === document.activeElement && line.textContent.startsWith(`    ${path}:`), separatorPaths[0]);
       });
       const click = async selector => {
         if (phase !== 'before') return page.tap(selector);

@@ -352,8 +352,9 @@ footer a:hover{color:var(--ink)}
 
 
 @media(max-width:600px){
-  .brand,.btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a{min-width:44px;min-height:44px;height:auto}
-  nav a,.hero-links a{display:inline-flex;align-items:center}
+  .brand,.btn,.star-btn,.copy,.scenes button,#lang,nav a,.hero-links a,.foot-actions a,.foot-links a,.skip{min-width:44px;min-height:44px;height:auto}
+  nav a,.hero-links a,.foot-actions a,.foot-links a,.skip{display:inline-flex;align-items:center}
+  .foot-actions,.foot-links{column-gap:1rem;row-gap:0}
   header.bar{gap:.4rem .5rem;padding:.55rem 0}
   .bar-end{gap:.35rem;min-width:0;max-width:100%}
   .star-btn{padding:.26rem .52rem;font-size:.75rem;min-height:44px}

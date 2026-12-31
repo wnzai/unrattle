@@ -353,6 +353,7 @@ main[data-view=report] .out{white-space:pre-wrap;overflow-wrap:anywhere;min-widt
 .sjb-main:focus-visible{outline-offset:2px}
 @media(max-width:600px){
   :is(button,select,#url,.brand,#import-tools summary,.modes label):not([hidden]){min-width:44px;min-height:44px;height:auto}
+  .foot a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
   .tabs button{min-width:0;padding-inline:.25rem}
   .problems button.entry-jump,.problems .entry-fix-copy{min-width:44px;min-height:44px}
   select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--mut) 50%),linear-gradient(135deg,var(--mut) 50%,transparent 50%);background-repeat:no-repeat;background-position:calc(100% - .72rem) 50%,calc(100% - .42rem) 50%;background-size:.3rem .3rem,.3rem .3rem;padding-right:1.65rem!important}

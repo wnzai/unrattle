@@ -16,7 +16,7 @@ const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => count
 const displayPath = value => String(value).replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu,
   char => '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
 // The shared report emits exclusion annotations outside its located diagnostics.
-const excludedLine = /^ {4}.+: (?:outside the selected source root|not referenced as a Rust module)\. \[excluded\]$/;
+const excludedLine = /^ {4}[^\n]+: (?:outside the selected source root|not referenced as a Rust module)\. \[excluded\]$/;
 let excludedCount = 0;
 let sourcePaths = new Map();
 
