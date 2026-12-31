@@ -10,6 +10,17 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.26] - 2026-12-31
+
+### Fixed
+
+- Playground file lists, labels, reports and errors escape bidi controls and zero-width or invisible format characters (such as U+200B, U+200D, U+2060, U+061C) the same way as the CLI.
+- GitHub tree imports in the CLI and Playground reject every symbolic link by entry name, including `.antt` proof files.
+- CLI and Playground share a 256-segment path depth limit and report the entry path when it is exceeded.
+- `convert --json` and batch JSON list `ignored_files` with `path` and `reason`.
+- Symbolic link errors are translated in all eight Playground languages.
+- `scripts/attach-android-release.sh` republishes `SHA256SUMS.txt` after attaching the APK and verifies all four assets with `sha256sum --check`. The v0.6.25 manifest was repaired to list the APK.
+
 ### Fixed
 
 - Missing hashed site files now return HTTP 404 with a new `404.html` instead of the home page with HTTP 200. Only files that exist are marked `immutable` in `_headers`, so a missing file is never cached for a year.
@@ -375,7 +386,8 @@ Five cases that previously reported success despite a broken build or changed be
 - Vendored dependencies, upstream fixtures, a static demo and installation instructions.
 - Linux x86_64, macOS arm64 and Windows x86_64 binaries with individual SHA-256 files and a shell installer for Linux and macOS.
 
-[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.25...HEAD
+[Unreleased]: https://github.com/wnzai/unrattle/compare/v0.6.26...HEAD
+[0.6.26]: https://github.com/wnzai/unrattle/compare/v0.6.25...v0.6.26
 [0.6.25]: https://github.com/wnzai/unrattle/compare/v0.6.23...v0.6.25
 [0.6.23]: https://github.com/wnzai/unrattle/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/wnzai/unrattle/compare/v0.6.21...v0.6.22
