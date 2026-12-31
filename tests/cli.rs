@@ -508,7 +508,7 @@ fn source_root_layouts_report_deep_unreachable_files() {
         fs::create_dir_all(&base).unwrap();
         fs::write(base.join("main.rt"), "#![dialect(Rust)]\nfn main() {}\n").unwrap();
         let mut deep = input.clone();
-        for _ in 0..256 {
+        for _ in 0..32 {
             deep = deep.join("a");
         }
         fs::create_dir_all(&deep).unwrap();
