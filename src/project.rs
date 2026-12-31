@@ -1527,56 +1527,36 @@ impl CfgExpr {
         let mut keys = Vec::new();
         self.atoms(&mut keys);
         other.atoms(&mut keys);
-        if keys.len() > 64 {
-            return false;
-        }
         let same_guard = self == other;
+        if keys.len() > 64 {
+            return same_guard && self.wide_satisfiable();
+        }
         // Project the target families and OS onto just the atoms in these
         // guards. Pick at most one OS, including an unmentioned OS (None).
         let (mut unix, mut windows, mut wasm) = (0, 0, 0);
         let mut os_choices = vec![(0, ANY_PLATFORM)];
         let mut free = Vec::new();
-        let mut groups = [0u64; 5];
+        let mut groups = [0u64; CFG_TARGET_PROPERTIES];
         for (i, key) in keys.iter().enumerate() {
             let bit = 1 << i;
-            let group = match key.split_once('=') {
-                None if *key == "unix" => {
-                    unix = bit;
-                    continue;
-                }
-                None if *key == "windows" => {
-                    windows = bit;
-                    continue;
-                }
-                Some(("target_family", "wasm")) => {
-                    wasm = bit;
-                    continue;
-                }
-                Some(("target_os", os)) => {
-                    os_choices.push((bit, os_platforms(os)));
-                    continue;
-                }
-                Some(("target_arch", _)) => Some(0),
-                Some(("target_env", _)) => Some(1),
-                Some(("target_endian", _)) => Some(2),
-                Some(("target_pointer_width", _)) => Some(3),
-                Some(("target_vendor", _)) => Some(4),
-                _ => None,
-            };
-            if let Some(group) = group {
-                groups[group] |= bit;
+            match *key {
+                "unix" => unix = bit,
+                "windows" => windows = bit,
+                "target_family=wasm" => wasm = bit,
+                _ => match cfg_target_property(key) {
+                    Some((TARGET_OS, os)) => os_choices.push((bit, os_platforms(os))),
+                    property => {
+                        if let Some((group, _)) = property {
+                            groups[group] |= bit;
+                        }
+                        free.push(bit);
+                    }
+                },
             }
-            free.push(bit);
         }
-        let wide = free.len() > 8;
-        if wide && !same_guard {
-            return false;
+        if free.len() > 8 {
+            return same_guard && self.wide_satisfiable();
         }
-        let assignment_count = if wide {
-            free.len() + 2
-        } else {
-            1 << free.len()
-        };
         let mut families = [
             (NEITHER, 0),
             (UNIX, unix),
@@ -1596,24 +1576,14 @@ impl CfgExpr {
             }
         }
         let (mut both, mut left_only, mut right_only) = (false, false, false);
-        for assignment in 0..assignment_count {
-            // For identical wide guards, look for a concrete witness rather
-            // than treating syntactic equality as proof of satisfiability.
-            let bits = if !wide {
-                free.iter().enumerate().fold(0, |bits, (i, bit)| {
-                    if assignment & (1 << i) == 0 {
-                        bits
-                    } else {
-                        bits | bit
-                    }
-                })
-            } else if let Some(bit) = assignment.checked_sub(1).and_then(|i| free.get(i)) {
-                *bit
-            } else if assignment == 0 {
-                0
-            } else {
-                free.iter().fold(0, |bits, bit| bits | bit)
-            };
+        for assignment in 0..1usize << free.len() {
+            let bits = free.iter().enumerate().fold(0, |bits, (i, bit)| {
+                if assignment & (1 << i) == 0 {
+                    bits
+                } else {
+                    bits | bit
+                }
+            });
             if groups.iter().any(|mask| (bits & mask).count_ones() > 1) {
                 continue;
             }
@@ -1641,6 +1611,84 @@ impl CfgExpr {
             }
         }
         both
+    }
+
+    fn wide_satisfiable(&self) -> bool {
+        const NODE_BUDGET: usize = 65_536;
+        let mut budget = NODE_BUDGET;
+        let mut assigned = std::collections::HashMap::new();
+        let mut domain = CfgDomain {
+            platforms: ANY_PLATFORM,
+            properties: [None; CFG_TARGET_PROPERTIES],
+        };
+        let mut decisions = Vec::new();
+        'search: loop {
+            match self.eval_partial(&assigned, domain, &mut budget) {
+                PartialCfg::Known(true) => return true,
+                // Preserve duplicate reporting for identical guards if the
+                // search budget cannot establish either result.
+                PartialCfg::BudgetExhausted => return true,
+                PartialCfg::Unknown(key) => {
+                    decisions.push((key, domain, true));
+                    assigned.insert(key, true);
+                    domain = domain.with(key, true).expect("unassigned cfg decision");
+                }
+                PartialCfg::Known(false) => {
+                    while let Some((key, prior, positive)) = decisions.pop() {
+                        assigned.remove(key);
+                        if positive {
+                            decisions.push((key, prior, false));
+                            assigned.insert(key, false);
+                            domain = prior.with(key, false).expect("unassigned cfg decision");
+                            continue 'search;
+                        }
+                    }
+                    return false;
+                }
+            }
+        }
+    }
+
+    fn eval_partial<'a>(
+        &'a self,
+        assigned: &std::collections::HashMap<&'a str, bool>,
+        domain: CfgDomain<'a>,
+        budget: &mut usize,
+    ) -> PartialCfg<'a> {
+        let Some(remaining) = budget.checked_sub(1) else {
+            return PartialCfg::BudgetExhausted;
+        };
+        *budget = remaining;
+        match self {
+            Self::Const(value) => PartialCfg::Known(*value),
+            Self::Atom(key) => {
+                if let Some(&value) = assigned.get(key.as_str()) {
+                    PartialCfg::Known(value)
+                } else if domain.with(key, true).is_none() {
+                    PartialCfg::Known(false)
+                } else if domain.with(key, false).is_none() {
+                    PartialCfg::Known(true)
+                } else {
+                    PartialCfg::Unknown(key)
+                }
+            }
+            Self::Not(expr) => match expr.eval_partial(assigned, domain, budget) {
+                PartialCfg::Known(value) => PartialCfg::Known(!value),
+                result => result,
+            },
+            Self::Junction(all, terms) => {
+                let mut undecided = PartialCfg::Known(*all);
+                for term in terms {
+                    match term.eval_partial(assigned, domain, budget) {
+                        PartialCfg::Known(value) if value == *all => {}
+                        PartialCfg::Unknown(_) if matches!(undecided, PartialCfg::Unknown(_)) => {}
+                        candidate @ PartialCfg::Unknown(_) => undecided = candidate,
+                        result => return result,
+                    }
+                }
+                undecided
+            }
+        }
     }
 
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
@@ -1734,6 +1782,62 @@ impl CfgExpr {
     }
 }
 
+enum PartialCfg<'a> {
+    Known(bool),
+    Unknown(&'a str),
+    BudgetExhausted,
+}
+
+const TARGET_OS: usize = 0;
+const CFG_TARGET_PROPERTIES: usize = 6;
+
+fn cfg_target_property(key: &str) -> Option<(usize, &str)> {
+    let (name, value) = key.split_once('=')?;
+    let index = match name {
+        "target_os" => TARGET_OS,
+        "target_arch" => 1,
+        "target_env" => 2,
+        "target_endian" => 3,
+        "target_pointer_width" => 4,
+        "target_vendor" => 5,
+        _ => return None,
+    };
+    Some((index, value))
+}
+
+#[derive(Clone, Copy)]
+struct CfgDomain<'a> {
+    platforms: u8,
+    properties: [Option<&'a str>; CFG_TARGET_PROPERTIES],
+}
+
+impl<'a> CfgDomain<'a> {
+    fn with(mut self, key: &'a str, enabled: bool) -> Option<Self> {
+        let family_mask = match key {
+            "unix" => UNIX | UNIX_WASM,
+            "windows" => WINDOWS | WINDOWS_WASM,
+            "target_family=wasm" => WASM | UNIX_WASM | WINDOWS_WASM,
+            _ => 0,
+        };
+        if family_mask != 0 {
+            self.platforms &= if enabled { family_mask } else { !family_mask };
+        } else if let Some((group, value)) = cfg_target_property(key) {
+            if let Some(current) = self.properties[group]
+                && enabled != (current == value)
+            {
+                return None;
+            }
+            if enabled {
+                self.properties[group] = Some(value);
+                if group == TARGET_OS {
+                    self.platforms &= os_platforms(value);
+                }
+            }
+        }
+        (self.platforms != 0).then_some(self)
+    }
+}
+
 const NEITHER: u8 = 1;
 const UNIX: u8 = 2;
 const WINDOWS: u8 = 4;
@@ -1748,12 +1852,12 @@ fn os_platforms(os: &str) -> u8 {
     match os {
         "aix" | "android" | "cygwin" | "dragonfly" | "espidf" | "freebsd" | "fuchsia" | "haiku"
         | "hurd" | "illumos" | "ios" | "l4re" | "lynxos178" | "macos" | "managarm" | "netbsd"
-        | "nto" | "nuttx" | "openbsd" | "qnx" | "redox" | "rtems" | "solaris" | "tvos"
+        | "nto" | "nuttx" | "openbsd" | "qnx" | "qurt" | "redox" | "rtems" | "solaris" | "tvos"
         | "visionos" | "vita" | "vxworks" | "watchos" => UNIX,
         "windows" => WINDOWS,
         "amdhsa" | "cuda" | "helenos" | "hermit" | "hyperlight" | "motor" | "ps3" | "psp"
-        | "psx" | "qtee" | "qurt" | "solid_asp3" | "teeos" | "trusty" | "uefi" | "vexos"
-        | "xous" | "zkvm" => NEITHER,
+        | "psx" | "qtee" | "solid_asp3" | "teeos" | "trusty" | "uefi" | "vexos" | "xous"
+        | "zkvm" => NEITHER,
         "emscripten" => UNIX_WASM,
         "wasi" => WASM,
         "linux" => UNIX | UNIX_WASM,

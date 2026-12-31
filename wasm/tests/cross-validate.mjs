@@ -67,7 +67,6 @@ function writeTree(dir, files) {
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unrattle-xval-ci-'));
-const sharedTarget = process.env.CARGO_TARGET_DIR || path.join(tmp, 'cargo-target');
 const scenariosDir = path.join(tmp, 'scenarios');
 fs.mkdirSync(scenariosDir, { recursive: true });
 
@@ -716,7 +715,8 @@ try {
       if (problems.length) parityFailures++;
 
       if (result.write && tc.cargoModes?.includes(mode)) {
-        const env = { ...process.env, CARGO_TARGET_DIR: sharedTarget };
+        // A fresh target directory makes Cargo compile this exact fixture.
+        const env = { ...process.env, CARGO_TARGET_DIR: path.join(out, 'target') };
         if (tc.denyWarnings) env.RUSTFLAGS = '-Dwarnings';
         const chk = spawnSync('cargo', ['check', '--offline', '--all-targets'], { cwd: out, env, encoding: 'utf8' });
         if (chk.status !== 0) problems.push(`cargo check failed: ${chk.stderr.slice(0, 300)}`);

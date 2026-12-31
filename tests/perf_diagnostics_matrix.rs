@@ -1,4 +1,9 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+    process::Command,
+};
 use unrattle::{
     convert::Mode,
     project::{Input, SourceFile, migrate, push_entries_json},
@@ -115,7 +120,7 @@ fn checked_modules_are_deterministic_and_warning_free() {
 fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")
-        .arg(std::env::temp_dir().join("orca-unrattle-run22-XXXX"))
+        .arg(std::env::temp_dir().join("orca-unrattle-run23-cfg-implications-XXXX"))
         .output()
         .unwrap();
     assert!(tmp.status.success());
@@ -135,6 +140,7 @@ fn verify_generated(a: unrattle::project::Migration, lint: bool) {
         let output = Command::new("cargo")
             .args(args)
             .current_dir(&dir.0)
+            .env("CARGO_TARGET_DIR", dir.0.join("target"))
             .output()
             .unwrap();
         assert!(
@@ -411,63 +417,53 @@ fn rustc_target_cfgs_confirm_cross_key_rules() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
-    let targets = print(&["--print", "target-list"]);
-    for (target, os, families) in [
-        ("powerpc64-ibm-aix", "aix", &["unix"][..]),
-        ("aarch64-linux-android", "android", &["unix"][..]),
-        ("x86_64-pc-cygwin", "cygwin", &["unix"][..]),
-        ("x86_64-unknown-dragonfly", "dragonfly", &["unix"][..]),
-        (
-            "wasm32-unknown-emscripten",
-            "emscripten",
-            &["unix", "wasm"][..],
-        ),
-        ("x86_64-unknown-freebsd", "freebsd", &["unix"][..]),
-        ("x86_64-unknown-haiku", "haiku", &["unix"][..]),
-        ("i686-unknown-hurd-gnu", "hurd", &["unix"][..]),
-        ("x86_64-unknown-illumos", "illumos", &["unix"][..]),
-        ("aarch64-apple-ios", "ios", &["unix"][..]),
-        ("x86_64-unknown-linux-gnu", "linux", &["unix"][..]),
-        ("wasm32-wali-linux-musl", "linux", &["unix", "wasm"][..]),
-        ("aarch64-apple-darwin", "macos", &["unix"][..]),
-        ("x86_64-unknown-netbsd", "netbsd", &["unix"][..]),
-        ("x86_64-unknown-openbsd", "openbsd", &["unix"][..]),
-        ("x86_64-unknown-redox", "redox", &["unix"][..]),
-        ("sparcv9-sun-solaris", "solaris", &["unix"][..]),
-        ("aarch64-apple-tvos", "tvos", &["unix"][..]),
-        ("aarch64-apple-watchos", "watchos", &["unix"][..]),
-        ("aarch64-apple-visionos", "visionos", &["unix"][..]),
-        ("x86_64-pc-windows-msvc", "windows", &["windows"][..]),
-        ("wasm32-wasip1", "wasi", &["wasm"][..]),
-        ("x86_64-unknown-uefi", "uefi", &[][..]),
-        ("thumbv7em-none-eabi", "none", &[][..]),
-        ("aarch64-nintendo-switch-freestanding", "horizon", &[][..]),
-        ("armv6k-nintendo-3ds", "horizon", &["unix"][..]),
-    ] {
-        // Tier 3 targets can be added or removed between compiler releases.
-        if !targets.lines().any(|candidate| candidate == target) {
-            continue;
-        }
+    let mut observed: BTreeMap<String, BTreeSet<[bool; 3]>> = BTreeMap::new();
+    for target in print(&["--print", "target-list"]).lines() {
         let cfg = print(&["--print", "cfg", "--target", target]);
-        assert!(
-            cfg.lines()
-                .any(|line| line == format!("target_os=\"{os}\"")),
-            "{target}"
-        );
-        for platform in ["unix", "windows", "wasm"] {
+        let os = cfg
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("target_os=\"")
+                    .and_then(|os| os.strip_suffix('"'))
+            })
+            .unwrap_or_else(|| panic!("{target} has no target_os"));
+        let families = ["unix", "windows", "wasm"].map(|platform| {
             let family = format!("target_family=\"{platform}\"");
-            assert_eq!(
-                cfg.lines().any(|line| line == family),
-                families.contains(&platform),
-                "{target}"
-            );
+            let member = cfg.lines().any(|line| line == family);
             if platform != "wasm" {
-                assert_eq!(
-                    cfg.lines().any(|line| line == platform),
-                    families.contains(&platform),
-                    "{target}"
-                );
+                assert_eq!(cfg.lines().any(|line| line == platform), member, "{target}");
             }
+            member
+        });
+        observed.entry(os.to_owned()).or_default().insert(families);
+    }
+
+    // A duplicate against an unconditional declaration probes whether each
+    // exact family combination is considered live for the selected OS.
+    for (os, observed) in observed {
+        for mask in 0..8 {
+            let families = [mask & 1 != 0, mask & 2 != 0, mask & 4 != 0];
+            let predicates = ["unix", "windows", r#"target_family = "wasm""#]
+                .into_iter()
+                .zip(families)
+                .map(|(predicate, enabled)| {
+                    if enabled {
+                        predicate.to_owned()
+                    } else {
+                        format!("not({predicate})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let source =
+                format!(r#"#[cfg(all(target_os = "{os}", {predicates}))] mod x {{}} mod x {{}}"#);
+            let result = modules(&source, Mode::Strict);
+            assert_eq!(
+                result.entries.iter().any(|entry| entry.code == "UR4012"),
+                observed.contains(&families),
+                "{source}\n{}",
+                result.report
+            );
         }
     }
 }
