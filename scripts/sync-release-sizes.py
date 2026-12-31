@@ -261,6 +261,17 @@ def self_test(root: Path) -> None:
         (dist / "unrattle-v0.6.11-x86_64-pc-windows-msvc.zip").write_bytes(b"c" * 736_299)
         (dist / "unrattle-android-v0.6.11-vc611-release.apk").write_bytes(b"d" * 403_175)
         assert read_sizes_from_dist(dist) == {"linux": 812, "macos": 692, "windows": 736, "apk": 403}
+
+        # A missed post-release update leaves every translation in agreement.
+        # Restore the original consistent set, then compare it to the archives.
+        apply_sizes(tmp, canonical)
+        check = [sys.executable, "-I", __file__, "--root", str(tmp), "--check", "--from-dist", str(dist)]
+        stale = subprocess.run(check, capture_output=True, text=True)
+        assert stale.returncode == 1, stale
+        for platform in ("linux", "macos", "windows", "apk"):
+            assert f"documented {platform} size" in stale.stderr, stale.stderr
+        apply_sizes(tmp, read_sizes_from_dist(dist))
+        subprocess.run(check, check=True, capture_output=True)
     print("ok - sync-release-sizes.py self-test passed")
 
 
