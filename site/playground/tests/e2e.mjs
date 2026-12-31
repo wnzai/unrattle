@@ -1162,7 +1162,7 @@ try {
     ["new File([zip([['src/main.rt', 'a'], ['src/Main.rt', 'b']])], 'case.zip')", 'src/Main.rt collides with src/main.rt'],
     ["new File([zip([['../escape.rt', 'fn main() {}']])], 'trav.zip')", '../escape.rt uses an unsafe path'],
     ["new File([zip([['C:\\\\evil.rt', 'fn main() {}']])], 'drive.zip')", 'C:\\evil.rt uses an unsafe path'],
-    ["new File([zip([['d/'.repeat(32) + 'main.rt', 'fn main() {}']])], 'deep.zip')", 'exceeds the maximum folder nesting depth (32 levels)'],
+    ["new File([zip([['d/'.repeat(257) + 'main.rt', 'fn main() {}']])], 'deep.zip')", 'exceeds the maximum folder nesting depth (256 levels)'],
     ["new File([zip([])], 'empty.zip')", 'empty.zip is empty'],
     ["new File([zip([['README.md', '# hi'], ['logo.png', 'PNG']])], 'nosrc.zip')", 'No .rt or .rs source files found in nosrc.zip (2 non-source'],
     ["new File([new Uint8Array(16779383)], 'huge.zip')", 'huge.zip exceeds the ZIP limit (16 MiB). Remove files or split'],

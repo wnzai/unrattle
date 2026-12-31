@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
 import { zip } from '../zip.js';
-import { MiB, bounded, ImportError, discoverPathTargets } from '../archive.js';
+import { MiB, MAX_PATH_DEPTH, bounded, ImportError, discoverPathTargets } from '../archive.js';
 import { TEXT } from '../messages.js';
 
 for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in', '../escape.in']) {
@@ -10,6 +10,9 @@ for (const raw of ['file.in/', 'file.in/.', 'NUL/../file.in', 'dir./../file.in',
   assert.deepEqual([...discoverPathTargets('main.rs', source)], [], raw);
 }
 assert.deepEqual([...discoverPathTargets('main.rs', '#[cfg_attr(all(), path = "data/表.in")] mod child;')], ['data/表.in']);
+
+assert.equal(MAX_PATH_DEPTH, 256);
+assert.ok(TEXT.en.symlink.includes('regular file') && TEXT['zh-CN'].symlink.includes('普通文件') && TEXT.ja.symlink.includes('通常のファイル'));
 
 const read = bytes => local([['sample.zip', new File([bytes], 'sample.zip')]]);
 for (const literal of [String.raw`\u{6f}k.in`, String.raw`\x6fk.in`, String.raw`\u{0_06f_}k.in`, "o\\\n   k.in", "o\\\r\n  k.in"]) {
@@ -89,13 +92,13 @@ await assert.rejects(read(zip([['a\\b.rt', 'x'], ['a/b.rt', 'y']])), {
   key: 'duplicatePath', args: ['a/b.rt'],
 });
 
-// Deeply nested paths (> 32 segments) are rejected in both ZIP and local folder imports.
-const deepPath = 'd/'.repeat(32) + 'main.rt';
+// Deeply nested paths (> 256 segments) are rejected in both ZIP and local folder imports.
+const deepPath = 'd/'.repeat(257) + 'main.rt';
 await assert.rejects(read(zip([[deepPath, 'fn main() {}']])), {
-  key: 'pathDepth', args: [deepPath, '32'],
+  key: 'pathDepth', args: [deepPath, '256'],
 });
 await assert.rejects(local([[deepPath, new TextEncoder().encode('fn main() {}')]]), {
-  key: 'pathDepth', args: [deepPath, '32'],
+  key: 'pathDepth', args: [deepPath, '256'],
 });
 
 // Empty ZIP, directory-only ZIP, and zero-.rt/non-source-only ZIP give actionable diagnostics.
@@ -217,6 +220,20 @@ globalThis.fetch = async (url) => {
   }));
 };
 await assert.rejects(github('https://github.com/a/b'), { key: 'githubSymlink', args: [symlinkPath] });
+
+// AnTT proof files are never fetched, but a symlinked .antt still names the entry instead of being skipped.
+const anttLink = 'proofs/lemma\u200b.antt';
+globalThis.fetch = async (url) => {
+  assert.ok(url.startsWith('https://api.github.com/'), 'reject before fetching any source');
+  return new Response(JSON.stringify({
+    tree: [
+      { path: 'src/main.rt', mode: '100644', type: 'blob', size: 1 },
+      { path: anttLink, mode: '120000', type: 'blob', size: 1 },
+    ],
+    truncated: false,
+  }));
+};
+await assert.rejects(github('https://github.com/a/b'), { key: 'githubSymlink', args: [anttLink] });
 
 // /tree/<ref>/<subdir> uses a single git trees API request and fetches files concurrently
 const alphaBuild = 'rattle_binary(name = "alpha")\n';

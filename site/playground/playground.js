@@ -12,8 +12,8 @@ import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
 const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
-// Match the converter’s display-path escapes while retaining raw paths as file keys.
-const displayPath = value => String(value).replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu,
+// Match project::escape_display_path (src/project.rs) while retaining raw paths as file keys.
+const displayPath = value => String(value).replace(/[\p{Cc}\u00ad\u061c\u06dd\u070f\u0890\u0891\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}]/gu,
   char => '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
 // The shared report emits exclusion annotations outside its located diagnostics.
 const excludedLine = /^ {4}[^\n]+: (?:outside the selected source root|not referenced as a Rust module)\. \[excluded\]$/;
@@ -83,7 +83,7 @@ function renderExampleReset() {
 
 function safeArchiveRoot(name) {
   const cleaned = String(name ?? '')
-    .replace(/[/\\:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/[/\\:*?"<>|\x00-\x1f\x7f\u00ad\u061c\u06dd\u070f\u0890\u0891\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/gu, '_')
     .trim()
     .replace(/^[. ]+|[. ]+$/g, '');
   if (!cleaned || /^_+$/.test(cleaned) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(cleaned)) {

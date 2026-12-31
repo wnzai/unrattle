@@ -758,17 +758,16 @@ pub(crate) fn fetch_tree(
         if !is_safe_tree_path(&entry.path) || has_hidden_or_target(&entry.path) {
             continue;
         }
-        if extension(Path::new(&entry.path)) == Some("antt") {
-            // `project::migrate` reports AnTT proof files by path without needing payload bytes.
-            files.insert(entry.path, Vec::new());
-            continue;
-        }
         let is_symlink = entry.mode == "120000";
         if is_symlink {
             return Err(Failure(format!(
                 "GitHub entry '{}' is a symlink, which is not supported; replace it with a regular file and retry",
                 entry.path
             )));
+        }
+        if extension(Path::new(&entry.path)) == Some("antt") {
+            files.insert(entry.path, Vec::new());
+            continue;
         }
         let is_regular = matches!(entry.mode.as_str(), "100644" | "100755" | "");
         if !is_symlink && !is_regular {
@@ -1758,6 +1757,41 @@ mod tests {
             err.0.contains("linked/src/main.rt")
                 && err.0.contains("symlink")
                 && err.0.contains("regular file"),
+            "{}",
+            err.0
+        );
+    }
+
+    #[test]
+    fn mock_tree_rejects_symlinked_antt_by_name() {
+        let tree_json = r#"{
+            "sha": "deadbeef", "truncated": false,
+            "tree": [
+                {"path": "src/main.rt", "mode": "100644", "type": "blob", "size": 45},
+                {"path": "proofs/lemma.antt", "mode": "120000", "type": "blob", "size": 12}
+            ]
+        }"#;
+        let base = spawn_mock_http(1, move |path, _req| {
+            if path == "/repos/acme/demo/git/trees/main:proj?recursive=1" {
+                (200, vec![], tree_json.as_bytes().to_vec())
+            } else {
+                (404, vec![], b"unexpected".to_vec())
+            }
+        });
+        let err = fetch_tree(
+            &base,
+            &base,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "proj",
+            None,
+            TreeLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err.0.contains("proofs/lemma.antt") && err.0.contains("symlink"),
             "{}",
             err.0
         );
