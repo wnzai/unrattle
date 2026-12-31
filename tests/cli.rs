@@ -103,6 +103,12 @@ fn preserves_plain_functions_comments_and_literals() {
     success(cargo(&project, "check", &[]));
 }
 
+// Generated projects use panic=abort. Capturing Output cannot prevent macOS
+// ReportCrash from opening a dialog for each intentional contract violation.
+fn skip_abort_examples() -> bool {
+    cfg!(target_os = "macos") && std::env::var_os("GITHUB_ACTIONS").is_none()
+}
+
 #[test]
 fn strict_rejects_contracts_checked_assertions_execute_in_release() {
     let temp = Scratch::new();
@@ -128,6 +134,9 @@ fn strict_rejects_contracts_checked_assertions_execute_in_release() {
         .join("target/release")
         .join(format!("contracts{}", std::env::consts::EXE_SUFFIX));
     success(Command::new(&exe).current_dir(&project).output().unwrap());
+    if skip_abort_examples() {
+        return;
+    }
     for (arg, clause) in [("pre", "requires"), ("post", "ensures")] {
         let failed = Command::new(&exe)
             .current_dir(&project)
@@ -277,11 +286,21 @@ fn upstream_corpus() {
     for name in &names {
         let project = temp.0.join(name);
         success(migrate(&programs.join(name), &project, None));
+        // Keep compilation coverage on local macOS without launching the
+        // corpus. GitHub-hosted runners exercise all upstream outputs.
+        if skip_abort_examples() {
+            success(cargo(&project, "check", &["--quiet"]));
+            continue;
+        }
         let run = cargo(&project, "run", &["--quiet"]);
         let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
         // Six upstream programs end in a deliberate panic; only stdout is compared.
         let expected = fs::read_to_string(programs.join(name).join("expected.txt")).unwrap();
         assert_eq!(stdout, expected, "{name} output differs from upstream");
+    }
+    if skip_abort_examples() {
+        eprintln!("Official corpus compiled. Runtime checks run on GitHub Actions.");
+        return;
     }
     eprintln!(
         "Official corpus: {} first programs matched upstream output, 2 single files blocked.",
