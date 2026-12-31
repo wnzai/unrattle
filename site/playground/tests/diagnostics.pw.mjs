@@ -59,11 +59,23 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       };
       await check('exclusionShortcut', async () => {
         const shortcut = page.locator('#excluded-report');
-        if (!await shortcut.isVisible()) return true;
+        if (!await shortcut.isVisible()) return false;
         await shortcut.tap();
-        return await page.locator('#tab-report').getAttribute('aria-pressed') === 'true';
+        return await page.locator('#tab-report').getAttribute('aria-pressed') === 'true'
+          && await page.locator('#out .excluded-line').first().isVisible();
       });
-      await check('exclusionSeparatorsCountAndFocus', async () => true);
+      await check('exclusionSeparatorsCountAndFocus', async () => {
+        const shortcut = page.locator('#excluded-report');
+        if (!await shortcut.isVisible()) return false;
+        assert.equal(await shortcut.textContent(), `Excluded (${excludedPaths.length})`);
+        await shortcut.tap();
+        const lines = page.locator('#out .excluded-line');
+        assert.equal(await lines.count(), excludedPaths.length);
+        const text = await lines.allTextContents();
+        assert.ok(separatorPaths.every(path => text.some(line => line.startsWith(`    ${path}:`))));
+        return await lines.first().evaluate((line, path) =>
+          line === document.activeElement && line.textContent.startsWith(`    ${path}:`), separatorPaths[0]);
+      });
       const click = async selector => {
         if (phase !== 'before') return page.tap(selector);
         try { await page.tap(selector, { timeout: 1200 }); }
@@ -78,10 +90,9 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         const report = await page.locator('#out').textContent();
         return report.includes(escaped + ':') && report.includes('[excluded]') && !report.includes('\u202e');
       });
-      await check('fileLabelsEscapeBidi', async () => {
-        const labels = (await page.locator('#file option').allTextContents()).join('');
-        return labels.includes(escaped) && !labels.includes('\u202e');
-      });
+      await check('fileLabelsEscapeBidi', async () =>
+        (await page.locator('#file').textContent()).includes(escaped)
+        && !(await page.locator('#file').textContent()).includes('\u202e'));
       await check('copyReport', async () => {
         await click('#copy');
         await page.waitForFunction(() => Boolean(window.copiedText));

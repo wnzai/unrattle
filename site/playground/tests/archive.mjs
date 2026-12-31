@@ -221,6 +221,20 @@ globalThis.fetch = async (url) => {
 };
 await assert.rejects(github('https://github.com/a/b'), { key: 'githubSymlink', args: [symlinkPath] });
 
+// AnTT proof files are never fetched, but a symlinked .antt still names the entry instead of being skipped.
+const anttLink = 'proofs/lemma\u200b.antt';
+globalThis.fetch = async (url) => {
+  assert.ok(url.startsWith('https://api.github.com/'), 'reject before fetching any source');
+  return new Response(JSON.stringify({
+    tree: [
+      { path: 'src/main.rt', mode: '100644', type: 'blob', size: 1 },
+      { path: anttLink, mode: '120000', type: 'blob', size: 1 },
+    ],
+    truncated: false,
+  }));
+};
+await assert.rejects(github('https://github.com/a/b'), { key: 'githubSymlink', args: [anttLink] });
+
 // /tree/<ref>/<subdir> uses a single git trees API request and fetches files concurrently
 const alphaBuild = 'rattle_binary(name = "alpha")\n';
 const alphaMain = '#![dialect(Rust)]\nfn main(){}\n';

@@ -1763,6 +1763,41 @@ mod tests {
     }
 
     #[test]
+    fn mock_tree_rejects_symlinked_antt_by_name() {
+        let tree_json = r#"{
+            "sha": "deadbeef", "truncated": false,
+            "tree": [
+                {"path": "src/main.rt", "mode": "100644", "type": "blob", "size": 45},
+                {"path": "proofs/lemma.antt", "mode": "120000", "type": "blob", "size": 12}
+            ]
+        }"#;
+        let base = spawn_mock_http(1, move |path, _req| {
+            if path == "/repos/acme/demo/git/trees/main:proj?recursive=1" {
+                (200, vec![], tree_json.as_bytes().to_vec())
+            } else {
+                (404, vec![], b"unexpected".to_vec())
+            }
+        });
+        let err = fetch_tree(
+            &base,
+            &base,
+            "=http",
+            "acme",
+            "demo",
+            "main",
+            "proj",
+            None,
+            TreeLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err.0.contains("proofs/lemma.antt") && err.0.contains("symlink"),
+            "{}",
+            err.0
+        );
+    }
+
+    #[test]
     fn mock_tree_rate_limit_gives_friendly_hint() {
         let base_anon = spawn_mock_http(1, |_path, _req| {
             (
