@@ -77,6 +77,62 @@ try {
     writeTree(dir, files);
     cases.push({ name, input: dir, ...opts });
   };
+  addDir('scalar_columns_and_controls', {
+    'src/lib.rt': '#![dialect(Rust)]\r\n\tpub fn f(){ /*雪😀*/ unsafe {} /* ``<img>\u200b\ufeff\u202e\u2066\u2028\u2029\x1b */ }\r\n',
+    'src/a`[x]*&\u200b\u2028.rt': '#[total]\nfn g() {}\n',
+  });
+  const deep = {};
+  for (let depth = 0; depth <= 16; depth++) {
+    const file = depth ? 'n/'.repeat(depth - 1) + 'n.rt' : 'lib.rt';
+    deep['src/' + file] = depth === 16
+      ? 'pub fn 值(x:u8)->u8 requires { x ≡ 7 } { x }\r\n'
+      : 'pub mod n;\r\n';
+  }
+  addDir('deep_crlf_checked', deep, { cargoModes: ['checked'], clippyModes: ['checked'] });
+  const wide = {};
+  for (let i = 0; i < 256; i++) {
+    wide['src/m' + i + '.rt'] = 'pub fn f(){ /*😀*/ unsafe {} }\r\n';
+  }
+  wide['src/lib.rt'] = Array.from({ length: 256 }, (_, i) => 'pub mod m' + i + ';').join('\r\n');
+  addDir('wide_unicode_findings', wide);
+  addDir('duplicate_module_same_scope', {
+    'src/lib.rs': 'mod x; mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' });
+  addDir('duplicate_matching_cfg', {
+    'src/lib.rs': '#[cfg(unix)] mod x;\r\n#[cfg( unix )] mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: false, checked: false }, rule: 'UR4012' });
+  for (const [name, source, blocked] of [
+    ['cfg_attr_path', '#[cfg_attr(unix, path = "x.rs")] mod x; mod x;', true],
+    ['unconditional', '#[cfg(unix)] mod x; mod x;', true],
+    ['broader_any', '#[cfg(unix)] mod x; #[cfg(any(unix, windows))] mod x;', true],
+    ['absorption', '#[cfg(all(unix, any(unix, windows)))] mod x; #[cfg(unix)] mod x;', true],
+    ['de_morgan', '#[cfg(not(any(unix, windows)))] mod x; #[cfg(all(not(unix), not(windows)))] mod x;', true],
+    ['target_families', '#[cfg(unix)] mod x; #[cfg(windows)] mod x;', false],
+    ['dead_target', '#[cfg(all(unix, windows))] mod x; #[cfg(unix)] mod x;', false],
+    ['features', '#[cfg(feature = "a")] mod x; #[cfg(feature = "b")] mod x;', false],
+    ['different_os', '#[cfg(target_os="linux")] mod x; #[cfg(target_os="macos")] mod x;', false],
+    ['dead_os', '#[cfg(all(target_os="linux",target_os="macos"))] mod x; mod x;', false],
+    ['empty_any', '#[cfg(any())] mod x; #[cfg(any())] mod x;', false],
+    ['exclusive', '#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;', false],
+    ['empty_all', 'mod x; #[cfg(all())] mod x;', true],
+    ['singleton_all', '#[cfg(unix)] mod x; #[cfg(all(unix))] mod x;', true],
+    ['double_negation', '#[cfg(unix)] mod x; #[cfg(not(not(unix)))] mod x;', true],
+  ]) {
+    addDir('module_cfg_' + name, {
+      'src/lib.rs': source,
+      'src/x.rs': '',
+    }, blocked
+      ? { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' }
+      : { expectWrite: { strict: true, checked: true }, unblockedModules: true, cargoModes: ['strict'] });
+  }
+  addDir('shared_module_distinct_scopes', {
+    'src/lib.rs': 'pub mod a; pub mod b;',
+    'src/a.rs': '#[path = "x.rs"] pub mod x;',
+    'src/b.rs': '#[path = "x.rs"] pub mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: true, checked: true }, rule: 'UR4011', cargoModes: ['strict', 'checked'] });
   const addFile = (name, text, opts = {}) => {
     const file = path.join(scenariosDir, name);
     fs.writeFileSync(file, text, 'utf8');
@@ -517,7 +573,7 @@ try {
     ], true, 'paths', undefined, 'checked'));
     const targets = result.entries.map((entry, i) => [entry, result.output_targets[i]]);
     const exit = targets.find(([entry]) => entry.message.includes('numeric main exit status'));
-    const paths = targets.filter(([entry]) => entry.message.startsWith('Added #[path'));
+    const paths = targets.filter(([entry]) => entry.code === 'UR4004');
     if (!result.write || exit[0].line !== (separator === ' ' ? 3 : 4)
         || exit[1][0] !== 'main.rs' || exit[1][1] !== expected
         || paths.length !== 2 || paths[0][1][1] !== 2 || paths[1][1][1] !== (separator === ' ' ? 4 : 5)) {
@@ -550,6 +606,16 @@ try {
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.unblockedModules && (!result.readiness.ready_to_compile || result.entries.some(e => e.code === 'UR4012'))) {
+        problems.push('inactive or mutually exclusive declarations blocked compilation');
+      }
+      if (tc.rule) {
+        const blocked = tc.rule === 'UR4012';
+        if (result.readiness.ready_to_compile !== !blocked
+            || !result.entries.some(e => e.code === tc.rule && e.label === (blocked ? 'rejected' : 'retained'))) {
+          problems.push('incorrect module readiness or disposition for ' + tc.rule);
+        }
+      }
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
       }

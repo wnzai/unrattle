@@ -1516,16 +1516,12 @@ impl LineIndex {
             return None;
         }
         const MAX_CHARS: usize = 120;
-        if trimmed.len() <= MAX_CHARS {
-            return Some(trimmed.to_owned());
-        }
-        let mut chars = trimmed.chars();
-        let taken: String = chars.by_ref().take(MAX_CHARS).collect();
-        if chars.next().is_some() {
-            Some(format!("{taken}…"))
-        } else {
-            Some(taken)
-        }
+        let Some((end, _)) = trimmed.char_indices().nth(MAX_CHARS) else {
+            return Some(crate::project::escape_display_path(trimmed));
+        };
+        let mut snippet = crate::project::escape_display_path(&trimmed[..end]);
+        snippet.push('…');
+        Some(snippet)
     }
 }
 
@@ -2869,6 +2865,7 @@ fn analyze_source(
         let collect_traits = saw_async && saw_trait;
         let collect_objects = saw_dyn;
 
+        let mut scope = crate::project::ModuleScope::default();
         let mut tmp_modules = Vec::new();
         let mut tmp_module_refs = Vec::new();
         let mut tmp_valid_paths: Vec<usize> = Vec::new();
@@ -2911,6 +2908,7 @@ fn analyze_source(
                             &mut lines,
                             is_rt,
                             false,
+                            &mut scope,
                             std::slice::from_ref(&item),
                             &mut inline_buf,
                             &mut steps_buf,
@@ -3631,6 +3629,7 @@ fn collect_modules(
     lines: &mut LazyLines,
     is_rt: bool,
     parent_cfg_gated: bool,
+    scope: &mut crate::project::ModuleScope,
     items: &[syn::Item],
     inline: &mut Vec<String>,
     steps: &mut Vec<DirStep>,
@@ -3719,6 +3718,14 @@ fn collect_modules(
         let (mod_line, mod_col) = lines
             .get(source)
             .line_col_at(source, position(module.ident.span()));
+        if scope.duplicate(source, module, &fs_name) {
+            findings.push(finding(
+                source, lines.get(source), position(module.ident.span()), Rejected, "UR4012",
+                format!("Module `{raw_name}` is declared more than once in this scope (rustc E0428)."),
+                Some("Remove the duplicate declaration, rename one module, or use mutually exclusive `#[cfg]` conditions.".into()),
+            ));
+            continue;
+        }
         inline.push(raw_name);
         match &module.content {
             None => {
@@ -3802,6 +3809,7 @@ fn collect_modules(
                     lines,
                     is_rt,
                     child_cfg_gated,
+                    &mut crate::project::ModuleScope::default(),
                     nested_items,
                     inline,
                     steps,
@@ -3977,6 +3985,7 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
                         &mut lines,
                         false,
                         false,
+                        &mut crate::project::ModuleScope::default(),
                         std::slice::from_ref(&item),
                         &mut inline_buf,
                         &mut steps_buf,

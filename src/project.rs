@@ -89,13 +89,16 @@ pub struct Entry {
 }
 
 pub fn escape_display_path(path: &str) -> String {
+    if path.is_ascii() && !path.bytes().any(|b| b.is_ascii_control()) {
+        return path.to_owned();
+    }
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
         let code = ch as u32;
         if ch.is_control()
             || matches!(code,
                 0x00ad | 0x061c | 0x06dd | 0x070f | 0x180e | 0x200b..=0x200f
-                | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb
+                | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb
                 | 0x0890..=0x0891 | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a
                 | 0xe0001 | 0xe0020..=0xe007f)
         {
@@ -1037,7 +1040,7 @@ fn md_code_span(text: &str) -> String {
 }
 
 pub(crate) fn md_prose_path(text: &str) -> String {
-    if text.contains('`') {
+    if text.contains(['`', '<', '[', '*']) {
         md_code_span(text)
     } else {
         text.to_owned()
@@ -1436,6 +1439,222 @@ fn strip_profiles(manifest: &str) -> String {
     match manifest.find("\n[profile.") {
         Some(pos) => format!("{}\n", manifest[..pos].trim_end()),
         None => manifest.to_owned(),
+    }
+}
+
+/// Keep target predicates symbolic. A junction is all when its identity is
+/// true, any when false. No host cfg values enter CLI or WASM decisions.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum CfgExpr {
+    Const(bool),
+    Atom(String),
+    Not(Box<Self>),
+    Junction(bool, Vec<Self>),
+}
+
+impl CfgExpr {
+    fn negate(self) -> Self {
+        match self {
+            Self::Const(b) => Self::Const(!b),
+            Self::Not(inner) => *inner,
+            other => Self::Not(Box::new(other)),
+        }
+    }
+
+    fn junction(all: bool, terms: Vec<Self>) -> Self {
+        let mut items = Vec::new();
+        for term in terms {
+            match term {
+                Self::Const(b) if b != all => return Self::Const(!all),
+                Self::Const(_) => {}
+                Self::Junction(op, nested) if op == all => items.extend(nested),
+                term => items.push(term),
+            }
+        }
+        sort_by_stable(&mut items, Self::cmp);
+        items.dedup();
+        // A positive group of the same kind was flattened above. Its
+        // negation still conflicts when all its children are present.
+        let contains = |term: &Self| items.binary_search(term).is_ok();
+        for item in &items {
+            if let Self::Not(inner) = item {
+                let complement = match inner.as_ref() {
+                    Self::Junction(op, group) if *op == all => group.iter().all(contains),
+                    term => contains(term),
+                };
+                if complement {
+                    return Self::Const(!all);
+                }
+            }
+        }
+        match items.len() {
+            0 => Self::Const(all),
+            1 => items.pop().unwrap(),
+            _ => Self::Junction(all, items),
+        }
+    }
+
+    fn atoms<'a>(&'a self, keys: &mut Vec<&'a str>) {
+        if keys.len() > 8 {
+            return;
+        }
+        match self {
+            Self::Atom(key) if !keys.contains(&key.as_str()) => keys.push(key),
+            Self::Not(inner) => inner.atoms(keys),
+            Self::Junction(_, terms) => {
+                for term in terms {
+                    term.atoms(keys);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn eval(&self, keys: &[&str], bits: usize) -> bool {
+        match self {
+            Self::Const(b) => *b,
+            Self::Atom(key) => bits & (1 << keys.iter().position(|k| k == key).unwrap()) != 0,
+            Self::Not(inner) => !inner.eval(keys, bits),
+            Self::Junction(true, terms) => terms.iter().all(|term| term.eval(keys, bits)),
+            Self::Junction(false, terms) => terms.iter().any(|term| term.eval(keys, bits)),
+        }
+    }
+
+    /// A conflict needs a live shared assignment and implication in either
+    /// direction. Mere overlap (e.g. two independent features) is insufficient.
+    fn conflicts(&self, other: &Self) -> bool {
+        let mut keys = Vec::new();
+        self.atoms(&mut keys);
+        other.atoms(&mut keys);
+        if keys.len() > 8 {
+            return self == other;
+        }
+        // Each mask represents one single-valued target property. All bits
+        // clear is valid: a target may have a value absent from these guards.
+        let mut groups = [0usize; 7];
+        for (i, key) in keys.iter().enumerate() {
+            let group = match key.split_once('=') {
+                None if matches!(*key, "unix" | "windows") => 0,
+                Some(("target_os", _)) => 1,
+                Some(("target_arch", _)) => 2,
+                Some(("target_env", _)) => 3,
+                Some(("target_endian", _)) => 4,
+                Some(("target_pointer_width", _)) => 5,
+                Some(("target_vendor", _)) => 6,
+                _ => continue,
+            };
+            groups[group] |= 1 << i;
+        }
+        let (mut both, mut left_only, mut right_only) = (false, false, false);
+        for bits in 0usize..1 << keys.len() {
+            if groups.iter().any(|mask| (bits & mask).count_ones() > 1) {
+                continue;
+            }
+            match (self.eval(&keys, bits), other.eval(&keys, bits)) {
+                (true, true) => both = true,
+                (true, false) => left_only = true,
+                (false, true) => right_only = true,
+                _ => {}
+            }
+            if left_only && right_only {
+                return false;
+            }
+        }
+        both
+    }
+
+    // Only consume the cfg grammar. Unknown predicates fall back to an
+    // opaque key, so unsupported syntax cannot turn into an unconditional mod.
+    fn parse(tokens: &mut &[&str]) -> Option<Self> {
+        let name = *tokens.split_off_first()?;
+        if take_token(tokens, "(") {
+            let mut terms = Vec::new();
+            while !take_token(tokens, ")") {
+                terms.push(Self::parse(tokens)?);
+                if !take_token(tokens, ",") {
+                    if !take_token(tokens, ")") {
+                        return None;
+                    }
+                    break;
+                }
+            }
+            return match name {
+                "all" | "any" => Some(Self::junction(name == "all", terms)),
+                "not" if terms.len() == 1 => Some(terms.pop()?.negate()),
+                _ => None,
+            };
+        }
+        if take_token(tokens, "=") {
+            let value = tokens.split_off_first()?;
+            return Some(Self::Atom(format!("{name}={value}")));
+        }
+        Some(match name {
+            "true" => Self::Const(true),
+            "false" => Self::Const(false),
+            _ => Self::Atom(name.to_owned()),
+        })
+    }
+
+    fn guard(source: &str, attr: &syn::Attribute) -> Self {
+        let mut text = &source[attr.bracket_token.span.join().byte_range()];
+        let mut tokens = Vec::new();
+        for token in rustc_lexer::tokenize(text) {
+            let (part, rest) = text.split_at(token.len);
+            text = rest;
+            if !matches!(
+                token.kind,
+                rustc_lexer::TokenKind::Whitespace
+                    | rustc_lexer::TokenKind::LineComment
+                    | rustc_lexer::TokenKind::BlockComment { .. }
+            ) {
+                tokens.push(part);
+            }
+        }
+        if let ["[", "cfg", "(", body @ .., ")", "]"] = tokens.as_slice() {
+            let mut rest = body;
+            if let Some(expr) = Self::parse(&mut rest)
+                && matches!(rest, [] | [","])
+            {
+                return expr;
+            }
+        }
+        Self::Atom(tokens.join("\0"))
+    }
+}
+
+fn take_token(tokens: &mut &[&str], expected: &str) -> bool {
+    if tokens.first() == Some(&expected) {
+        *tokens = &tokens[1..];
+        true
+    } else {
+        false
+    }
+}
+
+/// Track names per lexical module independently of the file a path loads.
+#[derive(Default)]
+pub(crate) struct ModuleScope(std::collections::HashMap<String, Vec<CfgExpr>>);
+
+impl ModuleScope {
+    pub(crate) fn duplicate(&mut self, source: &str, module: &syn::ItemMod, name: &str) -> bool {
+        // cfg_attr selects attributes (e.g. path), not a separate name scope.
+        let guards = module
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("cfg"))
+            .map(|a| CfgExpr::guard(source, a))
+            .collect();
+        let guard = CfgExpr::junction(true, guards);
+        // A guard conflicts with itself exactly when it has a live assignment.
+        if guard != CfgExpr::Const(true) && !guard.conflicts(&guard) {
+            return false;
+        }
+        let previous = self.0.entry(name.to_owned()).or_default();
+        // Implication is directional: a third declaration can imply a
+        // previously rejected guard without implying the first declaration.
+        let duplicate = previous.iter().any(|prior| guard.conflicts(prior));
+        previous.push(guard);
+        duplicate
     }
 }
 
@@ -2260,56 +2479,41 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     targets_with_submods.dedup();
 
     // Detect circular module dependencies across `mod` / `#[path]` / `#[cfg_attr(..., path = ...)]`
-    // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over dense
-    // node indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
-    let mut target_to_id: Vec<(PathBuf, usize)> = Vec::new();
+    // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over pending
+    // file indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
+    // Use the first pending index for each target. Collisions share a node,
+    // leaving their later slots unused and preserving source order.
+    let mut node_ids = vec![0; pending.len()];
     let mut cycle_errors: Vec<Vec<(usize, usize, String)>> = Vec::new();
     if kind_is_dir {
-        let mut id_to_display: Vec<String> = Vec::with_capacity(pending.len());
-        let mut roots: Vec<usize> = Vec::new();
-        target_to_id.reserve(pending.len());
-        for (idx, item) in pending.iter().enumerate() {
-            target_to_id.push((item.target.clone(), idx));
-        }
+        let mut target_to_id: Vec<_> = pending
+            .iter()
+            .enumerate()
+            .map(|(idx, item)| (item.target.clone(), idx))
+            .collect();
         sort_by_stable(&mut target_to_id, |a, b| a.0.cmp(&b.0));
-        // Deduplicate by target while assigning dense IDs in original `pending` order.
-        let mut unique_targets: Vec<(PathBuf, usize)> = Vec::with_capacity(target_to_id.len());
-        let mut first_pending_idx: Vec<usize> = Vec::with_capacity(target_to_id.len());
-        for (target, pidx) in target_to_id {
-            if unique_targets.last().is_some_and(|(t, _)| *t == target) {
-                continue;
+        target_to_id.dedup_by(|later, first| {
+            if later.0 == first.0 {
+                node_ids[later.1] = first.1;
+                true
+            } else {
+                false
             }
-            unique_targets.push((target, pidx));
-            first_pending_idx.push(pidx);
+        });
+        for &(_, id) in &target_to_id {
+            node_ids[id] = id;
         }
-        sort_by_stable(&mut first_pending_idx, usize::cmp);
-        for &pidx in &first_pending_idx {
-            id_to_display.push(slash(&pending[pidx].display));
-        }
-        for (_, pidx) in &mut unique_targets {
-            *pidx = first_pending_idx
-                .binary_search(pidx)
-                .expect("pending index present");
-        }
-        target_to_id = unique_targets;
-        for item in &pending {
-            if item.crate_root
-                && let Ok(i) =
-                    target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(item.target.as_path()))
-            {
-                roots.push(target_to_id[i].1);
-            }
-        }
-        let node_count = id_to_display.len();
+        let node_count = pending.len();
         cycle_errors.resize_with(node_count, Vec::new);
         let mut adj: Vec<Vec<(usize, usize, usize)>> = vec![Vec::new(); node_count];
-        for item in &pending {
-            let Ok(i) =
-                target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(item.target.as_path()))
-            else {
+        let mut roots = Vec::new();
+        for (item, &node_id) in pending.iter().zip(&node_ids) {
+            if item.crate_root {
+                roots.push(node_id);
+            }
+            if item.converted.module_refs.is_empty() {
                 continue;
-            };
-            let node_id = target_to_id[i].1;
+            }
             let file_dir = item.relative.parent().unwrap_or(Path::new(""));
             let submod_dir = module_dir(
                 &item.relative,
@@ -2408,7 +2612,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             let cycle: String = path_stack[start_pos..]
                                 .iter()
                                 .chain(std::iter::once(&next))
-                                .map(|&id| id_to_display[id].as_str())
+                                .map(|&id| slash_cow(&pending[id].display))
                                 .collect::<Vec<_>>()
                                 .join(" -> ");
                             let cycle_prose = md_prose_path(&cycle);
@@ -2455,7 +2659,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             .get(index)
             .is_some_and(|(path, _)| path.starts_with(dir))
     };
-    for item in pending {
+    for (item, node_id) in pending.into_iter().zip(node_ids) {
         let PendingFile {
             display,
             relative,
@@ -2493,8 +2697,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             ));
         };
         let mut had_cycle_at: Vec<(usize, usize)> = Vec::new();
-        if let Ok(i) = target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(target.as_path())) {
-            let node_id = target_to_id[i].1;
+        if kind_is_dir {
             for (line, col, message) in std::mem::take(&mut cycle_errors[node_id]) {
                 had_cycle_at.push((line, col));
                 push_finding(
@@ -2732,7 +2935,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         }
                         Ok(norm) => {
                             if !path_set_contains(&rs_relatives, &norm) {
-                                let norm_s = slash(&norm);
+                                let norm_s = escape_display_path(&slash_cow(&norm));
                                 let norm_prose = md_prose_path(&norm_s);
                                 let norm_code = md_code_span(&norm_s);
                                 let path_code = md_code_span(&path_attr);
@@ -2752,7 +2955,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             } else if !had_cycle_at.contains(&(attr_line, attr_col))
                                 && !path_set_insert(&mut loaded_mod_targets, norm.clone())
                             {
-                                let norm_s = slash(&norm);
+                                let norm_s = escape_display_path(&slash_cow(&norm));
                                 let norm_code = md_code_span(&format!("src/{norm_s}"));
                                 push_finding(
                                     &mut converted.findings,
@@ -2909,8 +3112,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 );
             }
         }
-        let display_slash = escape_display_path(&slash(display));
-        let target_slash = escape_display_path(&slash(&target));
+        let display_slash = escape_display_path(&slash_cow(display));
+        let target_slash = escape_display_path(&slash_cow(&target));
         source_files_seen.push(display_slash.clone());
         if count_path_get(&destinations, &target).is_some_and(|count| count > 1) {
             push_finding(
