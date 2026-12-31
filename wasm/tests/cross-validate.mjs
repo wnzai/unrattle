@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { withSkippedFiles } from '../../site/playground/import.js';
 import { discoverPathTargets } from '../../site/playground/archive.js';
 
 const hasClippy = spawnSync('cargo', ['clippy', '--version'], { encoding: 'utf8' }).status === 0;
@@ -585,6 +586,10 @@ try {
     const directory = fs.statSync(tc.input).isDirectory();
     const rel = directory ? walk(tc.input) : [path.basename(tc.input)];
     if (directory) discoverPathExtras(tc.input, rel);
+    // Reconstruct import metadata from the paths omitted from the WASM payload.
+    const included = new Set([...rel, 'BUILD.bazel']);
+    const skipped = directory ? walk(tc.input, tc.input, [], true)
+      .filter(file => !included.has(file)).map(file => file.split(path.sep).join('/')) : [];
     rel.sort();
     const files = rel.flatMap((r) => [
       r.split(path.sep).join('/'),
@@ -603,6 +608,7 @@ try {
       const args = ['convert', tc.input, '--out', out, ...(mode === 'strict' ? [] : [`--${mode}`])];
       const run = spawnSync(cli, args, { encoding: 'utf8' });
       const result = JSON.parse(bindings.migrate(files, directory, pkgName, bazel, mode));
+      result.report = withSkippedFiles(result.report, skipped);
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);

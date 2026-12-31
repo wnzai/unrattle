@@ -1,7 +1,7 @@
 // UnRattle Playground. Everything runs here, in the browser: the converter is
 // the same Rust code as the CLI, compiled to WebAssembly (pkg/). No request
 // leaves this origin except an explicit GitHub import. Local files stay here.
-import { github, local, dropped, safePath, sample } from './import.js';
+import { displayPath, withSkippedFiles, github, local, dropped, safePath, sample } from './import.js';
 import { ImportError } from './archive.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
@@ -12,9 +12,6 @@ import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
 const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
-// Match project::escape_display_path (src/project.rs) while retaining raw paths as file keys.
-const displayPath = value => String(value).replace(/[\p{Cc}\u00ad\u061c\u06dd\u070f\u0890\u0891\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}]/gu,
-  char => '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
 // The shared report emits exclusion annotations outside its located diagnostics.
 const excludedLine = /^ {4}[^\n]+: (?:outside the selected source root|not referenced as a Rust module)\. \[excluded\]$/;
 let excludedCount = 0;
@@ -969,8 +966,9 @@ function mayOmitDeepFiles() {
 // MIGRATION.md as shown and downloaded: the converter's report, plus a note
 // when the browser may have left files out of a folder import.
 function reportText(result) {
-  if (!mayOmitDeepFiles()) return result.report;
-  return result.report.replace(/\n*$/, '\n\n') + '> ' + TEXT.en.folderMayOmit + '\n';
+  const report = withSkippedFiles(result.report, state.importSummary?.skippedPaths);
+  if (!mayOmitDeepFiles()) return report;
+  return report.replace(/\n*$/, '\n\n') + '> ' + TEXT.en.folderMayOmit + '\n';
 }
 function convert(cachedResult = null) {
   cancelPendingConvert();

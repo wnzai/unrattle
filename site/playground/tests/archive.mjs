@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
+import { withSkippedFiles, github, local, formatRateLimitWait, TREE_LIMIT, TREE_LIMIT_LABEL } from '../import.js';
 import { zip } from '../zip.js';
 import { MiB, MAX_PATH_DEPTH, bounded, ImportError, discoverPathTargets } from '../archive.js';
 import { TEXT } from '../messages.js';
@@ -322,6 +322,17 @@ const pathLocal = await local([
 ]);
 assert.equal(pathLocal.files['src/parts/table.in'], tableIn);
 assert.equal(pathLocal.files['src/ignored.txt'], undefined);
+
+const skipped = ['notes.txt', 'src/a.RT', 'src/b.rt.txt', 'src/util．rt'];
+const mixed = await local([
+  ['p/src/main.rt', new TextEncoder().encode('#![dialect(Rust)]\nfn main(){}')],
+  ...skipped.map(path => ['p/' + path, new Uint8Array([255])]),
+]);
+assert.deepEqual(mixed.importSummary.skippedPaths, skipped);
+assert.deepEqual(Object.keys(mixed.files), ['src/main.rt']);
+assert.deepEqual(pathLocal.importSummary.skippedPaths, ['src/ignored.txt']);
+assert.equal(withSkippedFiles('report', skipped), 'report\n## Skipped non-source files\n\n'
+  + skipped.map(path => `    ${path}: non-source\n`).join(''));
 
 const ghPathRoutes = new Map([
   ['https://api.github.com/repos/a/b/git/trees/HEAD?recursive=1', JSON.stringify({

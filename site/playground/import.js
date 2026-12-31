@@ -354,6 +354,18 @@ function decodeSource(bytes, path) {
   }
 }
 
+// Match project::escape_display_path (src/project.rs) while retaining raw paths as file keys.
+export const displayPath = value => String(value).replace(/[\p{Cc}\u00ad\u061c\u06dd\u070f\u0890\u0891\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}]/gu,
+  char => '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
+
+// Directory imports filter paths before WASM sees them. Keep the report in
+// sync with the CLI without reading unreferenced blobs.
+export function withSkippedFiles(report, paths) {
+  if (!paths?.length) return report;
+  const lines = [...paths].sort().map(path => `    ${displayPath(path)}: non-source\n`);
+  return report + '\n## Skipped non-source files\n\n' + lines.join('');
+}
+
 export async function local(items, signal) {
   let archiveMeta = null;
   if (items.length === 1 && /\.zip$/i.test(items[0][0])) {
@@ -446,6 +458,7 @@ export async function local(items, signal) {
     importedCount: names.length + (build !== null ? 1 : 0),
     skippedCount: totalSkipped,
     skippedSample,
+    skippedPaths: localSkipped,
     strippedRoot: prefix ? root : null,
     crateCount: crates ? crates.length : 1,
   };
