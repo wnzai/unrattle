@@ -760,10 +760,14 @@ pub(crate) fn fetch_tree(
         }
         let is_symlink = entry.mode == "120000";
         if is_symlink {
-            return Err(Failure(format!(
-                "GitHub entry '{}' is a symlink, which is not supported; replace it with a regular file and retry",
-                entry.path
-            )));
+            return Err(Failure::rejected(
+                "symlink",
+                &entry.path,
+                format!(
+                    "GitHub entry '{}' is a symlink, which is not supported; replace it with a regular file and retry",
+                    entry.path
+                ),
+            ));
         }
         if extension(Path::new(&entry.path)) == Some("antt") {
             files.insert(entry.path, Vec::new());
@@ -1754,11 +1758,11 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err.0.contains("linked/src/main.rt")
-                && err.0.contains("symlink")
-                && err.0.contains("regular file"),
+            err.message.contains("linked/src/main.rt")
+                && err.message.contains("symlink")
+                && err.message.contains("regular file"),
             "{}",
-            err.0
+            err.message
         );
     }
 
@@ -1791,9 +1795,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err.0.contains("proofs/lemma.antt") && err.0.contains("symlink"),
+            err.message.contains("proofs/lemma.antt") && err.message.contains("symlink"),
             "{}",
-            err.0
+            err.message
         );
     }
 
@@ -1822,9 +1826,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err.0.contains("60/hour") && err.0.contains("GITHUB_TOKEN"),
+            err.message.contains("60/hour") && err.message.contains("GITHUB_TOKEN"),
             "{}",
-            err.0
+            err.message
         );
 
         let base_tok = spawn_mock_http(1, |_path, _req| {
@@ -1847,9 +1851,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err_tok.0.contains("rate limit exceeded") && !err_tok.0.contains("60/hour"),
+            err_tok.message.contains("rate limit exceeded") && !err_tok.message.contains("60/hour"),
             "{}",
-            err_tok.0
+            err_tok.message
         );
     }
 
@@ -1870,7 +1874,7 @@ mod tests {
             TreeLimits::default(),
         )
         .unwrap_err();
-        assert!(err.0.contains("truncated"), "{}", err.0);
+        assert!(err.message.contains("truncated"), "{}", err.message);
 
         let too_many_base = spawn_mock_http(1, |_path, _req| {
             (
@@ -1899,7 +1903,11 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(err.0.contains("2 file download limit"), "{}", err.0);
+        assert!(
+            err.message.contains("2 file download limit"),
+            "{}",
+            err.message
+        );
 
         let too_big_base = spawn_mock_http(1, |_path, _req| {
             (
@@ -1927,7 +1935,11 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(err.0.contains("total download limit"), "{}", err.0);
+        assert!(
+            err.message.contains("total download limit"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
@@ -1995,14 +2007,18 @@ mod tests {
         let proxy_only = b"HTTP/1.1 200 Connection Established\r\n\r\n";
         let err = parse_http_response(proxy_only).unwrap_err();
         assert!(
-            err.0.contains("incomplete HTTP response") && err.0.contains("Next:"),
+            err.message.contains("incomplete HTTP response") && err.message.contains("Next:"),
             "{}",
-            err.0
+            err.message
         );
 
         let continue_only = b"HTTP/1.1 100 Continue\r\n\r\n";
         let err = parse_http_response(continue_only).unwrap_err();
-        assert!(err.0.contains("incomplete HTTP response"), "{}", err.0);
+        assert!(
+            err.message.contains("incomplete HTTP response"),
+            "{}",
+            err.message
+        );
 
         let proxy_then_ok =
             b"HTTP/1.1 200 Connection Established\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
@@ -2030,8 +2046,14 @@ mod tests {
         for status in [407, 502] {
             let raw = format!("HTTP/1.1 {status} Proxy failure\r\nContent-Length: 0\r\n\r\n");
             let error = parse_http_response(raw.as_bytes()).unwrap_err();
-            assert!(error.0.contains(&format!("status {status}")), "{}", error.0);
-            assert!(error.0.contains("HTTPS_PROXY") && error.0.contains("local checkout"));
+            assert!(
+                error.message.contains(&format!("status {status}")),
+                "{}",
+                error.message
+            );
+            assert!(
+                error.message.contains("HTTPS_PROXY") && error.message.contains("local checkout")
+            );
         }
 
         let multiple =
@@ -2058,9 +2080,9 @@ mod tests {
         let err = http_get_with_timeouts(&url, "=http", &[], 64 * 1024, 2, 5).unwrap_err();
         server.join().unwrap();
         assert!(
-            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            err.message.contains("GitHub request failed") && err.message.contains("Next:"),
             "{}",
-            err.0
+            err.message
         );
     }
 
@@ -2080,9 +2102,9 @@ mod tests {
         let _ = tx.send(());
         server.join().unwrap();
         assert!(
-            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            err.message.contains("GitHub request failed") && err.message.contains("Next:"),
             "{}",
-            err.0
+            err.message
         );
     }
 
@@ -2135,9 +2157,9 @@ mod tests {
         .unwrap_err();
         server.join().unwrap();
         assert!(
-            err.0.contains("GitHub request failed") && err.0.contains("Next:"),
+            err.message.contains("GitHub request failed") && err.message.contains("Next:"),
             "{}",
-            err.0
+            err.message
         );
     }
 
@@ -2164,13 +2186,13 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err_sec.0.contains("secondary rate limit")
-                && err_sec.0.contains("HTTP 403")
-                && err_sec.0.contains("retry after 90s")
-                && err_sec.0.contains("GITHUB_TOKEN")
-                && err_sec.0.contains("local checkout"),
+            err_sec.message.contains("secondary rate limit")
+                && err_sec.message.contains("HTTP 403")
+                && err_sec.message.contains("retry after 90s")
+                && err_sec.message.contains("GITHUB_TOKEN")
+                && err_sec.message.contains("local checkout"),
             "{}",
-            err_sec.0
+            err_sec.message
         );
 
         // 2. HTTP 429 on single raw file download with Retry-After > 120s (formats in minutes)
@@ -2184,11 +2206,11 @@ mod tests {
         let file_url = format!("{base_file_429}/src/main.rt");
         let err_file = fetch_file(&file_url, "=http", None).unwrap_err();
         assert!(
-            err_file.0.contains("HTTP 429")
-                && err_file.0.contains("retry after ~3 min")
-                && err_file.0.contains("GITHUB_TOKEN"),
+            err_file.message.contains("HTTP 429")
+                && err_file.message.contains("retry after ~3 min")
+                && err_file.message.contains("GITHUB_TOKEN"),
             "{}",
-            err_file.0
+            err_file.message
         );
 
         // 3. HTTP 429 with HTTP-date Retry-After on authenticated request
@@ -2212,13 +2234,13 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err_date.0.contains("HTTP 429")
+            err_date.message.contains("HTTP 429")
                 && err_date
-                    .0
+                    .message
                     .contains("retry after Wed, 21 Oct 2026 07:28:00 GMT")
-                && !err_date.0.contains("60/hour"),
+                && !err_date.message.contains("60/hour"),
             "{}",
-            err_date.0
+            err_date.message
         );
 
         // 4. Repository archive (codeload ZIP) returning HTTP 429 with Retry-After
@@ -2251,11 +2273,11 @@ mod tests {
         .err()
         .expect("archive 429 must fail");
         assert!(
-            err_arch.0.contains("HTTP 429")
-                && err_arch.0.contains("retry after 45s")
-                && err_arch.0.contains("GITHUB_TOKEN"),
+            err_arch.message.contains("HTTP 429")
+                && err_arch.message.contains("retry after 45s")
+                && err_arch.message.contains("GITHUB_TOKEN"),
             "{}",
-            err_arch.0
+            err_arch.message
         );
 
         // 5. Repository archive returning HTTP 403 with X-RateLimit-Remaining: 0 + X-RateLimit-Reset
@@ -2292,11 +2314,11 @@ mod tests {
         .err()
         .expect("archive 403 must fail");
         assert!(
-            err_arch_403.0.contains("HTTP 403")
-                && err_arch_403.0.contains("resets in ~")
-                && err_arch_403.0.contains("GITHUB_TOKEN"),
+            err_arch_403.message.contains("HTTP 403")
+                && err_arch_403.message.contains("resets in ~")
+                && err_arch_403.message.contains("GITHUB_TOKEN"),
             "{}",
-            err_arch_403.0
+            err_arch_403.message
         );
     }
 }

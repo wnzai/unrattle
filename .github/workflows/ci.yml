@@ -109,6 +109,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/diagnostics.pw.mjs http://127.0.0.1:8771/
           for engine in chromium webkit; do
             NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/poisoning.pw.mjs "$hashed" "$engine"
+            NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/deep-folder.pw.mjs http://127.0.0.1:8771/ "$engine"
           done
       - name: Validate archive handling and headless folder conversion
         run: |

@@ -95,7 +95,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 #download:not(:disabled){background:var(--fg);color:var(--bg);border-color:var(--fg)}#download:not(:disabled):hover{opacity:.86;border-color:var(--fg)}
 #tab-source{display:none}
 .status{margin:0 1.25rem;padding:.5rem 0;font-size:.84rem;color:var(--mut);min-height:2rem;overflow-wrap:anywhere}
-.status.bad{color:var(--bad)}.status.ok{color:var(--ok)}
+.status.bad,.status.warn{color:var(--bad)}.status.ok{color:var(--ok)}
 #recovery:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:0 1.25rem}
 .panes{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:.5rem 1.25rem 1rem;min-height:0}
 .pane{display:flex;flex-direction:column;min-width:0;min-height:30rem;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}

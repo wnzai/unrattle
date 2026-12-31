@@ -182,6 +182,7 @@ function saveTabDraft() {
       build: state.build,
       files: state.files,
       current: state.current,
+      mayOmitDeep: mayOmitDeepFiles(),
       drafts: otherDrafts,
       crates: state.crates?.length > 1 ? state.crates : null,
       crateIndex: state.crates?.length > 1 ? state.crateIndex : 0,
@@ -277,6 +278,7 @@ function loadTabDraft() {
       crates,
       crateIndex,
       imported: parseImportedProject(data.imported),
+      mayOmitDeep: data.mayOmitDeep === true,
       importedDirty: data.importedDirty !== false,
     };
   } catch {
@@ -299,6 +301,7 @@ function snapshotImportedProject(src = state, dirty = importedDraft?.dirty ?? fa
     name: src.name,
     crates: cloneCrates(src.crates),
     crateIndex: src.crates?.length > 1 ? src.crateIndex : 0,
+    mayOmitDeep: src.mayOmitDeep === true,
     dirty: !!dirty,
   };
 }
@@ -321,6 +324,7 @@ function parseImportedProject(data) {
     name: typeof data.name === 'string' && safePath(data.name) && !data.name.includes('/') ? data.name : 'playground',
     crates,
     crateIndex,
+    mayOmitDeep: data.mayOmitDeep === true,
     dirty: !!data.dirty,
   };
 }
@@ -959,6 +963,15 @@ function renderFileBar() {
   bar.hidden = false;
 }
 
+function mayOmitDeepFiles() {
+  return state.example === null && state.mayOmitDeep === true;
+}
+// MIGRATION.md as shown and downloaded: the converter's report, plus a note
+// when the browser may have left files out of a folder import.
+function reportText(result) {
+  if (!mayOmitDeepFiles()) return result.report;
+  return result.report.replace(/\n*$/, '\n\n') + '> ' + TEXT.en.folderMayOmit + '\n';
+}
 function convert(cachedResult = null) {
   cancelPendingConvert();
   if (!wasm) {
@@ -997,8 +1010,10 @@ function convert(cachedResult = null) {
   const heading = state.mode === 'audit' ? t().audit : state.result.write ? t().ok : format(t().blocked, [problems.length]);
   const parts = [heading, format(t().summary, state.result.counts)];
   if (state.batchSummary) parts.unshift(state.batchSummary + ' ·');
+  const mayOmit = mayOmitDeepFiles();
+  if (mayOmit) parts.push('·', t().folderMayOmit || TEXT.en.folderMayOmit);
   status.textContent = parts.join(' ');
-  status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
+  status.className = problems.length || !state.result.write ? 'status bad' : mayOmit ? 'status warn' : 'status ok';
   restoreProblem();
   renderProblemsAndReadiness();
   const menu = $('generated');
@@ -1048,7 +1063,7 @@ function showOutput(scroll = false) {
   const totalOut = r.files.length + (r.extra_files?.length ?? 0);
   $('generated').hidden = state.tab !== 'rust' || !r.write || state.mode === 'audit' || totalOut < 2;
   const isRustCode = state.tab === 'rust' && r.write && state.mode !== 'audit';
-  const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? r.report : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
+  const text = state.tab === 'rust' ? generatedRust() : state.tab === 'report' ? reportText(r) : (r.write && state.mode !== 'audit' ? r.manifest : emptyOutput());
   const outGutter = $('out-gutter');
   if (state.tab === 'rust') {
     const lines = text.split('\n');
@@ -1292,6 +1307,7 @@ function loadImportedDraft() {
   cancelActiveImport();
   cancelPendingConvert();
   state.example = null;
+  state.mayOmitDeep = importedDraft.mayOmitDeep;
   state.directory = importedDraft.directory;
   state.build = importedDraft.build;
   state.name = importedDraft.name;
@@ -1476,6 +1492,7 @@ function enableImports() {
         problemCategory: 'all',
         selectedProblem: null,
         fileFilter: 'all',
+        mayOmitDeep: data.mayOmitDeep === true,
         importSummary: data.importSummary ?? null,
       });
       importedDraft = snapshotImportedProject(state, false);
@@ -1514,7 +1531,18 @@ function enableImports() {
     $(button).onclick = () => $(picker).click();
     $(picker).onchange = e => {
       const files = [...e.target.files];
-      if (files.length) open(signal => local(files.map(f => [f.webkitRelativePath || f.name, f]), signal), 'badLocal');
+      // WebKit builds the folder picker's file list by recursing with one open
+      // directory per level; past roughly 250 levels it silently skips the rest
+      // and the page cannot see what was left out. The picker gives no entries
+      // to re-walk, so warn on every WebKit folder pick instead of showing a
+      // clean success. Drag and drop uses the Entries API and is checked.
+      const webkitFolderPicker = navigator.vendor === 'Apple Computer, Inc.';
+      const mayOmitDeep = picker === 'directory' && webkitFolderPicker;
+      if (files.length) open(async signal => {
+        const data = await local(files.map(f => [f.webkitRelativePath || f.name, f]), signal);
+        data.mayOmitDeep = mayOmitDeep;
+        return data;
+      }, 'badLocal');
       e.target.value = '';
     };
   }
@@ -1573,6 +1601,7 @@ function savePendingReloadState() {
       build: state.build,
       files: state.files,
       current: state.current,
+      mayOmitDeep: mayOmitDeepFiles(),
     };
     if (state.crates?.length > 1) {
       snapshot.crates = state.crates;
@@ -1640,6 +1669,7 @@ function consumePendingReloadState() {
       crates,
       crateIndex,
       imported: parseImportedProject(data.imported),
+      mayOmitDeep: data.mayOmitDeep === true,
       importedDirty: data.importedDirty !== false,
     };
   } catch {
@@ -1701,6 +1731,7 @@ async function main() {
       name: restored.name,
       build: restored.build,
       example: restored.example,
+      mayOmitDeep: restored.mayOmitDeep,
       crates: restored.crates ?? null,
       crateIndex: restored.crateIndex ?? 0,
       batchSummary: '',
@@ -1729,6 +1760,7 @@ async function main() {
       name: tabDraft.name,
       build: tabDraft.build,
       example: tabDraft.example,
+      mayOmitDeep: tabDraft.mayOmitDeep,
       crates: tabDraft.crates,
       crateIndex: tabDraft.crateIndex,
       batchSummary: '',
@@ -2116,7 +2148,7 @@ async function main() {
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
     const epoch = langEpoch;
-    const md = computeReadiness(state.result).markdown || state.result.report;
+    const md = reportText(state.result);
     try {
       await navigator.clipboard.writeText(md);
       flashButton($('copy-report'), t().copiedReport, true, epoch);
@@ -2126,7 +2158,7 @@ async function main() {
   });
   $('export-report')?.addEventListener('click', () => {
     if (!state.result) return;
-    const md = computeReadiness(state.result).markdown || state.result.report;
+    const md = reportText(state.result);
     const filename = `${safeArchiveRoot(state.name)}-readiness.md`;
     downloadText(filename, md);
     flashButton($('export-report'), `${t().exportedReport || t().downloaded} ${filename}`, true);
@@ -2145,7 +2177,7 @@ async function main() {
     const r = state.result;
     const isCargoProject = Boolean(r.write && state.mode !== 'audit');
     const root = `${safeArchiveRoot(state.name)}-${isCargoProject ? 'rs' : 'migration-report'}`;
-    const entries = [[`${root}/MIGRATION.md`, r.report]];
+    const entries = [[`${root}/MIGRATION.md`, reportText(r)]];
     if (isCargoProject) {
       entries.push(
         [`${root}/Cargo.toml`, r.manifest],
@@ -2185,7 +2217,7 @@ async function main() {
     if (!s) return;
     cancelActiveImport();
     cancelPendingConvert();
-    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '', importSummary: null });
+    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '', importSummary: null, mayOmitDeep: false });
     renderImportBanner();
     fillCrates();
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;

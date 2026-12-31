@@ -304,6 +304,23 @@ contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowere
 contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 
+### JSON errors (`--json`, exit code 2)
+
+When a run fails with exit code 2 (usage error, missing input, rejected
+symlink, path deeper than 256 segments, output conflict, network or I/O
+error), `--json` still prints exactly one JSON object on stdout. Stderr keeps
+the human-readable `unrattle: <message>` line and the exit code stays `2`:
+
+```json
+{"status":"error","exit_code":2,"code":"symlink","message":"<same text as stderr>","path":"src/link.rt","ignored_files":[{"path":"stray.rt","reason":"outside the selected source root"}]}
+```
+
+- `code`: `symlink`, `path_depth` or `not_regular_file` for a rejected local, ZIP or GitHub entry; `usage` for bad arguments; `error` for everything else.
+- `path`: the rejected entry relative to the selected input (control characters escaped as `\u{…}`), or `null`.
+- `ignored_files`: for a rejected local directory, the same `{"path","reason"}` list a successful `--json` run reports; otherwise `[]`.
+
+Exit codes `0` and `1` keep the conversion JSON described above.
+
 ## Limitations
 
 Output is syntax-checked only. Cargo dependency resolution, macro expansion,
