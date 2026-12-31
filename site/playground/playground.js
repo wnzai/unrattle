@@ -981,10 +981,11 @@ function convert(cachedResult = null) {
   status.textContent = parts.join(' ');
   status.className = problems.length || !state.result.write ? 'status bad' : 'status ok';
   const ignored = state.result.ignored_files ?? [];
+  const excludedCount = ignored.length || ((state.result.report?.match(/\[excluded\]/g) ?? []).length);
   const excluded = $('excluded-report');
   if (excluded) {
-    excluded.hidden = ignored.length === 0;
-    excluded.textContent = ignored.length ? `Excluded (${ignored.length})` : '';
+    excluded.hidden = excludedCount === 0;
+    excluded.textContent = excludedCount ? `Excluded (${excludedCount})` : '';
     excluded.onclick = () => { $('tab-report')?.click(); showOutput(); };
   }
   restoreProblem();
