@@ -103,6 +103,20 @@ try {
     'src/lib.rs': '#[cfg(unix)] mod x;\r\n#[cfg( unix )] mod x;',
     'src/x.rs': '',
   }, { expectWrite: { strict: false, checked: false }, rule: 'UR4012' });
+  for (const [name, source, blocked] of [
+    ['empty_any', '#[cfg(any())] mod x; #[cfg(any())] mod x;', false],
+    ['exclusive', '#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;', false],
+    ['empty_all', 'mod x; #[cfg(all())] mod x;', true],
+    ['singleton_all', '#[cfg(unix)] mod x; #[cfg(all(unix))] mod x;', true],
+    ['double_negation', '#[cfg(unix)] mod x; #[cfg(not(not(unix)))] mod x;', true],
+  ]) {
+    addDir('module_cfg_' + name, {
+      'src/lib.rs': source,
+      'src/x.rs': '',
+    }, blocked
+      ? { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' }
+      : { expectWrite: { strict: true, checked: true }, unblockedModules: true, cargoModes: ['strict'] });
+  }
   addDir('shared_module_distinct_scopes', {
     'src/lib.rs': 'pub mod a; pub mod b;',
     'src/a.rs': '#[path = "x.rs"] pub mod x;',
@@ -582,6 +596,9 @@ try {
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.unblockedModules && (!result.readiness.ready_to_compile || result.entries.some(e => e.code === 'UR4012'))) {
+        problems.push('inactive or mutually exclusive declarations blocked compilation');
+      }
       if (tc.rule) {
         const blocked = tc.rule === 'UR4012';
         if (result.readiness.ready_to_compile !== !blocked

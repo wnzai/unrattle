@@ -1442,37 +1442,140 @@ fn strip_profiles(manifest: &str) -> String {
     }
 }
 
-/// Track names in one lexical module, independently of the file a path loads.
-/// Identical guards suffice to prove a collision without evaluating target cfgs.
+/// Keep target predicates symbolic. A junction is all when its identity is
+/// true, any when false. No host cfg values enter CLI or WASM decisions.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum CfgExpr {
+    Const(bool),
+    Atom(String),
+    Not(Box<Self>),
+    Junction(bool, Vec<Self>),
+}
+
+impl CfgExpr {
+    fn negate(self) -> Self {
+        match self {
+            Self::Const(b) => Self::Const(!b),
+            Self::Not(inner) => *inner,
+            other => Self::Not(Box::new(other)),
+        }
+    }
+
+    fn junction(all: bool, terms: Vec<Self>) -> Self {
+        let mut items = Vec::new();
+        for term in terms {
+            match term {
+                Self::Const(b) if b != all => return Self::Const(!all),
+                Self::Const(_) => {}
+                Self::Junction(op, nested) if op == all => items.extend(nested),
+                term => items.push(term),
+            }
+        }
+        sort_by_stable(&mut items, Self::cmp);
+        items.dedup();
+        // A positive group of the same kind was flattened above. Its
+        // negation still conflicts when all its children are present.
+        let contains = |term: &Self| items.binary_search(term).is_ok();
+        for item in &items {
+            if let Self::Not(inner) = item {
+                let complement = match inner.as_ref() {
+                    Self::Junction(op, group) if *op == all => group.iter().all(contains),
+                    term => contains(term),
+                };
+                if complement {
+                    return Self::Const(!all);
+                }
+            }
+        }
+        match items.len() {
+            0 => Self::Const(all),
+            1 => items.pop().unwrap(),
+            _ => Self::Junction(all, items),
+        }
+    }
+
+    // Only consume the cfg grammar. Unknown predicates fall back to an
+    // opaque key, so unsupported syntax cannot turn into an unconditional mod.
+    fn parse(tokens: &mut &[&str]) -> Option<Self> {
+        let name = *tokens.split_off_first()?;
+        if take_token(tokens, "(") {
+            let mut terms = Vec::new();
+            while !take_token(tokens, ")") {
+                terms.push(Self::parse(tokens)?);
+                if !take_token(tokens, ",") {
+                    if !take_token(tokens, ")") {
+                        return None;
+                    }
+                    break;
+                }
+            }
+            return match name {
+                "all" | "any" => Some(Self::junction(name == "all", terms)),
+                "not" if terms.len() == 1 => Some(terms.pop()?.negate()),
+                _ => None,
+            };
+        }
+        if take_token(tokens, "=") {
+            let value = tokens.split_off_first()?;
+            return Some(Self::Atom(format!("{name}={value}")));
+        }
+        Some(match name {
+            "true" => Self::Const(true),
+            "false" => Self::Const(false),
+            _ => Self::Atom(name.to_owned()),
+        })
+    }
+
+    fn guard(source: &str, attr: &syn::Attribute) -> Self {
+        let mut text = &source[attr.bracket_token.span.join().byte_range()];
+        let mut tokens = Vec::new();
+        for token in rustc_lexer::tokenize(text) {
+            let (part, rest) = text.split_at(token.len);
+            text = rest;
+            if !matches!(
+                token.kind,
+                rustc_lexer::TokenKind::Whitespace
+                    | rustc_lexer::TokenKind::LineComment
+                    | rustc_lexer::TokenKind::BlockComment { .. }
+            ) {
+                tokens.push(part);
+            }
+        }
+        if let ["[", "cfg", "(", body @ .., ")", "]"] = tokens.as_slice() {
+            let mut rest = body;
+            if let Some(expr) = Self::parse(&mut rest)
+                && matches!(rest, [] | [","])
+            {
+                return expr;
+            }
+        }
+        Self::Atom(tokens.join("\0"))
+    }
+}
+
+fn take_token(tokens: &mut &[&str], expected: &str) -> bool {
+    if tokens.first() == Some(&expected) {
+        *tokens = &tokens[1..];
+        true
+    } else {
+        false
+    }
+}
+
+/// Track names per lexical module independently of the file a path loads.
 #[derive(Default)]
-pub(crate) struct ModuleScope(std::collections::HashSet<(String, Vec<String>)>);
+pub(crate) struct ModuleScope(std::collections::HashSet<(String, CfgExpr)>);
 
 impl ModuleScope {
     pub(crate) fn duplicate(&mut self, source: &str, module: &syn::ItemMod, name: &str) -> bool {
-        let mut guards = Vec::new();
-        for attr in &module.attrs {
-            if attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr") {
-                let span = attr.bracket_token.span.join().byte_range();
-                let mut text = &source[span];
-                let mut key = String::new();
-                for token in rustc_lexer::tokenize(text) {
-                    let (part, rest) = text.split_at(token.len);
-                    text = rest;
-                    if !matches!(
-                        token.kind,
-                        rustc_lexer::TokenKind::Whitespace
-                            | rustc_lexer::TokenKind::LineComment
-                            | rustc_lexer::TokenKind::BlockComment { .. }
-                    ) {
-                        key.push_str(part);
-                        key.push('\0');
-                    }
-                }
-                guards.push(key);
-            }
-        }
-        guards.sort_unstable();
-        !self.0.insert((name.to_owned(), guards))
+        let guards = module
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+            .map(|a| CfgExpr::guard(source, a))
+            .collect();
+        let guard = CfgExpr::junction(true, guards);
+        guard != CfgExpr::Const(false) && !self.0.insert((name.to_owned(), guard))
     }
 }
 

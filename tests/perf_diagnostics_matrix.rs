@@ -220,3 +220,47 @@ fn duplicate_modules_block_only_matching_names_and_guards_in_one_scope() {
         verify_generated(result, false);
     }
 }
+
+#[test]
+fn module_guards_normalize_without_assuming_the_host_target() {
+    for root in [
+        "#[cfg(any())] mod x; #[cfg(any())] mod x;",
+        "#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;",
+        "#[cfg(not(all()))] mod x; #[cfg(not(all()))] mod x;",
+        "#[cfg(all(unix, not(unix)))] mod x; #[cfg(all(unix, not(unix)))] mod x;",
+        "#[cfg(false)] mod x; #[cfg(false)] mod x;",
+        "#[cfg(all(unix,test))] #[cfg(not(all(test,unix)))] mod x; #[cfg(all(unix,test))] #[cfg(not(all(test,unix)))] mod x;",
+    ] {
+        let result = modules(root, Mode::Strict);
+        assert!(!result.entries.iter().any(|e| e.code == "UR4012"), "{root}");
+        assert!(
+            result.write && result.readiness().ready_to_compile,
+            "{}",
+            result.report
+        );
+        verify_generated(result, false);
+    }
+    for root in [
+        "mod x; #[cfg(all())] mod x;",
+        "mod x; #[cfg(true)] mod x;",
+        "mod x; #[cfg(any(unix,not(unix)))] mod x;",
+        "#[cfg(unix)] mod x; #[cfg(all(unix))] mod x;",
+        "#[cfg(unix)] mod x; #[cfg(any(unix))] mod x;",
+        "#[cfg(unix)] mod x; #[cfg(not(not(unix)))] mod x;",
+        "#[cfg(unix)] #[cfg(test)] mod x; #[cfg(all(test, all(unix,unix),true))] mod x;",
+        r#"#[cfg(any(unix,target_os="linux"))] mod x; #[cfg(any(target_os = "linux", any(unix, false),))] mod x;"#,
+    ] {
+        let result = modules(root, Mode::Checked);
+        assert!(
+            !result.write && !result.readiness().ready_to_compile,
+            "{root}"
+        );
+        assert!(
+            result
+                .entries
+                .iter()
+                .any(|e| e.code == "UR4012" && e.severity() == "blocker"),
+            "{root}"
+        );
+    }
+}
