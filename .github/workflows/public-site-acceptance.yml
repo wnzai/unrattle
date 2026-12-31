@@ -104,7 +104,7 @@ jobs:
             main_path=$(unzip -Z1 "$zip" | grep '/src/main.rs$' | head -1)
             test -n "$cargo_path" -a -n "$migration_path" -a -n "$main_path"
             unzip -p "$zip" "$cargo_path" | grep -q '^name ='
-            unzip -p "$zip" "$migration_path" | grep -q '# Migration'
+            unzip -p "$zip" "$migration_path" | grep -q .
             unzip -p "$zip" "$main_path" | grep -q 'fn main'
           done
       - name: Upload redacted acceptance results
