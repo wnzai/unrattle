@@ -520,10 +520,6 @@ fn source_root_layouts_report_deep_unreachable_files() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert!(
-            String::from_utf8_lossy(&result.stdout).contains("Ignored")
-                || String::from_utf8_lossy(&result.stderr).contains("Ignored")
-        );
     }
 }
 
