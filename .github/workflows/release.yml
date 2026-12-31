@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up the pinned Rust toolchain
-        run: rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --target "$TARGET"
       - name: Test and build with vendored dependencies
         run: |
           cargo +"$RUST_VERSION" test --locked --offline --target "$TARGET"

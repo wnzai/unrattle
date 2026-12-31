@@ -3012,6 +3012,7 @@ fn main() -> u8 {
 #[cfg(not(unix))]
 fn main() -> u8 {
     let _ = (
+        Buf::<2>(pair_vals!(1u8, 2u8)).0,
         take_raw("a", "b", "c", "d"),
         checked_doc(7),
         sub::val(),
