@@ -10,6 +10,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.27] - 2026-12-31
+
 ### Fixed
 
 - Playground: in Safari/WebKit, Open folder can silently leave out files nested about 250 or more folders deep (WebKit's own folder enumeration drops them before the page sees the list). Every WebKit Open folder import now shows a warning in the status line and in MIGRATION.md that points to drag and drop, ZIP import or the CLI, instead of a clean "Converted." Dropped folders are walked with the Entries API in both engines and report deep paths.
