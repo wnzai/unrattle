@@ -266,7 +266,7 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
         let name = entry.file_name();
         if path
             .strip_prefix(root)
-            .map_or(false, |p| p.components().count() > project::MAX_PATH_DEPTH)
+            .is_ok_and(|p| p.components().count() > project::MAX_PATH_DEPTH)
         {
             return Err(io::Error::other(format!(
                 "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
