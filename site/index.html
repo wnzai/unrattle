@@ -123,7 +123,7 @@
       <li><strong data-count="84" data-suffix="/97">84/97</strong><span data-text="bUpstream">upstream runnable · <code>0</code> build / <code>0</code> output errors</span></li>
       <li><strong data-count="213" data-suffix="/213">213/213</strong><span data-text="bParity">WASM/CLI byte-identical fixture runs (71 inputs)</span></li>
       <li><strong>file:line</strong><span data-text="bPin">proofs &amp; <code>unsafe</code> pinned, never dropped</span></li>
-      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 222 KB gzip local WASM</span></li>
+      <li><strong>0 B</strong><span data-text="bLocal">uploaded · 311 KB gzip local WASM</span></li>
     </ul>
   </section>
 
@@ -152,7 +152,7 @@
             <th scope="row" data-text="cmpTry">Zero-install browser inspect</th>
             <td data-text="cmpTryR">Requires Bazel + Rattle setup</td>
             <td data-text="cmpTryM">None</td>
-            <td data-text="cmpTryU">Local WebAssembly (222 KB gzip, 0 uploads)</td>
+            <td data-text="cmpTryU">Local WebAssembly (311 KB gzip, 0 uploads)</td>
           </tr>
           <tr>
             <th scope="row" data-text="cmpSpeed">Conversion throughput</th>
@@ -176,7 +176,7 @@
             <th scope="row" data-text="cmpOffline">Footprint &amp; offline use</th>
             <td data-text="cmpOfflineR">Bazel + full Rattle checkout + cache</td>
             <td data-text="cmpOfflineM">Local editor</td>
-            <td data-text="cmpOfflineU">222 KB WASM · 705–814 KB CLI · 403 KB APK (offline)</td>
+            <td data-text="cmpOfflineU">311 KB WASM · 836–957 KB CLI · 506 KB APK (offline)</td>
           </tr>
         </tbody>
       </table>
@@ -252,7 +252,7 @@
 
   <section id="install" class="wrap" aria-labelledby="install-title" data-reveal>
     <h2 id="install-title" data-text="start">Install and try it</h2>
-    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.29">CLI v0.6.29 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.29/android/README.md">Android 8+ · release APK · 403 KB ↗</a></p>
+    <p><a href="https://github.com/wnzai/unrattle/releases/tag/v0.6.29">CLI v0.6.29 ↗</a> · <a href="https://github.com/wnzai/unrattle/blob/v0.6.29/android/README.md">Android 8+ · release APK · 506 KB ↗</a></p>
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to compile and test the generated project.</p>
     <div class="install" role="group" aria-label="Install command">
       <span class="p" aria-hidden="true">$</span>
@@ -278,7 +278,7 @@ unrattle --help</code></pre></div>
       </div>
       <div>
         <h3 data-text="archives">Release archives</h3>
-        <p data-text="release">Linux x86_64 (814 KB), macOS arm64 (705 KB) and Windows x86_64 (737 KB) archives are published on <a href="https://github.com/wnzai/unrattle/releases">GitHub Releases</a> with <code>.sha256</code> files. From a checkout on Linux or macOS:</p>
+        <p data-text="release">Linux x86_64 (957 KB), macOS arm64 (836 KB) and Windows x86_64 (876 KB) archives are published on <a href="https://github.com/wnzai/unrattle/releases">GitHub Releases</a> with <code>.sha256</code> files. From a checkout on Linux or macOS:</p>
         <div class="cmd"><pre tabindex="0"><code>sh scripts/install.sh</code></pre></div>
         <p class="note" data-text="windows">See the <a href="https://github.com/wnzai/unrattle/blob/main/docs/installation.md">installation guide</a> for Windows steps and SHA-256 verification.</p>
       </div>
