@@ -12,6 +12,13 @@ import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
 const format = (message, counts) => message.replace(/\{(\d)\}/g, (_, i) => counts[i]);
+// Match the converter’s display-path escapes while retaining raw paths as file keys.
+const displayPath = value => String(value).replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu,
+  char => '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
+// The shared report emits exclusion annotations outside its located diagnostics.
+const excludedLine = /^ {4}[^\n]+: (?:outside the selected source root|not referenced as a Rust module)\. \[excluded\]$/;
+let excludedCount = 0;
+let sourcePaths = new Map();
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -105,15 +112,15 @@ function renderImportBanner() {
   }
   const parts = [
     info.skippedCount > 0
-      ? format(t().importSummarySkipped || TEXT.en.importSummarySkipped, [info.importedCount, info.source, info.skippedCount])
-      : format(t().importSummary || TEXT.en.importSummary, [info.importedCount, info.source]),
+      ? format(t().importSummarySkipped || TEXT.en.importSummarySkipped, [info.importedCount, displayPath(info.source), info.skippedCount])
+      : format(t().importSummary || TEXT.en.importSummary, [info.importedCount, displayPath(info.source)]),
   ];
   if (info.strippedRoot) {
-    parts.push(format(t().importRootStripped || TEXT.en.importRootStripped, [info.strippedRoot]));
+    parts.push(format(t().importRootStripped || TEXT.en.importRootStripped, [displayPath(info.strippedRoot)]));
   }
   if (info.skippedCount > 0 && info.skippedSample?.length) {
     const extra = info.skippedCount > info.skippedSample.length ? ', …' : '';
-    parts.push(`[${info.skippedSample.join(', ')}${extra}]`);
+    parts.push(`[${info.skippedSample.map(displayPath).join(', ')}${extra}]`);
   }
   msg.textContent = parts.join(' · ');
   if ($('import-banner-dismiss')) $('import-banner-dismiss').setAttribute('aria-label', t().updateDismiss || 'Dismiss');
@@ -325,7 +332,7 @@ function importedProjectLabel(proj) {
       ? proj.name
       : (proj.current || t().custom));
   const chars = [...String(raw)];
-  return chars.length > 20 ? chars.slice(0, 19).join('') + '…' : raw;
+  return displayPath(chars.length > 20 ? chars.slice(0, 19).join('') + '…' : raw);
 }
 
 function importedOptionLabel() {
@@ -386,6 +393,8 @@ function conversionError(reason = 'failed') {
   engineStatus = reason;
   wasm = undefined;
   state.result = null;
+  $('download-feedback').hidden = true;
+  $('excluded-report').hidden = true;
   renderEngineStatus();
   $('copy').disabled = $('download').disabled = true;
   $('out').textContent = '';
@@ -547,7 +556,7 @@ function renderSourceJumpBar() {
   const bar = $('source-jump-bar');
   if (!bar) return;
   const sel = state.selectedProblem;
-  if (!sel || sel.file !== state.current) {
+  if (!sel || sourcePaths.get(sel.file) !== state.current) {
     bar.hidden = true;
     bar.replaceChildren();
     return;
@@ -578,14 +587,15 @@ function renderSourceJumpBar() {
     ? `<span class="sjb-nav"><button type="button" id="sjb-prev" class="sjb-step" aria-label="${escape(t().prevDiagnostic || 'Previous diagnostic')}">‹</button><span class="sjb-pos">${seqIdx + 1}/${seq.length}</span><button type="button" id="sjb-next" class="sjb-step" aria-label="${escape(t().nextDiagnostic || 'Next diagnostic')}">›</button></span>`
     : '';
   bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
-  bar.innerHTML = `<div class="sjb-main"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.innerHTML = `<div class="sjb-main" tabindex="-1"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
   bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {
   const lines = text.split('\n');
   const selected = state.selectedProblem;
-  const pinLine = selected?.file === state.current ? selected.line : null;
-  const pinCol = selected?.file === state.current ? selected.col : null;
+  const pinned = selected && sourcePaths.get(selected.file) === state.current ? selected : null;
+  const pinLine = pinned?.line;
+  const pinCol = pinned?.col;
   $('highlight').innerHTML = lines.map((line, i) => {
     const n = i + 1;
     const cls = badLines.has(n) ? ' bad' : changedLines.has(n) ? ' changed' : '';
@@ -602,13 +612,13 @@ function render(text, badLines, changedLines = new Set()) {
   const input = $('input');
   input.style.height = '0';
   input.style.height = `${Math.max(input.scrollHeight, $('highlight').scrollHeight)}px`;
-  if (selected?.file === state.current) markJump('highlight', 'gutter', selected.line);
+  if (pinned) markJump('highlight', 'gutter', pinned.line);
   renderSourceJumpBar();
 }
 function renderCurrentSource() {
   const entries = state.result?.entries ?? [];
-  const bad = new Set(entries.filter((e) => e.label === 'rejected' && e.file === state.current).map((e) => e.line));
-  const changed = new Set(entries.filter((e) => e.label === 'lowered' && e.file === state.current).map((e) => e.line));
+  const bad = new Set(entries.filter((e) => e.label === 'rejected' && sourcePaths.get(e.file) === state.current).map((e) => e.line));
+  const changed = new Set(entries.filter((e) => e.label === 'lowered' && sourcePaths.get(e.file) === state.current).map((e) => e.line));
   render(state.files[state.current] ?? '', bad, changed);
 }
 
@@ -829,6 +839,7 @@ function renderProblemsAndReadiness() {
   }
 
   if (filterBar) {
+    const focused = filterBar.contains(document.activeElement) ? document.activeElement.dataset.cat : null;
     filterBar.setAttribute('aria-label', t().filterCategoriesAria || TEXT.en.filterCategoriesAria);
     if (activeAll.length > 0 && catCounts.size >= 2) {
       const chips = [
@@ -838,6 +849,7 @@ function renderProblemsAndReadiness() {
       ];
       filterBar.innerHTML = chips.join('');
       filterBar.hidden = false;
+      if (focused) [...filterBar.children].find(chip => chip.dataset.cat === focused)?.focus({ preventScroll: true });
     } else {
       filterBar.hidden = true;
       filterBar.replaceChildren();
@@ -875,9 +887,9 @@ function renderProblemsAndReadiness() {
     const codeAttr = e.code ? ` data-code="${escape(e.code)}"` : '';
     const catAttr = e.category ? ` data-category="${escape(e.category)}"` : '';
     const safeLine = Number.isInteger(e.line) ? e.line : 1;
-    const jump = Number.isInteger(e.line) && e.line > 0 && Object.hasOwn(state.files, e.file)
+    const jump = Number.isInteger(e.line) && e.line > 0 && sourcePaths.has(e.file)
       ? `<button type="button" class="entry-jump" aria-label="${escape(t().jumpToSource)} ${escape(e.file)}:${safeLine}${colAttr ? ':' + e.col : ''}">→</button>`
-      : '<span class="entry-jump" aria-hidden="true">→</span>';
+      : '';
     return `<li${cls ? ` class="${cls}"` : ''} tabindex="0"${isSelected ? ' aria-current="true"' : ''} data-index="${indices.get(e)}" data-key="${escape(key)}" data-file="${escape(e.file)}" data-line="${safeLine}"${colAttr}${codeAttr}${catAttr}><span class="entry-main"><span class="entry-head">${badge}${codeBadge}${catBadge}<b class="entry-loc">${escape(e.file)}:${e.line ?? '-'}${colHtml}</b> <span class="entry-msg">${escape(msg)}</span></span>${snippetHtml}${fixHtml}</span>${jump}</li>`;
   }).join('');
 }
@@ -889,7 +901,8 @@ function fileStatusCounts() {
   let attention = 0;
   let clean = 0;
   for (const name of Object.keys(state.files)) {
-    const fileEntries = entries.filter((e) => e.file === name);
+    const display = displayPath(name);
+    const fileEntries = entries.filter((e) => e.file === display);
     const rej = fileEntries.filter((e) => e.label === 'rejected').length;
     const rev = fileEntries.filter((e) => e.label === 'lowered' || e.label === 'retained').length;
     const kind = rej > 0 ? 'blocked' : rev > 0 ? 'attention' : 'clean';
@@ -940,7 +953,7 @@ function renderFileBar() {
         : st.rev > 0
           ? `<span class="fc-badge">${st.rev}</span>`
           : '';
-      return `<button type="button" role="listitem" class="file-chip status-${st.kind}" data-file="${escape(name)}"${active ? ' aria-current="true"' : ''}><span>${escape(name)}</span>${badge}</button>`;
+      return `<button type="button" role="listitem" class="file-chip status-${st.kind}" data-file="${escape(name)}"${active ? ' aria-current="true"' : ''}><span>${escape(displayPath(name))}</span>${badge}</button>`;
     }).join('');
   }
   bar.hidden = false;
@@ -952,6 +965,7 @@ function convert(cachedResult = null) {
     render(state.files[state.current] ?? '', new Set());
     return;
   }
+  const previousResult = state.result;
   try {
     if (cachedResult && Array.isArray(cachedResult.entries)) {
       state.result = cachedResult;
@@ -969,6 +983,12 @@ function convert(cachedResult = null) {
     conversionError();
     return;
   }
+  if (state.result !== previousResult) {
+    excludedCount = state.result.report.split('\n').filter(line => excludedLine.test(line)).length;
+    $('download-feedback').hidden = true;
+  }
+  $('excluded-report').hidden = excludedCount === 0;
+  $('excluded-report').textContent = format(t().excludedCount, [excludedCount]);
   $('recovery').hidden = true;
   $('copy').disabled = $('download').disabled = false;
   $('download').textContent = state.result.write && state.mode !== 'audit' ? first().cargo : t().downloadReport;
@@ -984,8 +1004,8 @@ function convert(cachedResult = null) {
   const menu = $('generated');
   const selected = menu.value;
   menu.replaceChildren(new Option(t().all, ''));
-  for (const [path] of state.result.files) menu.append(new Option('src/' + path, path));
-  for (const [path] of state.result.extra_files ?? []) menu.append(new Option(path, path));
+  for (const [path] of state.result.files) menu.append(new Option('src/' + displayPath(path), path));
+  for (const [path] of state.result.extra_files ?? []) menu.append(new Option(displayPath(path), path));
   const allPaths = [
     ...state.result.files.map(([p]) => p),
     ...(state.result.extra_files ?? []).map(([p]) => p),
@@ -993,12 +1013,13 @@ function convert(cachedResult = null) {
   menu.value = allPaths.includes(selected) ? selected : '';
   menu.setAttribute('aria-label', t().output);
   showOutput();
-  const bad = new Set(problems.filter((e) => e.file === state.current).map((e) => e.line));
-  const changed = new Set(state.result.entries.filter((e) => e.label === 'lowered' && e.file === state.current).map((e) => e.line));
+  const bad = new Set(problems.filter((e) => sourcePaths.get(e.file) === state.current).map((e) => e.line));
+  const changed = new Set(state.result.entries.filter((e) => e.label === 'lowered' && sourcePaths.get(e.file) === state.current).map((e) => e.line));
   render(state.files[state.current] ?? '', bad, changed);
   [...$('file').options].forEach((o) => {
-    const n = problems.filter((e) => e.file === o.value).length;
-    o.textContent = n ? `${o.value}  (${n} ✗)` : o.value;
+    const n = problems.filter((e) => sourcePaths.get(e.file) === o.value).length;
+    const display = displayPath(o.value);
+    o.textContent = n ? `${display}  (${n} ✗)` : display;
   });
   renderFileBar();
 }
@@ -1019,7 +1040,7 @@ function generatedRust() {
     ...r.files.map(([p, text]) => ['src/' + p, text]),
     ...(r.extra_files ?? []),
   ];
-  return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${p} =====\n` : '') + rust).join('\n');
+  return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${displayPath(p)} =====\n` : '') + rust).join('\n');
 }
 function showOutput(scroll = false) {
   const r = state.result;
@@ -1067,7 +1088,11 @@ function showOutput(scroll = false) {
     const target = outputTarget();
     if (target && target[0] === $('generated').value) markJump('out', 'out-gutter', target[1], scroll);
   } else {
-    $('out').innerHTML = escape(text);
+    $('out').innerHTML = state.tab === 'report' && excludedCount > 0
+      ? text.split('\n').map(line => excludedLine.test(line)
+        ? `<span class="excluded-line" tabindex="-1">${escape(line)}</span>`
+        : escape(line)).join('\n')
+      : escape(text);
     if (outGutter) {
       outGutter.textContent = '';
       outGutter.hidden = true;
@@ -1142,17 +1167,22 @@ function loadFiles(files, current) {
   state.current = current;
   const fileSelect = $('file');
   fileSelect.innerHTML = '';
-  for (const name of Object.keys(state.files)) fileSelect.append(new Option(name, name));
+  sourcePaths = new Map();
+  for (const name of Object.keys(state.files)) {
+    const display = displayPath(name);
+    sourcePaths.set(display, name);
+    fileSelect.append(new Option(display, name));
+  }
   fileSelect.value = current;
   fileSelect.hidden = Object.keys(state.files).length < 2;
   $('input').value = state.files[current];
 }
 function crateOptionLabel(crate, res) {
-  if (!res) return crate.id;
+  if (!res) return displayPath(crate.id);
   const rejected = res.entries.find((e) => e.label === 'rejected');
-  if (res.write && !rejected) return `✓ ${crate.id}`;
+  if (res.write && !rejected) return `✓ ${displayPath(crate.id)}`;
   const loc = rejected ? `${rejected.file}:${rejected.line ?? 1}` : 'blocked';
-  return `✗ ${crate.id} (${loc})`;
+  return `✗ ${displayPath(crate.id)} (${loc})`;
 }
 function refreshBatchSummary() {
   const select = $('crate');
@@ -1431,7 +1461,7 @@ function enableImports() {
               || Object.keys(data.files).some(path => Object.hasOwn(state.files, path)))
           : importedDraft.dirty
       );
-      if (replacing && !confirm(format(t().replaceImport, [existingImport.current]))) {
+      if (replacing && !confirm(format(t().replaceImport, [displayPath(existingImport.current)]))) {
         convert();
         return;
       }
@@ -1469,7 +1499,7 @@ function enableImports() {
       $('status').className = 'status bad';
       if (cause instanceof ImportError) {
         const template = t()[cause.key] || TEXT.en[cause.key] || t()[error];
-        $('status').textContent = format(template, cause.args);
+        $('status').textContent = format(template, cause.args.map(displayPath));
       } else {
         $('status').textContent = (remoteUrl !== null && cause.name === 'TimeoutError' ? t().githubTimeout : t()[error]) + (cause.message && cause.name !== 'TimeoutError' ? ' · ' + cause.message : '');
       }
@@ -1899,7 +1929,7 @@ async function main() {
       showOutput(true);
     }
   }
-  function selectDiagnosticEntry(entry) {
+  function selectDiagnosticEntry(entry, moveFocus = false) {
     if (!entry || !state.result) return;
     state.selectedProblem = entry;
     const entryIndex = state.result.entries.indexOf(entry);
@@ -1915,10 +1945,10 @@ async function main() {
       matchedLi.setAttribute('aria-current', 'true');
       matchedLi.scrollIntoView({ block: 'nearest' });
     }
-    const file = entry.file;
-    if (!Object.hasOwn(state.files, file)) {
+    const file = sourcePaths.get(entry.file);
+    if (file === undefined) {
       renderCurrentSource();
-      if (file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
+      if (entry.file === 'BUILD.bazel' && state.result.write && state.mode !== 'audit') $('tab-manifest').click();
       else if (outputTarget()) focusOutputLine();
       else $('tab-report').click();
       return;
@@ -1936,11 +1966,16 @@ async function main() {
       if (state.selectedProblem !== entry) return;
       focusSourceLine(entry.line ?? 1, entry.col);
       focusOutputLine();
+      if (moveFocus) {
+        const summary = $('source-jump-bar').querySelector('.sjb-main');
+        summary?.focus({ preventScroll: true });
+        summary?.scrollIntoView({ block: 'nearest' });
+      }
     });
   }
-  function activateProblem(item) {
+  function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
-    selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)]);
+    selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
   $('source-jump-bar')?.addEventListener('click', async (e) => {
     if (e.target.closest('#sjb-prev') || e.target.closest('#sjb-next')) {
@@ -1948,7 +1983,7 @@ async function main() {
       const curIdx = seq.indexOf(state.selectedProblem);
       if (seq.length > 1 && curIdx >= 0) {
         const delta = e.target.closest('#sjb-prev') ? -1 : 1;
-        selectDiagnosticEntry(seq[(curIdx + delta + seq.length) % seq.length]);
+        selectDiagnosticEntry(seq[(curIdx + delta + seq.length) % seq.length], e.detail === 0);
       }
       return;
     }
@@ -2026,13 +2061,13 @@ async function main() {
       }
       return;
     }
-    activateProblem(e.target.closest('li'));
+    activateProblem(e.target.closest('li'), e.detail === 0);
   });
   $('problems').addEventListener('keydown', (e) => {
     if (e.target.closest('button')) return;
     if (e.key === 'Enter' || e.key === ' ') {
       const item = e.target.closest('li');
-      if (item) { e.preventDefault(); activateProblem(item); }
+      if (item) { e.preventDefault(); activateProblem(item, true); }
     }
   });
   $('readiness-degraded')?.addEventListener('click', () => {
@@ -2071,6 +2106,12 @@ async function main() {
     state.problemCategory = btn.dataset.cat;
     renderProblemsAndReadiness();
     renderSourceJumpBar();
+  });
+  $('excluded-report').addEventListener('click', () => {
+    $('tab-report').click();
+    const first = $('out').querySelector('.excluded-line');
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   $('copy-report')?.addEventListener('click', async () => {
     if (!state.result) return;
@@ -2124,7 +2165,10 @@ async function main() {
       return;
     }
     downloadZip(`${root}.zip`, entries);
-    announce(`${t().downloaded} ${root}.zip`);
+    const feedback = $('download-feedback');
+    feedback.hidden = false;
+    feedback.textContent = `${t().downloaded} ${displayPath(root)}.zip`;
+    announce(feedback.textContent);
   });
   $('share').addEventListener('click', async () => {
     const epoch = langEpoch;

@@ -7,6 +7,9 @@ const expected = {
 };
 for (const [locale, marker] of Object.entries(expected)) {
   if (!TEXT[locale]?.jumpToSource?.trim()) throw new Error(`Missing source jump label: ${locale}`);
+  for (const key of ['excludedCount', 'symlink', 'githubSymlink']) {
+    if (!TEXT[locale]?.[key]?.includes('{0}')) throw new Error(`Missing diagnostic label ${key}: ${locale}`);
+  }
   if (!TEXT[locale]?.draftModified?.includes(marker)) throw new Error(`draftModified locale mismatch: ${locale}`);
 }
 console.log('messages: draftModified translations verified');

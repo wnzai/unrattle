@@ -196,7 +196,7 @@ await assert.rejects(github('https://github.com/a/b/tree/main/sub'), { key: 'git
 await assert.rejects(read(zip([['main.rt', 'x'.repeat(MiB)], ['lib.rt', 'x']])));
 await assert.rejects(read(zip(Array.from({ length: 257 }, (_, i) => [i + '.rt', '']))));
 for (const invalid of [
-  { path: '../bad.rt' }, { mode: '120000' }, { size: MiB + 1 },
+  { path: '../bad.rt' }, { size: MiB + 1 },
 ]) {
   globalThis.fetch = async () => new Response(JSON.stringify({
     tree: [{ path: 'main.rt', mode: '100644', type: 'blob', size: 1, ...invalid }],
@@ -204,6 +204,19 @@ for (const invalid of [
   }));
   await assert.rejects(github('https://github.com/a/b'), /regular source tree/);
 }
+
+const symlinkPath = 'src/link\u202e.rt';
+globalThis.fetch = async (url) => {
+  assert.ok(url.startsWith('https://api.github.com/'), 'reject before fetching any source');
+  return new Response(JSON.stringify({
+    tree: [
+      { path: 'src/main.rt', mode: '100644', type: 'blob', size: 1 },
+      { path: symlinkPath, mode: '120000', type: 'blob', size: 1 },
+    ],
+    truncated: false,
+  }));
+};
+await assert.rejects(github('https://github.com/a/b'), { key: 'githubSymlink', args: [symlinkPath] });
 
 // /tree/<ref>/<subdir> uses a single git trees API request and fetches files concurrently
 const alphaBuild = 'rattle_binary(name = "alpha")\n';

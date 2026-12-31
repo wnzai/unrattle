@@ -1,53 +1,174 @@
 // NODE_PATH=<playwright install>/node_modules node site/tests/visual_audit.pw.mjs <site-url>
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 const { chromium, webkit } = createRequire(import.meta.url)('playwright');
 const root = new URL(process.argv[2] || 'http://127.0.0.1:8770/');
-const viewports = [[1440,900],[1024,768],[390,844],[320,568]];
-const themes = ['light','dark'];
-const locales = ['en','zh-CN'];
-const pages = [['home',''],['playground','playground/']];
-const siteDir = new URL('../', import.meta.url).pathname;
-const walkCss = dir => readdirSync(dir,{withFileTypes:true}).flatMap(e => { const p=join(dir,e.name); return e.isDirectory() ? walkCss(p) : e.isFile()&&e.name.endsWith('.css') ? [readFileSync(p,'utf8')] : []; });
-const rawCss = walkCss(siteDir).join('\n');
-const parseColor = (value) => { const m=value.match(/rgba?\(([^)]+)\)/); if(!m)return null; const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return p.length>3&&p[3]!==1?null:p.slice(0,3); };
-const warmRgb = ([r,g,b]) => { const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min; if(!d)return false; let h=0; if(max===rn)h=((gn-bn)/d)%6; else if(max===gn)h=(bn-rn)/d+2; else h=(rn-gn)/d+4; h=(h*60+360)%360; const l=(max+min)/2,s=d/(1-Math.abs(2*l-1)||1); return h>=18&&h<=58&&s>=0.16&&(r-b)>=5; };
-assert.equal(warmRgb([244,239,230]),true); assert.equal(warmRgb([254,247,232]),true); assert.equal(warmRgb([20,17,14]),true); assert.equal(warmRgb([248,250,252]),false); assert.equal(warmRgb([11,11,14]),false);
-const rawWarm = [...rawCss.matchAll(/#([0-9a-f]{6})\b/gi)].some(([,hex]) => { const n=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)); return ['f4efe6','fef7e8','14110e'].includes(hex.toLowerCase()) || warmRgb(n); });
-async function audit(browserType, engine) {
-  let browser; try { browser=await browserType.launch({headless:true}); } catch { return {engine, skipped:true, checks:0, paletteWarm:0, contrast:0, touch:0, overflow:0, errors:0, focus:0, clipping:0, switching:0}; }
-  const out={engine,skipped:false,checks:0,paletteWarm:rawWarm?1:0,contrast:0,touch:0,overflow:0,errors:0,focus:0,switching:0};
-  for(const [name,path] of pages) for(const [width,height] of viewports) for(const theme of themes) for(const lang of locales) {
-    const context=await browser.newContext({viewport:{width,height},colorScheme:theme,serviceWorkers:'block'});
-    await context.addInitScript(() => { const bad='{"files":"<img src=x onerror=alert(1)>"'+'x'.repeat(300000); const xss=JSON.stringify({files:{'x.rs':'<script>alert(1)</script><img src=x onerror=alert(1)>'}}); for(const store of [localStorage,sessionStorage]) { store.setItem('unrattle-tab-draft',bad); store.setItem('unrattle-pending-reload',xss); } window.alert=()=>{ window.__auditAlert=true; }; });
-    const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e)); page.on('console',m=>{if(m.type()==='error')errors.push(new Error(m.text()));}); page.on('response',r=>{if(r.status()>=400 && new URL(r.url()).origin===root.origin && !(process.env.ALLOW_MISSING_WASM==='1'&&r.url().includes('/playground/pkg/')))errors.push(new Error(`HTTP ${r.status()} ${r.url()}`));});
-    await page.goto(new URL(`${path}?lang=${lang}`,root).href,{waitUntil:'networkidle'}).catch(e=>errors.push(e));
-    await page.keyboard.press('Tab');
-    const focusMetrics=await page.evaluate(() => { const e=document.activeElement; if(!e||e===document.body)return 1; const s=getComputedStyle(e); return e.matches(':focus-visible') && (s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2 || s.boxShadow!=='none') ? 0 : 1; });
-    const metrics=await page.evaluate((name) => {
-      const parseColor=value=>{const m=value.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return p.length>3&&p[3]!==1?null:p.slice(0,3)};
-      const warmRgb=([r,g,b])=>{const rn=r/255,gn=g/255,bn=b/255,max=Math.max(rn,gn,bn),min=Math.min(rn,gn,bn),d=max-min;if(!d)return false;let h=0;if(max===rn)h=((gn-bn)/d)%6;else if(max===gn)h=(bn-rn)/d+2;else h=(rn-gn)/d+4;h=(h*60+360)%360;const l=(max+min)/2,s=d/(1-Math.abs(2*l-1)||1);return h>=18&&h<=58&&s>=.16&&(r-b)>=5};
-      const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
-      const standalone=e=>!e.closest('p,li,dd,dt,figcaption') || e.matches('.btn,.hero-links a,nav a,header a');
-      const interactive=[...document.querySelectorAll('button,select,[role="button"],nav a,header a:not(.brand),.hero-links a,.btn,.tabs button,.modes label')].filter(visible).filter(standalone);
-      const touch=innerWidth<=390?interactive.filter(e=>{const r=e.getBoundingClientRect();return r.width<44||r.height<44}).length:0; const clipping=interactive.filter(e=>e.scrollHeight>e.clientHeight+2||e.scrollWidth>e.clientWidth+2).length;
-      const colors=[...document.querySelectorAll('*')].flatMap(e=>{const s=getComputedStyle(e);return [s.color,s.backgroundColor,s.borderColor].map(parseColor).filter(Boolean)});
-      const palette=colors.filter(warmRgb).length;
-      const overflow=document.documentElement.scrollWidth>innerWidth?1:0;
-      let contrast=0; const lum=x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4};
-      for(const e of document.querySelectorAll('p,h1,h2,h3,a,button,label,li,td,th')) if(visible(e)&&e.textContent.trim()){const fg=parseColor(getComputedStyle(e).color);let p=e,bg=null;while(p&&!bg){bg=parseColor(getComputedStyle(p).backgroundColor);p=p.parentElement}if(fg&&bg){const a=.2126*lum(fg[0])+.7152*lum(fg[1])+.0722*lum(fg[2]),b=.2126*lum(bg[0])+.7152*lum(bg[1])+.0722*lum(bg[2]);if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<4.5)contrast++}}
-      let focus=0;
-      let switching=0; if(name==='playground'){const tabs=[...document.querySelectorAll('.tabs button')];if(tabs.length>1){const before=tabs.map(t=>t.getAttribute('aria-pressed'));const target=tabs.find(t=>t.getAttribute('aria-pressed')!=='true')||tabs[1];target.click();const after=tabs.map(t=>t.getAttribute('aria-pressed'));if(target.getAttribute('aria-pressed')!=='true'||after.join()===before.join())switching=1}}
-      return {touch,palette,overflow,contrast,focus,clipping,switching,alert:Boolean(window.__auditAlert)};
-    },name);
-    out.checks+=8; out.paletteWarm+=metrics.palette; out.contrast+=metrics.contrast; out.touch+=metrics.touch; out.overflow+=metrics.overflow; out.errors+=errors.length+(metrics.alert?1:0); out.focus+=metrics.focus+focusMetrics; out.switching+=metrics.switching; out.clipping=(out.clipping||0)+(metrics.clipping||0);
-    await context.close();
+const viewports = [[1440, 900], [1024, 768], [390, 844], [320, 568]];
+const themes = ['light', 'dark'];
+const primaryLocales = ['en', 'zh-CN', 'ja'];
+const extraLocales = ['zh-TW', 'ko', 'es', 'de', 'fr'];
+const pages = [['home', ''], ['playground', 'playground/']];
+const { AUDIT_DIR: screenshots, AUDIT_PHASE: phase, AUDIT_ENGINE: onlyEngine } = process.env;
+const warm = ([r, g, b]) => r - b >= 5 && r > g && g >= b && (g - b) / (r - b) >= 0.3;
+const css = ['../home.css', '../playground/playground.css']
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
+assert.ok(![...css.matchAll(/#([0-9a-f]{6})\b/gi)].some(([, hex]) =>
+  warm([0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)))), 'warm palette token');
+
+const results = [];
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  if (onlyEngine && onlyEngine !== engine) continue;
+  const browser = await browserType.launch();
+  try {
+    for (const [name, path] of pages) for (const [width, height] of viewports) for (const theme of themes) {
+      const locales = height === 568 ? [...primaryLocales, ...extraLocales] : primaryLocales;
+      for (const lang of locales) {
+        const context = await browser.newContext({
+          viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce',
+          serviceWorkers: 'block', hasTouch: width <= 390,
+        });
+        await context.addInitScript(() => {
+          const malformed = '{"files":"<img src=x onerror=alert(1)>"' + 'x'.repeat(300000);
+          const pending = JSON.stringify({ files: { 'x.rs': '<script>alert(1)</script>' } });
+          for (const storage of [localStorage, sessionStorage]) {
+            storage.setItem('unrattle-tab-draft', malformed);
+            storage.setItem('unrattle-pending-reload', pending);
+          }
+          window.alert = () => { window.__auditAlert = true; };
+        });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('response', response => {
+          if (response.status() >= 400 && new URL(response.url()).origin === root.origin) {
+            errors.push(`HTTP ${response.status()} ${response.url()}`);
+          }
+        });
+        await page.goto(new URL(`${path}?lang=${lang}`, root).href);
+        if (name === 'playground') await page.waitForSelector('#version:not(:empty)');
+        await page.waitForFunction(lang => document.documentElement.lang === lang, lang);
+        const metrics = await page.evaluate(({ name, width }) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const colors = new Map();
+          const rgba = value => {
+            if (!colors.has(value)) {
+              ctx.clearRect(0, 0, 1, 1);
+              ctx.fillStyle = value;
+              ctx.fillRect(0, 0, 1, 1);
+              const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+              colors.set(value, [r, g, b, a / 255]);
+            }
+            return colors.get(value);
+          };
+          const over = ([r, g, b, a], bg) => [r, g, b].map((c, i) => c * a + bg[i] * (1 - a));
+          const background = el => {
+            if (!el) return [255, 255, 255];
+            const color = rgba(getComputedStyle(el).backgroundColor);
+            return color[3] === 1 ? color.slice(0, 3) : over(color, background(el.parentElement));
+          };
+          const luminance = rgb => rgb.reduce((sum, c, i) => {
+            const x = c / 255;
+            return sum + [0.2126, 0.7152, 0.0722][i] * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+          }, 0);
+          const ratio = (fg, bg) => {
+            const a = luminance(fg);
+            const b = luminance(bg);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          };
+          const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
+          const label = el => el.id ? '#' + el.id : el.classList[0] ? '.' + el.classList[0] : el.localName;
+          const measure = (elements, pairs) => elements.filter(visible).map(el => {
+            const [fg, bg, threshold] = pairs(el);
+            return { element: label(el), ratio: Number(ratio(fg, bg).toFixed(2)), threshold };
+          });
+          const query = selector => [...document.querySelectorAll(selector)];
+          const text = query(name === 'home'
+            ? 'h1, h2, h3, p, nav a, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
+            : '.brand, .tag, .privacy, .status, .foot a, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill:not(:disabled), .entry-code, .entry-cat, .entry-loc, .entry-tag')
+            .filter(el => el.textContent.trim());
+          const contrast = measure(text, el => {
+            const style = getComputedStyle(el);
+            const bg = background(el);
+            const px = parseFloat(style.fontSize);
+            return [over(rgba(style.color), bg), bg, px >= 24 || (px >= 18.67 && Number(style.fontWeight) >= 700) ? 3 : 4.5];
+          });
+          const outlined = query(name === 'home'
+            ? '.btn, .star-btn, #lang, .copy, .scenes button'
+            : 'button:enabled:not(.tabs button, .sjb-step, .entry-jump), select, #url');
+          const boundaries = measure(outlined, el => {
+            const style = getComputedStyle(el);
+            const bg = background(el.parentElement);
+            return [over(rgba(style.borderTopColor), background(el)), bg, 3];
+          });
+          const controls = query(name === 'home'
+            ? 'header a, nav a, #lang, .btn, .hero-links a, .foot-actions a, .foot-links a, .scenes button, .copy'
+            : '.brand, .foot a, button, select, .modes label, #import-tools summary, #url').filter(visible);
+          const undersized = width <= 390 ? controls.filter(el => {
+            const box = el.getBoundingClientRect();
+            return box.width < 44 || box.height < 44;
+          }).map(label) : [];
+          const clipped = controls.filter(el => el.scrollHeight > el.clientHeight + 2
+            || el.scrollWidth > el.clientWidth + 2).map(label);
+          const navHidden = query('nav a').filter(el => el.getBoundingClientRect().right > width).length;
+          const warm = query('body, header, main, .pane, .stage, .entry-tag, .pill').some(el => {
+            const [r, g, b] = background(el);
+            return r - b >= 5 && r > g && g >= b && (g - b) / (r - b) >= 0.3;
+          });
+          return {
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            undersized, clipped, navHidden, warm, alert: Boolean(window.__auditAlert),
+            minText: Math.min(...contrast.map(item => item.ratio)),
+            minBoundary: Math.min(...boundaries.map(item => item.ratio)),
+            lowText: contrast.filter(item => item.ratio < item.threshold),
+            lowBoundaries: boundaries.filter(item => item.ratio < item.threshold),
+          };
+        }, { name, width });
+        if (screenshots && ((lang === 'en' && width !== 320) || (lang === 'ja' && width === 320))) {
+          await page.screenshot({ path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
+        }
+        await page.keyboard.press('Tab');
+        const { focus, smallSkip } = await page.evaluate(({ name, width }) => {
+          const el = document.activeElement;
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const focus = el !== document.body && el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
+            box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
+          if (name !== 'home' || width > 390) return { focus, smallSkip: false };
+          // WebKit's keyboard preferences can put a form control first in the tab order.
+          const skip = document.querySelector('.skip');
+          skip.focus();
+          const target = skip.getBoundingClientRect();
+          return { focus, smallSkip: target.width < 44 || target.height < 44 ||
+            target.left < 0 || target.right > innerWidth };
+        }, { name, width });
+        if (smallSkip) metrics.undersized.push('.skip');
+        results.push({ engine, name, width, height, theme, lang, ...metrics, focus, errors });
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
   }
-  await browser.close(); return out;
 }
-const results=[await audit(chromium,'chromium'),await audit(webkit,'webkit')];
-console.log(JSON.stringify(results,null,2));
-const ran=results.filter(r=>!r.skipped); assert.ok(ran.length,'No Playwright engine available');
-for(const r of ran) for(const key of ['paletteWarm','contrast','touch','overflow','errors','focus','clipping','switching']) assert.equal(r[key],0,`${r.engine} ${key}: ${r[key]}`);
+console.log(JSON.stringify(results, null, 2));
+assert.ok(results.length, 'no audited browser');
+if (phase !== 'before') {
+  for (const row of results) {
+    const id = `${row.engine} ${row.name} ${row.width} ${row.theme} ${row.lang}`;
+    assert.equal(row.overflow, 0, `${id}: horizontal overflow`);
+    assert.equal(row.navHidden, 0, `${id}: hidden navigation items`);
+    assert.deepEqual(row.undersized, [], `${id}: touch targets`);
+    assert.deepEqual(row.clipped, [], `${id}: clipped controls`);
+    assert.deepEqual(row.lowText, [], `${id}: text contrast`);
+    assert.deepEqual(row.lowBoundaries, [], `${id}: control boundary contrast`);
+    assert.equal(row.focus, true, `${id}: visible keyboard focus`);
+    assert.equal(row.warm, false, `${id}: warm palette`);
+    assert.equal(row.alert, false, `${id}: hostile draft triggered an alert`);
+    assert.deepEqual(row.errors, [], `${id}: page errors`);
+  }
+}

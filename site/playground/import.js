@@ -254,11 +254,11 @@ export async function github(value, signal, progress = () => {}) {
   const items = [];
   const extraBlobs = new Map();
   let total = 0;
-  let sawSymlink = false;
   for (const entry of tree.tree) {
     const path = entry.path;
     if (!safePath(path)) throw Error('Select a smaller, regular source tree');
     if (entry.type === 'tree') continue;
+    if (entry.mode === '120000') throw new ImportError('githubSymlink', path);
     if (!relevant(path)) {
       if (!path.split('/').some(p => p.startsWith('.') || p === 'target')
         && ['100644', '100755'].includes(entry.mode)
@@ -271,19 +271,12 @@ export async function github(value, signal, progress = () => {}) {
       items.push([(dir.at(-1) || repo) + '/' + path, new Uint8Array(0)]);
       continue;
     }
-    if (entry.mode === '120000') {
-      sawSymlink = true;
-      continue;
-    }
     if (!['100644', '100755'].includes(entry.mode) ||
         !Number.isSafeInteger(entry.size) || entry.size < 0 ||
         selected.length >= 256 || (total += entry.size) > limit) {
       throw Error('Select a smaller, regular source tree (or paste a /tree/<ref>/<subdir> link / use the CLI)');
     }
     selected.push([path, entry.size]);
-  }
-  if (!selected.length && !items.length && sawSymlink) {
-    throw Error('Select a smaller, regular source tree');
   }
   const rootPrefix = (dir.at(-1) || repo) + '/';
   const fetchedPaths = new Set(selected.map(([p]) => p));
