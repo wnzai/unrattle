@@ -182,7 +182,6 @@ function saveTabDraft() {
       build: state.build,
       files: state.files,
       current: state.current,
-      mayOmitDeep: mayOmitDeepFiles(),
       drafts: otherDrafts,
       crates: state.crates?.length > 1 ? state.crates : null,
       crateIndex: state.crates?.length > 1 ? state.crateIndex : 0,
@@ -190,6 +189,7 @@ function saveTabDraft() {
     if (state.example === null && importedDraft) {
       base.importedDirty = !!importedDraft.dirty;
     }
+    if (mayOmitDeepFiles()) base.mayOmitDeep = true;
     const validImported = state.example !== null && importedDraft
       && Object.keys(importedDraft.files).every(safePath)
       && (!importedDraft.crates || importedDraft.crates.every((c) => Object.keys(c.files).every(safePath)));
@@ -1601,7 +1601,6 @@ function savePendingReloadState() {
       build: state.build,
       files: state.files,
       current: state.current,
-      mayOmitDeep: mayOmitDeepFiles(),
     };
     if (state.crates?.length > 1) {
       snapshot.crates = state.crates;
@@ -1610,6 +1609,7 @@ function savePendingReloadState() {
     if (state.example === null && importedDraft && !importedDraft.dirty) {
       snapshot.importedDirty = false;
     }
+    if (mayOmitDeepFiles()) snapshot.mayOmitDeep = true;
     const validImported = state.example !== null && importedDraft
       && Object.keys(importedDraft.files).every(safePath)
       && (!importedDraft.crates || importedDraft.crates.every((c) => Object.keys(c.files).every(safePath)));
