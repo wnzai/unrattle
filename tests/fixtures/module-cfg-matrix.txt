@@ -1,0 +1,159 @@
++	#[cfg(unix)] mod x; #[cfg(target_os = "aix")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "aix")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "aix")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "android")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "android")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "android")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "cygwin")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "cygwin")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "cygwin")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "dragonfly")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "dragonfly")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "dragonfly")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "emscripten")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "emscripten")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "emscripten")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "espidf")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "espidf")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "espidf")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "freebsd")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "freebsd")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "freebsd")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "fuchsia")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "fuchsia")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "fuchsia")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "haiku")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "haiku")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "haiku")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "hurd")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "hurd")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "hurd")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "illumos")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "illumos")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "illumos")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "ios")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "ios")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "ios")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "l4re")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "l4re")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "l4re")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "linux")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "linux")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "linux")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "lynxos178")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "lynxos178")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "lynxos178")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "macos")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "macos")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "macos")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "managarm")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "managarm")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "managarm")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "netbsd")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "netbsd")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "netbsd")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "nto")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "nto")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "nto")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "nuttx")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "nuttx")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "nuttx")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "openbsd")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "openbsd")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "openbsd")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "qnx")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "qnx")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "qnx")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "redox")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "redox")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "redox")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "rtems")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "rtems")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "rtems")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "solaris")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "solaris")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "solaris")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "tvos")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "tvos")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "tvos")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "visionos")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "visionos")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "visionos")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "vita")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "vita")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "vita")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "vxworks")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "vxworks")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "vxworks")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_os = "watchos")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "watchos")] mod x;
+-	#[cfg(windows)] mod x; #[cfg(target_os = "watchos")] mod x;
++	#[cfg(all(not(unix), not(windows)))] mod x; #[cfg(target_os = "wasi")] mod x;
+-	#[cfg(any(unix, windows))] mod x; #[cfg(target_os = "wasi")] mod x;
++	#[cfg(all(not(unix), not(windows)))] mod x; #[cfg(target_os = "uefi")] mod x;
+-	#[cfg(any(unix, windows))] mod x; #[cfg(target_os = "uefi")] mod x;
++	#[cfg(all(not(unix), not(windows)))] mod x; #[cfg(target_os = "none")] mod x;
+-	#[cfg(any(unix, windows))] mod x; #[cfg(target_os = "none")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_family = "unix")] mod x;
++	#[cfg(windows)] mod x; #[cfg(target_family = "windows")] mod x;
++	#[cfg(windows)] mod x; #[cfg(target_os = "windows")] mod x;
++	#[cfg(target_family = "windows")] mod x; #[cfg(target_os = "windows")] mod x;
+-	#[cfg(unix)] mod x; #[cfg(target_os = "windows")] mod x;
+-	#[cfg(not(windows))] mod x; #[cfg(target_os = "windows")] mod x;
+-	#[cfg(unix)] mod x; #[cfg(target_family = "windows")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_family = "unix")] mod x;
+-	#[cfg(all(unix, target_os = "windows"))] mod x; #[cfg(all())] mod x;
+-	#[cfg(all(target_family = "unix", target_family = "windows"))] mod x; #[cfg(all())] mod x;
++	#[cfg(any(target_os = "macos", target_os = "linux"))] mod x; #[cfg(unix)] mod x;
+-	#[cfg(any(target_os = "macos", target_os = "windows"))] mod x; #[cfg(unix)] mod x;
++	#[cfg(any(target_os = "macos", target_os = "windows"))] mod x; #[cfg(any(unix, windows))] mod x;
++	#[cfg(target_family = "wasm")] mod x; #[cfg(target_os = "emscripten")] mod x;
++	#[cfg(all(unix, target_family = "wasm"))] mod x; #[cfg(target_os = "emscripten")] mod x;
+-	#[cfg(all(target_os = "emscripten", not(target_family = "wasm")))] mod x; #[cfg(all())] mod x;
++	#[cfg(all(target_os = "linux", target_family = "wasm"))] mod x; #[cfg(unix)] mod x;
+-	#[cfg(unix)] mod x; #[cfg(target_os = "horizon")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "horizon")] mod x;
+-	#[cfg(unix)] mod x; #[cfg(target_os = "custom")] mod x;
+-	#[cfg(not(unix))] mod x; #[cfg(target_os = "custom")] mod x;
++	#[cfg(unix)] mod x; #[cfg(target_family = r#"unix"#)] mod x;
++	#[cfg(windows)] mod x; #[cfg(target_os = "wind\x6fws")] mod x;
++	#[cfg(r#unix)] mod x; #[cfg(unix)] mod x;
+-	#[cfg(all(unix, target_os = "windows", a,b,c,d,e,f,g,h,i))] mod x; #[cfg(all(unix, target_os = "windows", a,b,c,d,e,f,g,h,i))] mod x;
++	#[cfg(unix)] mod x; #[cfg(any(target_os="macos",target_os="linux",target_os="ios",target_os="watchos",target_os="tvos",target_os="visionos",target_os="freebsd",target_os="openbsd",target_os="netbsd"))] mod x;
+-	#[cfg(unix)] mod outer { #[cfg(target_os = "windows")] mod x {} mod x {} }
+-	#[cfg(windows)] mod outer { #[cfg(unix)] mod x {} mod x {} }
+-	#[cfg(unix)] #[cfg(target_os = "windows")] mod x; mod x;
+-	#[cfg(all())] mod x;
+-	#[cfg(any())] mod x;
+-	#[cfg(not(unix,),)] mod x;
+-	#[cfg(arbitrary = "値")] mod x;
+-	macro_rules! example { () => { #[cfg()] mod x; } }
+-	#[cfg(target_os = "qurt")] mod x {} #[cfg(not(unix))] mod x {}
++	#[cfg(target_os = "qurt")] mod x {} #[cfg(unix)] mod x {}
++	#[cfg(all(unix, target_os = "qurt"))] mod x {} mod x {}
+-	#[cfg(all(not(unix), target_os = "qurt"))] mod x {} mod x {}
++	#[cfg(all(a, b, not(c), d, e, f, g, h, i))] mod x {} #[cfg(all(a, b, not(c), d, e, f, g, h, i))] mod x {}
++	#[cfg(all(unix, not(feature = "x"), a, b, c, d, e, f, g, h))] mod x {} #[cfg(all(unix, not(feature = "x"), a, b, c, d, e, f, g, h))] mod x {}
++	#[cfg(all(any(a, b), not(a), c, d, e, f, g, h, i))] mod x {} #[cfg(all(any(a, b), not(a), c, d, e, f, g, h, i))] mod x {}
+-	#[cfg(all(a, not(a), b, c, d, e, f, g, h, i))] mod x {} #[cfg(all(a, not(a), b, c, d, e, f, g, h, i))] mod x {}
+-	#[cfg(all(any(a, b), not(a), not(b), c, d, e, f, g, h, i))] mod x {} #[cfg(all(any(a, b), not(a), not(b), c, d, e, f, g, h, i))] mod x {}
+-	#[cfg(all(any(unix, windows), target_os = "wasi", a, b, c, d, e, f, g, h, i))] mod x {} #[cfg(all(any(unix, windows), target_os = "wasi", a, b, c, d, e, f, g, h, i))] mod x {}
+-	#[cfg(all(target_arch = "x86_64", target_arch = "aarch64", a, b, c, d, e, f, g, h, i))] mod x {} #[cfg(all(target_arch = "x86_64", target_arch = "aarch64", a, b, c, d, e, f, g, h, i))] mod x {}
+-	#[cfg(all(target_os = "qurt", not(unix), a, b, c, d, e, f, g, h, i))] mod x {} #[cfg(all(target_os = "qurt", not(unix), a, b, c, d, e, f, g, h, i))] mod x {}
++	#[cfg(all(atom0, atom1, atom2, atom3, atom4, atom5, atom6, atom7, atom8, atom9, atom10, atom11, atom12, atom13, atom14, atom15, atom16, atom17, atom18, atom19, atom20, atom21, atom22, atom23, atom24, atom25, atom26, atom27, atom28, atom29, atom30, atom31, atom32, atom33, atom34, atom35, atom36, atom37, atom38, atom39, atom40, atom41, atom42, atom43, atom44, atom45, atom46, atom47, atom48, atom49, atom50, atom51, atom52, atom53, atom54, atom55, atom56, atom57, atom58, atom59, atom60, atom61, atom62, atom63, atom64, not(feature = "x")))] mod x {} #[cfg(all(atom0, atom1, atom2, atom3, atom4, atom5, atom6, atom7, atom8, atom9, atom10, atom11, atom12, atom13, atom14, atom15, atom16, atom17, atom18, atom19, atom20, atom21, atom22, atom23, atom24, atom25, atom26, atom27, atom28, atom29, atom30, atom31, atom32, atom33, atom34, atom35, atom36, atom37, atom38, atom39, atom40, atom41, atom42, atom43, atom44, atom45, atom46, atom47, atom48, atom49, atom50, atom51, atom52, atom53, atom54, atom55, atom56, atom57, atom58, atom59, atom60, atom61, atom62, atom63, atom64, not(feature = "x")))] mod x {}
+-	#[cfg(all(atom0, atom1, atom2, atom3, atom4, atom5, atom6, atom7, atom8, atom9, atom10, atom11, atom12, atom13, atom14, atom15, atom16, atom17, atom18, atom19, atom20, atom21, atom22, atom23, atom24, atom25, atom26, atom27, atom28, atom29, atom30, atom31, atom32, atom33, atom34, atom35, atom36, atom37, atom38, atom39, atom40, atom41, atom42, atom43, atom44, atom45, atom46, atom47, atom48, atom49, atom50, atom51, atom52, atom53, atom54, atom55, atom56, atom57, atom58, atom59, atom60, atom61, atom62, atom63, atom64, unix, target_os = "windows"))] mod x {} #[cfg(all(atom0, atom1, atom2, atom3, atom4, atom5, atom6, atom7, atom8, atom9, atom10, atom11, atom12, atom13, atom14, atom15, atom16, atom17, atom18, atom19, atom20, atom21, atom22, atom23, atom24, atom25, atom26, atom27, atom28, atom29, atom30, atom31, atom32, atom33, atom34, atom35, atom36, atom37, atom38, atom39, atom40, atom41, atom42, atom43, atom44, atom45, atom46, atom47, atom48, atom49, atom50, atom51, atom52, atom53, atom54, atom55, atom56, atom57, atom58, atom59, atom60, atom61, atom62, atom63, atom64, unix, target_os = "windows"))] mod x {}
+!	#[cfg()]
+!	#[cfg(not())]
+!	#[cfg(not(unix, windows))]
+!	#[cfg(unix, windows)]
+!	#[cfg(target_os = 1)]
+!	#[cfg(target_os = b"linux")]
+!	#[cfg(target_os = "linux"suffix)]
+!	#[cfg(target_os = "\q")]
+!	#[cfg("unix")]
+!	#[cfg(unknown(unix))]
+!	#[cfg[unix]]
+!	#[cfg]
+!	#[cfg(unix]
+!	#[cfg(not(unix)]
+!	#[cfg(unix)

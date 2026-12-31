@@ -1,4 +1,9 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+    process::Command,
+};
 use unrattle::{
     convert::Mode,
     project::{Input, SourceFile, migrate, push_entries_json},
@@ -115,7 +120,7 @@ fn checked_modules_are_deterministic_and_warning_free() {
 fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")
-        .arg(std::env::temp_dir().join("orca-unrattle-run22-XXXX"))
+        .arg(std::env::temp_dir().join("orca-unrattle-run23-cfg-implications-XXXX"))
         .output()
         .unwrap();
     assert!(tmp.status.success());
@@ -135,7 +140,7 @@ fn verify_generated(a: unrattle::project::Migration, lint: bool) {
         let output = Command::new("cargo")
             .args(args)
             .current_dir(&dir.0)
-            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_TARGET_DIR", dir.0.join("target"))
             .output()
             .unwrap();
         assert!(
@@ -318,5 +323,147 @@ fn module_guards_keep_all_prior_declarations_and_bound_the_truth_table() {
                 .any(|e| e.code == "UR4012"),
             duplicate
         );
+    }
+}
+
+#[test]
+fn module_platform_guards_and_malformed_predicates() {
+    for case in include_str!("fixtures/module-cfg-matrix.txt").lines() {
+        let (expected, source) = case.split_once('\t').unwrap();
+        if expected != "!" {
+            let result = modules(source, Mode::Checked);
+            assert_eq!(
+                result.entries.iter().any(|e| e.code == "UR4012"),
+                expected == "+",
+                "{source}\n{}",
+                result.report
+            );
+            assert_eq!(result.write, expected == "-", "{source}");
+            assert_eq!(
+                result.readiness().ready_to_compile,
+                expected == "-",
+                "{source}"
+            );
+            continue;
+        }
+        let source = format!(
+            "// header\r\nmod 普通 {{}} {source} /*\u{1b}\u{202e}*/\n pub(crate) mod x;\nmod x;"
+        );
+        for mode in [Mode::Strict, Mode::Checked, Mode::Audit] {
+            let result = modules(&source, mode);
+            assert_eq!(result.write, mode == Mode::Audit, "{source}");
+            assert!(!result.readiness().ready_to_compile, "{}", result.report);
+            let blockers: Vec<_> = result
+                .entries
+                .iter()
+                .filter(|e| e.severity() == "blocker")
+                .collect();
+            assert_eq!(blockers.len(), 1, "{source}\n{}", result.report);
+            let entry = blockers[0];
+            assert_eq!(
+                (entry.code, entry.file.as_str(), entry.line, entry.col),
+                ("UR4013", "src/lib.rs", Some(2), Some(11)),
+                "{source}"
+            );
+            assert!(
+                entry.snippet.as_ref().unwrap().contains(r"\u{1B}\u{202E}"),
+                "{source}"
+            );
+            assert!(
+                entry
+                    .suggestion
+                    .as_ref()
+                    .unwrap()
+                    .contains("#[cfg(any(unix, windows))]")
+            );
+            assert!(
+                result.report.contains("loc: src/lib.rs:2:11"),
+                "{}",
+                result.report
+            );
+        }
+    }
+    for source in [
+        r#"#[cfg(unix)] mod outer { #[cfg(target_os = "windows")] mod x {} mod x {} }"#,
+        r#"#[cfg(windows)] mod outer { #[cfg(unix)] mod x {} mod x {} }"#,
+        r#"#[cfg(unix)] mod x; #[cfg(target_os = "windows")] mod x;"#,
+        r#"#[cfg(not(unix))] mod x; #[cfg(target_os = "macos")] mod x;"#,
+        r#"#[cfg(all(not(unix), not(target_family = "windows")))] mod x; #[cfg(unix)] mod x;"#,
+    ] {
+        verify_generated(modules(source, Mode::Strict), false);
+    }
+    let source = "mod outer { fn local() { #[cfg()] mod x {} } }";
+    let result = modules(source, Mode::Strict);
+    assert_eq!(
+        result
+            .entries
+            .iter()
+            .find(|e| e.code == "UR4013")
+            .map(|e| (e.line, e.col)),
+        Some((Some(1), Some(26))),
+        "{}",
+        result.report
+    );
+}
+
+#[test]
+fn rustc_target_cfgs_confirm_cross_key_rules() {
+    let print = |args: &[&str]| {
+        let output = Command::new("rustc").args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let mut observed: BTreeMap<String, BTreeSet<[bool; 3]>> = BTreeMap::new();
+    for target in print(&["--print", "target-list"]).lines() {
+        let cfg = print(&["--print", "cfg", "--target", target]);
+        let os = cfg
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("target_os=\"")
+                    .and_then(|os| os.strip_suffix('"'))
+            })
+            .unwrap_or_else(|| panic!("{target} has no target_os"));
+        let families = ["unix", "windows", "wasm"].map(|platform| {
+            let family = format!("target_family=\"{platform}\"");
+            let member = cfg.lines().any(|line| line == family);
+            if platform != "wasm" {
+                assert_eq!(cfg.lines().any(|line| line == platform), member, "{target}");
+            }
+            member
+        });
+        observed.entry(os.to_owned()).or_default().insert(families);
+    }
+
+    // A duplicate against an unconditional declaration probes whether each
+    // exact family combination is considered live for the selected OS.
+    for (os, observed) in observed {
+        for mask in 0..8 {
+            let families = [mask & 1 != 0, mask & 2 != 0, mask & 4 != 0];
+            let predicates = ["unix", "windows", r#"target_family = "wasm""#]
+                .into_iter()
+                .zip(families)
+                .map(|(predicate, enabled)| {
+                    if enabled {
+                        predicate.to_owned()
+                    } else {
+                        format!("not({predicate})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let source =
+                format!(r#"#[cfg(all(target_os = "{os}", {predicates}))] mod x {{}} mod x {{}}"#);
+            let result = modules(&source, Mode::Strict);
+            assert_eq!(
+                result.entries.iter().any(|entry| entry.code == "UR4012"),
+                observed.contains(&families),
+                "{source}\n{}",
+                result.report
+            );
+        }
     }
 }

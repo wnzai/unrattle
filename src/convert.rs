@@ -1668,6 +1668,7 @@ struct ExpressionAttributes {
     local_macros: Vec<proc_macro2::Ident>,
     // syn parses async/try bodies as plain Blocks without inner attributes.
     masked: Vec<(usize, usize)>,
+    module_cfgs: Option<ModuleCfgScan>,
 }
 
 impl ExpressionAttributes {
@@ -1716,14 +1717,18 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
     }
 
     fn visit_expr(&mut self, expr: &'ast syn::Expr) {
-        self.operand(expr);
+        if self.module_cfgs.is_none() {
+            self.operand(expr);
+        }
         visit::visit_expr(self, expr);
     }
 
     fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
-        let first = self.offsets.len();
-        self.operand(&closure.body);
-        self.closures.extend(self.offsets.drain(first..));
+        if self.module_cfgs.is_none() {
+            let first = self.offsets.len();
+            self.operand(&closure.body);
+            self.closures.extend(self.offsets.drain(first..));
+        }
         // Visit parameter and return types as well as nested statements.
         for arg in &closure.inputs {
             self.visit_pat(arg);
@@ -1762,7 +1767,8 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
     }
 
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        if item.mac.path.is_ident("macro_rules")
+        if self.module_cfgs.is_none()
+            && item.mac.path.is_ident("macro_rules")
             && let Some(name) = &item.ident
         {
             self.local_macros.push(name.clone());
@@ -1770,6 +1776,11 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        if let Some(scan) = &mut self.module_cfgs {
+            scan.inspect(module);
+            visit::visit_item_mod(self, module);
+            return;
+        }
         // A macro_rules! binding normally ends at the closing module brace.
         // #[macro_use] extends its textual scope into the enclosing module.
         let saved = self.local_macros.len();
@@ -1791,6 +1802,9 @@ impl<'ast> Visit<'ast> for ExpressionAttributes {
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         use syn::parse::Parser;
+        if self.module_cfgs.is_some() {
+            return;
+        }
         // Only macros known to parse their inputs as expression fragments.
         // Arbitrary token consumers (including stringify! and macro_rules!)
         // can discard the block entirely. Keep them opaque.
@@ -2321,6 +2335,7 @@ fn analyze_source(
     let mut edited_item_ranges: Vec<Range<usize>> = Vec::new();
     let mut unclosed_bracket = false;
     let mut unclosed_brace = false;
+    let mut saw_nested_cfg = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     let closure_inner_attrs = closure_inner_attribute_offsets(source);
@@ -2387,6 +2402,8 @@ fn analyze_source(
                         offset = probe;
                         prev_tok_end = attr_end;
                         let first_name = attr_buf.first().map(|t| t.text(source));
+                        saw_nested_cfg |= snap.scalars.delim_depth != 0
+                            && matches!(first_name, Some("cfg" | "r#cfg"));
                         let range = start..attr_end;
                         let attribute = &source[range.clone()];
                         if inner && !leading {
@@ -2842,6 +2859,7 @@ fn analyze_source(
     }
 
     let mut parse_err: Option<(usize, String)> = None;
+    let mut recovered_cfg = false;
     let mut valid_path_offsets: Vec<usize> = Vec::new();
     let mut has_no_std = false;
     let mut main_candidates: Vec<MainRetCandidate> = Vec::new();
@@ -2915,6 +2933,14 @@ fn analyze_source(
                             &mut tmp_modules,
                             &mut tmp_module_refs,
                             &mut tmp_valid_paths,
+                            &mut tmp_mod_findings,
+                        );
+                    } else if saw_nested_cfg {
+                        // Only nested attributes can belong to block-local modules.
+                        validate_nested_module_cfgs(
+                            source,
+                            &mut lines,
+                            std::slice::from_ref(&item),
                             &mut tmp_mod_findings,
                         );
                     }
@@ -3041,17 +3067,8 @@ fn analyze_source(
                 sort_by_stable(&mut tmp_valid_paths, usize::cmp);
                 valid_path_offsets = tmp_valid_paths;
                 findings.extend(tmp_mod_findings);
-                // A malformed cfg_attr is reported as one rejection. Remove the
-                // provisional retained-attribute note emitted by lexical scanning.
-                let rejected_cfg_attr_lines: Vec<_> = findings
-                    .iter()
-                    .filter(|finding| finding.code == "UR4006")
-                    .map(|finding| (finding.line, finding.col))
-                    .collect();
-                findings.retain(|finding| {
-                    finding.code != "UR5101"
-                        || !rejected_cfg_attr_lines.contains(&(finding.line, finding.col))
-                });
+                remove_rejected_attribute_notes(&mut findings, "UR4006");
+                remove_rejected_attribute_notes(&mut findings, "UR4013");
                 has_no_std = tmp_has_no_std;
                 main = tmp_main;
                 main_candidates = tmp_main_cands;
@@ -3171,6 +3188,25 @@ fn analyze_source(
                 // Preserve the token-based diagnostic for incomplete dialect input.
                 expressions.closures = closure_inner_attrs;
                 parse_err = Some((error.span().byte_range().start, error.to_string()));
+                if source.contains("cfg") {
+                    let (recovered, complete) = recover_module_cfgs(
+                        source,
+                        parse_input,
+                        &collect_tokens(source),
+                        &mut lines,
+                    );
+                    recovered_cfg = complete;
+                    if !recovered.is_empty() {
+                        findings.extend(recovered);
+                    } else {
+                        findings.extend(
+                            tmp_mod_findings
+                                .into_iter()
+                                .filter(|entry| entry.code == "UR4013"),
+                        );
+                    }
+                    remove_rejected_attribute_notes(&mut findings, "UR4013");
+                }
             }
         }
         for offset in expressions.closures {
@@ -3246,7 +3282,7 @@ fn analyze_source(
                 Some("Define a newtype `struct Alias(Target);` and move the `impl Trait for Alias` block onto it.".into()),
             ));
         }
-        if !diagnosed_rattle {
+        if !diagnosed_rattle && !recovered_cfg {
             let idx = lines.get(source);
             if !pin_ref_lines.contains(&idx.line_at(err_offset)) {
                 findings.push(finding(
@@ -3612,13 +3648,190 @@ fn parse_cfg_attr_paths(attr: &syn::Attribute) -> Vec<Result<String, Conditional
     out
 }
 
+fn is_cfg(attr: &syn::Attribute) -> bool {
+    attr.path().is_ident("cfg") || attr.path().is_ident("r#cfg")
+}
+
 /// Returns true for bare `#[cfg(test)]`, which `cargo test` and
 /// `cargo clippy --all-targets` always compile.
 fn is_cfg_test(attr: &syn::Attribute) -> bool {
-    attr.path().is_ident("cfg")
-        && attr
-            .parse_args::<syn::Ident>()
-            .is_ok_and(|ident| ident == "test")
+    attr.parse_args::<syn::Ident>()
+        .is_ok_and(|ident| ident == "test")
+}
+
+fn malformed_module_cfg(
+    source: &str,
+    lines: &mut LazyLines,
+    offset: usize,
+    reason: &str,
+) -> Finding {
+    finding(
+        source,
+        lines.get(source),
+        offset,
+        Rejected,
+        "UR4013",
+        format!("Malformed module #[cfg] predicate: {reason}."),
+        Some("Use one predicate, for example `#[cfg(unix)]` or `#[cfg(any(unix, windows))]`. Give `not(...)` one argument, use quoted strings for values, and close the attribute with `)]`.".into()),
+    )
+}
+
+fn remove_rejected_attribute_notes(findings: &mut Vec<Finding>, code: &str) {
+    let rejected: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding.code == code)
+        .map(|finding| (finding.line, finding.col))
+        .collect();
+    if !rejected.is_empty() {
+        findings.retain(|finding| {
+            finding.code != "UR5101" || !rejected.contains(&(finding.line, finding.col))
+        });
+    }
+}
+
+/// Recover only for diagnostics when unbalanced delimiters or an invalid
+/// string kept syn from building a module AST. The placeholders preserve byte
+/// offsets. Parsing again confirms which attributes actually belong to mods
+/// and leaves tokens inside macros alone.
+fn recover_module_cfgs(
+    source: &str,
+    parse_input: &str,
+    tokens: &[Token],
+    lines: &mut LazyLines,
+) -> (Vec<Finding>, bool) {
+    use syn::parse::Parser;
+    let mut candidates = Vec::new();
+    let mut masked = None;
+    for (i, group) in tokens.windows(3).enumerate() {
+        if !matches!(
+            [
+                group[0].text(source),
+                group[1].text(source),
+                group[2].text(source)
+            ],
+            ["#", "[", "cfg" | "r#cfg"]
+        ) {
+            continue;
+        }
+        let start = group[0].start as usize;
+        let name_end = group[2].end as usize;
+        let end = tokens[i + 3..]
+            .iter()
+            .find_map(|token| match token.text(source) {
+                "]" => Some(token.end as usize),
+                "#" | "pub" | "mod" | "}" | ";" => Some(token.start as usize),
+                _ => None,
+            })
+            .unwrap_or(source.len());
+        if end <= name_end {
+            continue;
+        }
+        let parsed = syn::Attribute::parse_outer.parse_str(&source[start..end]);
+        if parsed.is_ok_and(|attrs| {
+            attrs.len() == 1 && crate::project::CfgExpr::guard(&attrs[0]).is_ok()
+        }) {
+            continue;
+        }
+        mask_lazy(&mut masked, parse_input, name_end..end);
+        // Retain the original attribute prefix, including comments and raw
+        // identifier spelling. Leave the placeholder's close on that line.
+        masked.as_mut().unwrap()[name_end] = b']';
+        candidates.push(start);
+    }
+    let Some(masked) = masked else {
+        return (Vec::new(), false);
+    };
+    let masked = String::from_utf8(masked).expect("mask preserves UTF-8");
+    let mut visitor = ExpressionAttributes {
+        module_cfgs: Some(ModuleCfgScan::Recover {
+            candidates,
+            offsets: Vec::new(),
+        }),
+        ..Default::default()
+    };
+    let parsed = (|input: syn::parse::ParseStream<'_>| {
+        input.call(syn::Attribute::parse_inner)?;
+        while !input.is_empty() {
+            visitor.visit_item(&input.parse()?);
+        }
+        Ok(())
+    })
+    .parse_str(&masked);
+    let Some(ModuleCfgScan::Recover {
+        candidates,
+        offsets,
+    }) = visitor.module_cfgs
+    else {
+        unreachable!()
+    };
+    let complete = parsed.is_ok() && offsets.len() == candidates.len();
+    let findings = offsets
+        .into_iter()
+        .map(|offset| {
+            malformed_module_cfg(
+                source,
+                lines,
+                offset,
+                "check the predicate delimiters and string literals",
+            )
+        })
+        .collect();
+    (findings, complete)
+}
+
+/// Reuse the syntax visitor for block-local modules and recovery, leaving
+/// macro token streams opaque in both scans.
+enum ModuleCfgScan {
+    Validate(Vec<(usize, syn::Error)>),
+    Recover {
+        candidates: Vec<usize>,
+        offsets: Vec<usize>,
+    },
+}
+
+impl ModuleCfgScan {
+    fn inspect(&mut self, module: &syn::ItemMod) {
+        match self {
+            Self::Validate(errors) => {
+                for attr in module.attrs.iter().filter(|attr| is_cfg(attr)) {
+                    if let Err(error) = crate::project::CfgExpr::guard(attr) {
+                        errors.push((position(attr.pound_token.span), error));
+                    }
+                }
+            }
+            Self::Recover {
+                candidates,
+                offsets,
+            } => {
+                for attr in &module.attrs {
+                    let offset = position(attr.pound_token.span);
+                    if candidates.binary_search(&offset).is_ok() {
+                        offsets.push(offset);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn validate_nested_module_cfgs(
+    source: &str,
+    lines: &mut LazyLines,
+    items: &[syn::Item],
+    findings: &mut Vec<Finding>,
+) {
+    let mut visitor = ExpressionAttributes {
+        module_cfgs: Some(ModuleCfgScan::Validate(Vec::new())),
+        ..Default::default()
+    };
+    for item in items {
+        visitor.visit_item(item);
+    }
+    if let Some(ModuleCfgScan::Validate(errors)) = visitor.module_cfgs {
+        findings.extend(errors.into_iter().map(|(offset, error)| {
+            malformed_module_cfg(source, lines, offset, &error.to_string())
+        }));
+    }
 }
 
 /// Records `mod name;` items and `#[path]` / `#[cfg_attr(..., path = ...)]` directives
@@ -3640,13 +3853,38 @@ fn collect_modules(
 ) {
     for item in items {
         let syn::Item::Mod(module) = item else {
+            if source.contains("cfg") {
+                validate_nested_module_cfgs(source, lines, std::slice::from_ref(item), findings);
+            }
             continue;
         };
-        let cfg_gated = parent_cfg_gated
-            || module
-                .attrs
-                .iter()
-                .any(|attr| attr.path().is_ident("cfg") && !is_cfg_test(attr));
+        let mut guards = Vec::new();
+        let mut cfg_gated = parent_cfg_gated;
+        let mut malformed = false;
+        for attr in module.attrs.iter().filter(|attr| is_cfg(attr)) {
+            match crate::project::CfgExpr::module_guard(source, attr) {
+                Ok(guard) => {
+                    cfg_gated |= !matches!(&guard, crate::project::CfgExpr::Atom(name) if name == "test")
+                        || !is_cfg_test(attr);
+                    guards.push(guard);
+                }
+                Err(error) => {
+                    malformed = true;
+                    findings.push(malformed_module_cfg(
+                        source,
+                        lines,
+                        position(attr.pound_token.span),
+                        &error.to_string(),
+                    ));
+                }
+            }
+        }
+        if malformed {
+            if let Some((_, items)) = &module.content {
+                validate_nested_module_cfgs(source, lines, items, findings);
+            }
+            continue;
+        }
         let mut explicit_paths: Vec<(usize, usize, usize, String)> = Vec::new();
         let mut cfg_paths: Vec<(usize, usize, String)> = Vec::new();
         let mut bad_path = false;
@@ -3718,12 +3956,18 @@ fn collect_modules(
         let (mod_line, mod_col) = lines
             .get(source)
             .line_col_at(source, position(module.ident.span()));
-        if scope.duplicate(source, module, &fs_name) {
+        let guard = scope.guard(guards);
+        if scope.duplicate(&fs_name, &guard) {
             findings.push(finding(
                 source, lines.get(source), position(module.ident.span()), Rejected, "UR4012",
                 format!("Module `{raw_name}` is declared more than once in this scope (rustc E0428)."),
                 Some("Remove the duplicate declaration, rename one module, or use mutually exclusive `#[cfg]` conditions.".into()),
             ));
+            if let Some((_, items)) = &module.content
+                && source.contains("cfg")
+            {
+                validate_nested_module_cfgs(source, lines, items, findings);
+            }
             continue;
         }
         inline.push(raw_name);
@@ -3809,7 +4053,7 @@ fn collect_modules(
                     lines,
                     is_rt,
                     child_cfg_gated,
-                    &mut crate::project::ModuleScope::default(),
+                    &mut crate::project::ModuleScope::under(guard),
                     nested_items,
                     inline,
                     steps,
