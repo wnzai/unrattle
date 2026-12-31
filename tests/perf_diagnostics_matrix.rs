@@ -109,6 +109,10 @@ fn checked_modules_are_deterministic_and_warning_free() {
     assert_eq!(a.manifest, b.manifest);
     assert_eq!(a.report, b.report);
     assert_eq!(a.readiness_markdown(), b.readiness_markdown());
+    verify_generated(a, true);
+}
+
+fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")
         .arg(std::env::temp_dir().join("orca-unrattle-run22-XXXX"))
@@ -125,6 +129,9 @@ fn checked_modules_are_deterministic_and_warning_free() {
         &["check", "--offline"][..],
         &["clippy", "--offline", "--", "-D", "warnings"],
     ] {
+        if !lint && args[0] == "clippy" {
+            continue;
+        }
         let output = Command::new("cargo")
             .args(args)
             .current_dir(&dir.0)
@@ -136,5 +143,80 @@ fn checked_modules_are_deterministic_and_warning_free() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+}
+
+fn modules(root: &str, mode: Mode) -> unrattle::project::Migration {
+    let files = [
+        ("src/lib.rs", root),
+        ("src/x.rs", ""),
+        ("src/a.rs", "#[path = \"x.rs\"] pub mod x;"),
+        ("src/b.rs", "#[path = \"x.rs\"] pub mod x;"),
+    ];
+    migrate(
+        project(
+            files
+                .into_iter()
+                .map(|(path, text)| SourceFile {
+                    path: path.into(),
+                    text: Ok(text.into()),
+                })
+                .collect(),
+        ),
+        mode,
+    )
+}
+
+#[test]
+fn duplicate_modules_block_only_matching_names_and_guards_in_one_scope() {
+    for mode in [Mode::Strict, Mode::Checked, Mode::Audit] {
+        let result = modules("mod x; mod x;", mode);
+        assert!(!result.readiness().ready_to_compile);
+        assert_eq!(result.write, matches!(mode, Mode::Audit));
+        let e = result.entries.iter().find(|e| e.code == "UR4012").unwrap();
+        assert_eq!(
+            (e.line, e.col, e.severity()),
+            (Some(1), Some(12), "blocker")
+        );
+        assert!(e.suggestion.as_ref().unwrap().contains("rename"));
+    }
+    for source in [
+        "#[cfg(unix)] mod x;\n#[cfg( unix )] mod x;",
+        "mod a { mod x {} mod r#x {} }",
+        "mod x; #[path=\"a.rs\"] mod x;",
+    ] {
+        assert!(
+            modules(source, Mode::Checked)
+                .entries
+                .iter()
+                .any(|e| e.code == "UR4012")
+        );
+    }
+    assert!(
+        !modules(
+            "#[cfg(unix)] mod x; #[cfg(not(unix))] mod x;",
+            Mode::Checked
+        )
+        .entries
+        .iter()
+        .any(|e| e.code == "UR4012")
+    );
+    for root in [
+        "pub mod a; pub mod b;",
+        "pub mod x; #[path=\"x.rs\"] pub mod other;",
+    ] {
+        let result = modules(root, Mode::Strict);
+        assert!(
+            result.write && result.readiness().ready_to_compile,
+            "{}",
+            result.report
+        );
+        assert!(
+            result
+                .entries
+                .iter()
+                .any(|e| e.code == "UR4011" && e.label == "retained")
+        );
+        verify_generated(result, false);
     }
 }

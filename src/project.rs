@@ -1442,6 +1442,40 @@ fn strip_profiles(manifest: &str) -> String {
     }
 }
 
+/// Track names in one lexical module, independently of the file a path loads.
+/// Identical guards suffice to prove a collision without evaluating target cfgs.
+#[derive(Default)]
+pub(crate) struct ModuleScope(std::collections::HashSet<(String, Vec<String>)>);
+
+impl ModuleScope {
+    pub(crate) fn duplicate(&mut self, source: &str, module: &syn::ItemMod, name: &str) -> bool {
+        let mut guards = Vec::new();
+        for attr in &module.attrs {
+            if attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr") {
+                let span = attr.bracket_token.span.join().byte_range();
+                let mut text = &source[span];
+                let mut key = String::new();
+                for token in rustc_lexer::tokenize(text) {
+                    let (part, rest) = text.split_at(token.len);
+                    text = rest;
+                    if !matches!(
+                        token.kind,
+                        rustc_lexer::TokenKind::Whitespace
+                            | rustc_lexer::TokenKind::LineComment
+                            | rustc_lexer::TokenKind::BlockComment { .. }
+                    ) {
+                        key.push_str(part);
+                        key.push('\0');
+                    }
+                }
+                guards.push(key);
+            }
+        }
+        guards.sort_unstable();
+        !self.0.insert((name.to_owned(), guards))
+    }
+}
+
 /// Where Cargo looks for `mod` files declared in `file`, relative to the source root.
 fn module_dir(file: &Path, crate_root: bool, path_loaded: bool) -> PathBuf {
     let parent = file.parent().unwrap_or(Path::new("")).to_path_buf();

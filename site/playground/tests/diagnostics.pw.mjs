@@ -72,9 +72,11 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         const lines = page.locator('#out .excluded-line');
         assert.equal(await lines.count(), excludedPaths.length);
         const text = await lines.allTextContents();
-        assert.ok(separatorPaths.every(path => text.some(line => line.startsWith(`    ${path}:`))));
+        assert.doesNotMatch(await page.locator('#out').textContent(), /[\u2028\u2029]/u);
+        const expected = ['nested/a\\u{2028}line.rt', 'nested/b\\u{2029}paragraph.rt'];
+        assert.ok(expected.every(path => text.some(line => line.startsWith(`    ${path}:`))));
         return await lines.first().evaluate((line, path) =>
-          line === document.activeElement && line.textContent.startsWith(`    ${path}:`), separatorPaths[0]);
+          line === document.activeElement && line.textContent.startsWith(`    ${path}:`), expected[0]);
       });
       const click = async selector => {
         if (phase !== 'before') return page.tap(selector);

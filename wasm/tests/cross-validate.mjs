@@ -95,6 +95,20 @@ try {
   }
   wide['src/lib.rt'] = Array.from({ length: 256 }, (_, i) => 'pub mod m' + i + ';').join('\r\n');
   addDir('wide_unicode_findings', wide);
+  addDir('duplicate_module_same_scope', {
+    'src/lib.rs': 'mod x; mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: false, checked: false, audit: true }, rule: 'UR4012' });
+  addDir('duplicate_matching_cfg', {
+    'src/lib.rs': '#[cfg(unix)] mod x;\r\n#[cfg( unix )] mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: false, checked: false }, rule: 'UR4012' });
+  addDir('shared_module_distinct_scopes', {
+    'src/lib.rs': 'pub mod a; pub mod b;',
+    'src/a.rs': '#[path = "x.rs"] pub mod x;',
+    'src/b.rs': '#[path = "x.rs"] pub mod x;',
+    'src/x.rs': '',
+  }, { expectWrite: { strict: true, checked: true }, rule: 'UR4011', cargoModes: ['strict', 'checked'] });
   const addFile = (name, text, opts = {}) => {
     const file = path.join(scenariosDir, name);
     fs.writeFileSync(file, text, 'utf8');
@@ -568,6 +582,13 @@ try {
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.rule) {
+        const blocked = tc.rule === 'UR4012';
+        if (result.readiness.ready_to_compile !== !blocked
+            || !result.entries.some(e => e.code === tc.rule && e.label === (blocked ? 'rejected' : 'retained'))) {
+          problems.push('incorrect module readiness or disposition for ' + tc.rule);
+        }
+      }
       if (tc.expectWrite?.[mode] !== undefined && result.write !== tc.expectWrite[mode]) {
         problems.push(`expected write=${tc.expectWrite[mode]}, got ${result.write}`);
       }
