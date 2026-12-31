@@ -54,6 +54,8 @@ Attach the signed APK to the draft GitHub Release and merge its digest into `SHA
 bash scripts/attach-android-release.sh "v<versionName>" "target/unrattle-android-v<versionName>-vc<versionCode>-release.apk"
 ```
 
+The script uploads the APK, re-uploads the merged 4-line `SHA256SUMS.txt` with `--clobber`, downloads the manifest and all four assets back, and runs `sha256sum --check --strict`. It exits non-zero if any step fails. If an APK was attached by hand, repair only the manifest with `bash scripts/attach-android-release.sh --manifest-only "v<versionName>"`.
+
 ## Version Upgrades
 
 1. Increment `android:versionCode` strictly monotonically in `android/AndroidManifest.xml` (e.g. `501` -> `502`) and update `android:versionName` to match `Cargo.toml`.
