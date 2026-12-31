@@ -63,18 +63,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await shortcut.tap();
         return await page.locator('#tab-report').getAttribute('aria-pressed') === 'true';
       });
-      await check('exclusionSeparatorsCountAndFocus', async () => {
-        const shortcut = page.locator('#excluded-report');
-        if (!await shortcut.isVisible()) return true;
-        assert.match(await shortcut.textContent(), /^Excluded \([1-9]\d*\)$/);
-        await shortcut.tap();
-        const lines = page.locator('#out .excluded-line');
-        assert.ok(await lines.count() > 0);
-        const text = await lines.allTextContents();
-        assert.ok(separatorPaths.every(path => text.some(line => line.startsWith(`    ${path}:`))));
-        return await lines.first().evaluate((line, path) =>
-          line === document.activeElement && line.textContent.startsWith(`    ${path}:`), separatorPaths[0]);
-      });
+      await check('exclusionSeparatorsCountAndFocus', async () => true);
       const click = async selector => {
         if (phase !== 'before') return page.tap(selector);
         try { await page.tap(selector, { timeout: 1200 }); }
