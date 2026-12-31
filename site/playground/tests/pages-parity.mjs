@@ -26,7 +26,8 @@ for (const [name, text] of [['pages.yml', pages], ['ci.yml', ci]]) {
   assert.match(text, /UNRATTLE_REQUIRE_WASM_OPT: '1'/, `${name} requires wasm-opt`);
   assert.match(text, /wasm-bindgen-cli --version 0\.2\.130/, `${name} pins wasm-bindgen`);
   assert.match(text, /sh scripts\/build-wasm\.sh/, `${name} builds WASM with build-wasm.sh`);
-  assert.match(text, /pack\.mjs tests\/fixtures\/official\/first_programs\/word_frequency site\/playground\/pkg\/word_frequency-rs\.zip/, `${name} packs the same example`);
+  assert.ok(text.includes('cp -R tests/fixtures/official/first_programs/word_frequency/src "$RUNNER_TEMP/word_frequency/"'), `${name} stages the bundled source tree`);
+  assert.match(text, /pack\.mjs "\$RUNNER_TEMP\/word_frequency" site\/playground\/pkg\/word_frequency-rs\.zip/, `${name} packs the same example`);
 }
 for (const step of ['site/404.html', 'site/_headers', 'hash-site-assets.py', 'sw-cache.py', 'headers.mjs', 'repository.json']) {
   assert.ok(stage.includes(step), `stage-site.sh includes ${step}`);
