@@ -72,6 +72,8 @@ jobs:
                 await draft.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
                 await draft.waitForSelector('#version:not(:empty)', { timeout: 120000 });
                 row.draft_preserved = (await draft.locator('#input').inputValue()) === source;
+                await draft.locator('#tab-rust').evaluate(element => element.click());
+                await draft.waitForTimeout(1000);
                 const downloadEvent = draft.waitForEvent('download', { timeout: 120000 });
                 await draft.locator('#download').evaluate(element => element.click());
                 const download = await downloadEvent;
@@ -97,9 +99,13 @@ jobs:
           for zip in "$qa"/input/*.zip; do
             unzip -l "$zip"
             unzip -Z1 "$zip" | grep -E '(^|/)Cargo.toml$|(^|/)MIGRATION.md$|(^|/)src/main.rs$'
-            unzip -p "$zip" Cargo.toml | grep -q '^name ='
-            unzip -p "$zip" MIGRATION.md | grep -q '# Migration'
-            unzip -p "$zip" src/main.rs | grep -q 'fn main'
+            cargo_path=$(unzip -Z1 "$zip" | grep '/Cargo.toml$' | head -1)
+            migration_path=$(unzip -Z1 "$zip" | grep '/MIGRATION.md$' | head -1)
+            main_path=$(unzip -Z1 "$zip" | grep '/src/main.rs$' | head -1)
+            test -n "$cargo_path" -a -n "$migration_path" -a -n "$main_path"
+            unzip -p "$zip" "$cargo_path" | grep -q '^name ='
+            unzip -p "$zip" "$migration_path" | grep -q '# Migration'
+            unzip -p "$zip" "$main_path" | grep -q 'fn main'
           done
       - name: Upload redacted acceptance results
         if: always()
