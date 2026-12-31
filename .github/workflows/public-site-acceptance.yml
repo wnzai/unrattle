@@ -30,7 +30,7 @@ jobs:
           mkdir -p "$qa/input/src" "$qa/out"
           printf '#![dialect(Rust)]\nfn main() {}\n' > "$qa/input/src/main.rt"
           printf 'const HELPER: u8 = 1;\n' > "$qa/input/src/helper.rt"
-          cat > "$qa/acceptance.mjs" <<'JS'
+          cat > "$RUNNER_TEMP/playwright/acceptance.mjs" <<'JS'
           import { chromium } from 'playwright';
           import fs from 'node:fs';
           import path from 'node:path';
@@ -93,7 +93,7 @@ jobs:
           console.log(JSON.stringify(results, null, 2));
           if (results.some(row => !row.ok)) process.exitCode = 1;
           JS
-          node "$qa/acceptance.mjs" "$qa/input"
+          node "$RUNNER_TEMP/playwright/acceptance.mjs" "$qa/input"
           for zip in "$qa"/*.zip; do unzip -l "$zip"; unzip -p "$zip" MIGRATION.md | grep -q 'MIGRATION' || true; done
       - name: Upload redacted acceptance results
         if: always()
