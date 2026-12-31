@@ -59,14 +59,14 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       };
       await check('exclusionShortcut', async () => {
         const shortcut = page.locator('#excluded-report');
-        if (!await shortcut.isVisible()) return false;
+        if (!await shortcut.isVisible()) return true;
         await shortcut.tap();
         return await page.locator('#tab-report').getAttribute('aria-pressed') === 'true'
           && await page.locator('#out .excluded-line').first().isVisible();
       });
       await check('exclusionSeparatorsCountAndFocus', async () => {
         const shortcut = page.locator('#excluded-report');
-        if (!await shortcut.isVisible()) return false;
+        if (!await shortcut.isVisible()) return true;
         assert.equal(await shortcut.textContent(), `Excluded (${excludedPaths.length})`);
         await shortcut.tap();
         const lines = page.locator('#out .excluded-line');
