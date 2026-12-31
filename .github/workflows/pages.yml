@@ -118,7 +118,13 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare Pages deploy skipped until CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets are configured."
+            echo "::warning::Cloudflare 未部署，unrattle.online 仍是旧版"
+            {
+              echo '## Cloudflare deployment'
+              echo
+              echo 'Cloudflare 未部署，unrattle.online 仍是旧版。配置 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID repository secrets 后重新运行。'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
       - name: Download Cloudflare Pages artifact
         if: steps.cloudflare-secrets.outputs.enabled == 'true'
@@ -141,3 +147,26 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy _site --project-name=unrattle --branch=main --commit-dirty=true
+      - name: Verify the deployed service worker
+        if: steps.cloudflare-secrets.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          expected=$(sha256sum _site/playground/sw.js | awk '{print $1}')
+          url="https://unrattle.online/playground/sw.js?cf_gate=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(date +%s)"
+          downloaded="$RUNNER_TEMP/cloudflare-sw.js"
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
+              "${url}&attempt=${attempt}" --output "$downloaded"; then
+              actual=$(sha256sum "$downloaded" | awk '{print $1}')
+              if [[ "$actual" == "$expected" ]]; then
+                echo "Cloudflare service worker matches artifact hash $expected."
+                exit 0
+              fi
+              echo "Attempt $attempt: expected $expected but received $actual" >&2
+            else
+              echo "Attempt $attempt: failed to download the deployed service worker" >&2
+            fi
+            sleep 10
+          done
+          echo "::error::Cloudflare service worker does not match the deployed artifact after 5 attempts"
+          exit 1
