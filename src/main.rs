@@ -334,69 +334,77 @@ struct Rejection {
 /// Lists source files under `root`. The first symlink, over-deep path or
 /// non-regular source entry is recorded in `rejection` and skipped, and the
 /// walk continues so the caller can still report which files would be ignored.
+/// The walk uses an explicit stack: directory depth is bounded only by the
+/// 256-segment limit, and recursion that deep overflows the 1 MiB Windows
+/// main-thread stack in debug builds.
 fn collect(
     root: &Path,
-    dir: &Path,
     files: &mut Vec<PathBuf>,
     rejection: &mut Option<Rejection>,
 ) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let kind = entry.file_type()?;
-        let name = entry.file_name();
-        let mut reject = |code, message: String| {
-            if rejection.is_none() {
-                *rejection = Some(Rejection {
-                    code,
-                    path: slash(path.strip_prefix(root).unwrap_or(&path)),
-                    message,
-                });
-            }
-        };
-        if path
-            .strip_prefix(root)
-            .is_ok_and(|p| p.components().count() > project::MAX_PATH_DEPTH)
-        {
-            reject(
-                "path_depth",
-                format!(
-                    "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
-                    path.display(),
-                    project::MAX_PATH_DEPTH
-                ),
-            );
-            continue;
-        }
-        if name.to_string_lossy().starts_with('.') || name == "target" {
-            continue;
-        }
-        if kind.is_symlink() {
-            reject(
-                "symlink",
-                format!(
-                    "{}:1: symlinks are not supported; replace this entry with a regular file and retry",
-                    path.display()
-                ),
-            );
-        } else if kind.is_dir() {
-            collect(root, &path, files, rejection)?;
-        } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
-            || (name == "BUILD.bazel" && dir != root)
-        {
-            // Follow a symlink to a file, but never into a directory, so walks cannot loop.
-            if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let mut subdirs = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            let name = entry.file_name();
+            let mut reject = |code, message: String| {
+                if rejection.is_none() {
+                    *rejection = Some(Rejection {
+                        code,
+                        path: slash(path.strip_prefix(root).unwrap_or(&path)),
+                        message,
+                    });
+                }
+            };
+            if path
+                .strip_prefix(root)
+                .is_ok_and(|p| p.components().count() > project::MAX_PATH_DEPTH)
+            {
                 reject(
-                    "not_regular_file",
+                    "path_depth",
                     format!(
-                        "{}:1: expected a regular source file (broken symlink or non-regular entry); fix or remove the symlink or replace it with a regular file",
-                        path.display()
+                        "{}:1: path exceeds maximum depth ({}); move the source closer to the selected root and retry",
+                        path.display(),
+                        project::MAX_PATH_DEPTH
                     ),
                 );
                 continue;
             }
-            files.push(path);
+            if name.to_string_lossy().starts_with('.') || name == "target" {
+                continue;
+            }
+            if kind.is_symlink() {
+                reject(
+                    "symlink",
+                    format!(
+                        "{}:1: symlinks are not supported; replace this entry with a regular file and retry",
+                        path.display()
+                    ),
+                );
+            } else if kind.is_dir() {
+                subdirs.push(path);
+            } else if matches!(extension(&path), Some("rt" | "rs" | "antt"))
+                || (name == "BUILD.bazel" && dir != root)
+            {
+                // Follow a symlink to a file, but never into a directory, so walks cannot loop.
+                if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                    reject(
+                        "not_regular_file",
+                        format!(
+                            "{}:1: expected a regular source file (broken symlink or non-regular entry); fix or remove the symlink or replace it with a regular file",
+                            path.display()
+                        ),
+                    );
+                    continue;
+                }
+                files.push(path);
+            }
         }
+        // Visit subdirectories in read_dir order, like the recursive walk did.
+        pending.extend(subdirs.into_iter().rev());
     }
     Ok(())
 }
@@ -414,7 +422,7 @@ fn local(input: &Path, out: &Path) -> Result<(Input, Option<Failure>), Failure> 
     let mut rejection = None;
     if kind.is_dir() {
         check_output_outside(input, out)?;
-        collect(input, input, &mut paths, &mut rejection)
+        collect(input, &mut paths, &mut rejection)
             .map_err(|error| Failure(format!("{}: {error}", input.display())))?;
     } else if kind.is_file() && matches!(extension(input), Some("rt" | "rs" | "antt")) {
         paths.push(input.to_path_buf());
