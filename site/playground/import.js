@@ -6,6 +6,7 @@ import {
   safePath,
   isIgnoredPath,
   normalizeArchivePath,
+  pathCollision,
   bounded,
   unzip,
   discoverPathTargets,
@@ -381,10 +382,7 @@ export async function local(items, signal) {
     const { path: full } = normalizeArchivePath(rawFull, false);
     const key = full.normalize().toLowerCase();
     const prev = seen.get(key);
-    if (prev) {
-      if (prev === full) throw new ImportError('duplicatePath', full);
-      throw new ImportError('caseCollision', full, prev);
-    }
+    if (prev) throw pathCollision(full, prev);
     seen.set(key, full);
     normalizedItems.push([full, file]);
   }

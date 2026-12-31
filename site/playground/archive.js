@@ -2,6 +2,12 @@ import { crc32 } from './zip.js';
 
 export const MiB = 1024 * 1024;
 export const MAX_PATH_DEPTH = 256;
+
+export function pathCollision(path, previous) {
+  if (path === previous) return new ImportError('duplicatePath', path);
+  const key = path.toLowerCase() === previous.toLowerCase() ? 'caseCollision' : 'unicodeCollision';
+  return new ImportError(key, path, previous);
+}
 export class ImportError extends Error {
   constructor(key, ...args) {
     super(args.join(': '));
@@ -427,8 +433,7 @@ export async function unzip(file, signal, filename = file.name) {
           pos += 46 + nameLen + extraLen + commentLen;
           continue;
         }
-        if (prev.path === path) throw new ImportError('duplicatePath', path);
-        throw new ImportError('caseCollision', path, prev.path);
+        throw pathCollision(path, prev.path);
       }
       seen.set(key, { path, isDir });
       check(offset + 30 <= cdOffset && u32(offset) === 0x04034b50 && u16(offset + 8) === method && !(u16(offset + 6) & 1)

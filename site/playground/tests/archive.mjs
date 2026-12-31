@@ -71,6 +71,23 @@ await assert.rejects(local([
   ['src/Main.rt', new TextEncoder().encode('pub fn x() {}\n')],
 ]), { key: 'caseCollision', args: ['src/Main.rt', 'src/main.rt'] });
 
+for (const [first, second, key] of [
+  ['中文é.rt', '中文e\u0301.rt', 'unicodeCollision'],
+  ['中文É.rt', '中文e\u0301.rt', 'unicodeCollision'],
+  ['中文E\u0301.rt', '中文e\u0301.rt', 'caseCollision'],
+  ['Foo.rt', 'foo.rt', 'caseCollision'],
+]) {
+  const pair = ['src/' + first, 'src/' + second];
+  const expected = { key, args: [pair[1], pair[0]] };
+  await assert.rejects(read(zip(pair.map(path => [path, '']))), expected);
+  await assert.rejects(local(pair.map(path => [path, new Uint8Array()])), expected);
+}
+for (const messages of Object.values(TEXT)) {
+  assert.match(messages.unicodeCollision, /Unicode/);
+  assert.ok(messages.unicodeCollision.includes('{0}') && messages.unicodeCollision.includes('{1}'));
+  assert.notEqual(messages.unicodeCollision, messages.caseCollision);
+}
+
 // Windows backslash separators inside ZIP archives normalize cleanly to POSIX `/`,
 // strip single shared top-level wrapper folder, and resolve #[path] targets.
 const winZip = zip([

@@ -10,6 +10,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.29] - 2026-12-31
+
+### Fixed
+
+- The CLI and WASM converter now reject output paths that collide after Unicode NFC normalization and lowercasing. Both files get a diagnostic at line 1, column 1 with a rename or removal suggestion.
+- The Playground distinguishes Unicode spelling conflicts from case-only conflicts in all eight languages.
+
 ## [0.6.28] - 2026-12-31
 
 ### Fixed
