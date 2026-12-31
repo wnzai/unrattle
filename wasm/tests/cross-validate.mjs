@@ -71,7 +71,12 @@ const scenariosDir = path.join(tmp, 'scenarios');
 fs.mkdirSync(scenariosDir, { recursive: true });
 
 try {
-  const cases = [];
+  const cases = [{
+    name: 'platform_cfg',
+    input: path.resolve(import.meta.dirname, '../../tests/fixtures/rejected/platform_cfg'),
+    expectWrite: { strict: false, checked: false, audit: true },
+    blockerLocations: ['UR4012 src/platform.rs:5:5', 'UR4013 src/storage.rs:2:5'],
+  }];
   const addDir = (name, files, opts = {}) => {
     const dir = path.join(scenariosDir, name);
     writeTree(dir, files);
@@ -640,6 +645,14 @@ try {
         if (result.readiness.ready_to_compile !== !blocked
             || !result.entries.some(e => e.code === tc.rule && e.label === (blocked ? 'rejected' : 'retained'))) {
           problems.push('incorrect module readiness or disposition for ' + tc.rule);
+        }
+      }
+      if (tc.blockerLocations) {
+        const locations = result.entries.filter(e => e.severity === 'blocker')
+          .map(e => `${e.code} ${e.file}:${e.line}:${e.col}`);
+        if (JSON.stringify(locations) !== JSON.stringify(tc.blockerLocations)
+            || result.readiness.convertible_files !== 1 || result.readiness.review_items !== 2) {
+          problems.push('incorrect Playground readiness or blocker locations: ' + locations);
         }
       }
       if (tc.cfgErrorFile) {

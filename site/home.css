@@ -1,6 +1,6 @@
 :root{
   color-scheme:light;
-  --bg:#ffffff;--canvas:#f8fafc;--ink:#0a0a0a;--paper:#ffffff;--panel:#ffffff;--code:#f8fafc;--code-fg:#0a0a0a;--line:#e5e7eb;--line-strong:#d4d7dd;--control:#868692;
+  --bg:#ffffff;--canvas:#f8fafc;--ink:#0a0a0a;--paper:#ffffff;--panel:#ffffff;--code:#f8fafc;--code-fg:#0a0a0a;--line:#e5e7eb;--line-strong:#d4d7dd;--control:#6b6b78;
   --fg:#0a0a0a;--mut:#52525b;--faint:#52525b;--acc:#2563eb;--acc-soft:rgb(37 99 235/.09);--acc-ink:#ffffff;
   --ok:#047857;--ok-soft:#ecfdf5;--bad:#b91c1c;--bad-soft:#fef2f2;--kw:#6d28d9;--cm:#52525b;
   --glass:rgb(255 255 255/.92);--fade-edge:rgb(15 23 42/.22);
@@ -9,7 +9,7 @@
   font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,Helvetica,Arial,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{
-  color-scheme:dark;--bg:#0b0b0e;--canvas:#111116;--ink:#f4f4f8;--paper:#131318;--panel:#141419;--code:#0e0e13;--code-fg:#e6e6ec;--line:rgb(255 255 255/.09);--line-strong:rgb(255 255 255/.17);--control:#696976;
+  color-scheme:dark;--bg:#0b0b0e;--canvas:#111116;--ink:#f4f4f8;--paper:#131318;--panel:#141419;--code:#0e0e13;--code-fg:#e6e6ec;--line:rgb(255 255 255/.09);--line-strong:rgb(255 255 255/.17);--control:#868694;
   --fg:#e6e6ec;--mut:#9494a4;--faint:#8d8d9e;--acc:#60a5fa;--acc-soft:rgb(96 165 250/.14);--acc-ink:#0b0b0e;
   --ok:#34d399;--ok-soft:rgb(16 185 129/.13);--bad:#f87171;--bad-soft:rgb(248 113 113/.13);--kw:#c4b5fd;--cm:#9da3b4;
   --glass:rgb(19 19 24/.9);--fade-edge:rgb(0 0 0/.72);
@@ -367,3 +367,12 @@ footer a:hover{color:var(--ink)}
 
 .playground-note { margin: .8rem 0 .7rem; color: var(--mut); font-size: .9rem; }
 .playground-note a { color: inherit; }
+.playground-note a span + span{display:none}
+@media(max-width:600px){
+  main :is(p,caption) a{display:inline-flex;align-items:center;vertical-align:middle;min-width:44px;min-height:44px;max-width:100%;white-space:normal}
+  main .hero-limits a{display:flex;width:fit-content}
+  .playground-note{display:flex;align-items:center;justify-content:space-between;margin:.2rem 0;font-size:0}
+  .playground-note a{justify-content:center;font-size:.78rem}
+  .playground-note a span:first-child{display:none}
+  .playground-note a span + span{display:inline}
+}

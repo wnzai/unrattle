@@ -3636,3 +3636,35 @@ fn json_input_and_usage_errors_print_error_object_on_stdout() {
         "{stdout}"
     );
 }
+
+#[test]
+fn playground_platform_cfg_repairs_clear_both_blockers() {
+    let temp = Scratch::new();
+    let input = temp.0.join("platform_cfg");
+    let src = input.join("src");
+    fs::create_dir_all(&src).unwrap();
+    for file in ["lib.rs", "platform.rs", "storage.rs"] {
+        fs::copy(
+            fixture("rejected/platform_cfg/src").join(file),
+            src.join(file),
+        )
+        .unwrap();
+    }
+    let out = temp.0.join("out");
+    let blocked = migrate(&input, &out, None);
+    assert!(!blocked.status.success() && !out.exists());
+    let report = String::from_utf8(blocked.stderr).unwrap();
+    assert!(report.contains("UR4012 (module) | loc: src/platform.rs:5:5"));
+    assert!(report.contains("UR4013 (module) | loc: src/storage.rs:2:5"));
+
+    for (file, from, to) in [
+        ("platform.rs", "cfg(unix)", "cfg(not(unix))"),
+        ("storage.rs", "not(unix, windows)", "not(unix)"),
+    ] {
+        let path = src.join(file);
+        let source = fs::read_to_string(&path).unwrap();
+        fs::write(path, source.replace(from, to)).unwrap();
+    }
+    success(migrate(&input, &out, None));
+    success(cargo(&out, "check", &[]));
+}

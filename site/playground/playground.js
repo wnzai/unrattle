@@ -588,7 +588,7 @@ function renderSourceJumpBar() {
     ? `<span class="sjb-nav"><button type="button" id="sjb-prev" class="sjb-step" aria-label="${escape(t().prevDiagnostic || 'Previous diagnostic')}">‹</button><span class="sjb-pos">${seqIdx + 1}/${seq.length}</span><button type="button" id="sjb-next" class="sjb-step" aria-label="${escape(t().nextDiagnostic || 'Next diagnostic')}">›</button></span>`
     : '';
   bar.className = `source-jump-bar ${isReview ? 'review' : 'blocker'}`;
-  bar.innerHTML = `<div class="sjb-main" tabindex="-1"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back">← ${escape(t().backToDiagnostics || 'Diagnostics')}</button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
+  bar.innerHTML = `<div class="sjb-main" tabindex="-1"><div class="sjb-head"><span class="sjb-tag">${escape(tagText)}</span>${codeHtml}<b class="sjb-loc">${escape(loc)}</b> <span class="sjb-msg">${escape(msg)}</span></div>${fixHtml}</div><div class="sjb-actions">${navHtml}${copyFixBtn}<button type="button" id="sjb-back" class="sjb-btn sjb-back" aria-label="${escape(t().backToDiagnostics || 'Diagnostics')}">←<span>${escape(t().backToDiagnostics || 'Diagnostics')}</span></button><button type="button" id="sjb-dismiss" class="sjb-close" aria-label="${escape(t().updateDismiss || 'Dismiss')}">×</button></div>`;
   bar.hidden = false;
 }
 function render(text, badLines, changedLines = new Set()) {
@@ -635,6 +635,7 @@ const CODE_MESSAGES = {
   UR3205: 'exitStatus', UR3206: 'attribute', UR3207: 'nestingLimit', UR3208: 'syntax',
   UR4001: 'module', UR4002: 'ambiguousModule', UR4003: 'circularModule',
   UR4005: 'pathAttr', UR4006: 'pathAttr', UR4008: 'noEntry',
+  UR4012: 'duplicateModule', UR4013: 'invalidModuleCfg',
   UR5001: 'buildMacro', UR5005: 'edition',
 };
 function diagnostic(entryOrMsg) {
@@ -1055,6 +1056,27 @@ function generatedRust() {
   ];
   return combined.map(([p, rust]) => (combined.length > 1 ? `// ===== ${displayPath(p)} =====\n` : '') + rust).join('\n');
 }
+// Only link locations backed by a structured entry, never arbitrary report text.
+function reportHtml(text, entries) {
+  const locations = new Map();
+  entries.forEach((entry, index) => {
+    const { file, line, col, code, category } = entry;
+    if (!sourcePaths.has(file) || !line || !col) return;
+    const loc = `${file}:${line}:${col}`;
+    const prefix = `      rule: ${code} (${category}) | loc: `;
+    locations.set(prefix + loc, { prefix, loc, index });
+  });
+  return text.split('\n').map(line => {
+    const match = locations.get(line);
+    if (match) {
+      const { prefix, loc, index } = match;
+      const current = entries[index] === state.selectedProblem ? ' aria-current="true"' : '';
+      return escape(prefix) + `<button type="button" class="report-jump" data-index="${index}"${current} aria-label="${escape(t().jumpToSource)} ${escape(loc)}">${escape(loc)}</button>`;
+    }
+    return excludedLine.test(line) ? `<span class="excluded-line" tabindex="-1">${escape(line)}</span>` : escape(line);
+  }).join('\n');
+}
+
 function showOutput(scroll = false) {
   const r = state.result;
   if (!r || state.tab === 'source') return;
@@ -1101,11 +1123,7 @@ function showOutput(scroll = false) {
     const target = outputTarget();
     if (target && target[0] === $('generated').value) markJump('out', 'out-gutter', target[1], scroll);
   } else {
-    $('out').innerHTML = state.tab === 'report' && excludedCount > 0
-      ? text.split('\n').map(line => excludedLine.test(line)
-        ? `<span class="excluded-line" tabindex="-1">${escape(line)}</span>`
-        : escape(line)).join('\n')
-      : escape(text);
+    $('out').innerHTML = state.tab === 'report' ? reportHtml(text, r.entries) : escape(text);
     if (outGutter) {
       outGutter.textContent = '';
       outGutter.hidden = true;
@@ -1959,6 +1977,7 @@ async function main() {
       showOutput(true);
     }
   }
+  let returnTab = 'rust';
   function selectDiagnosticEntry(entry, moveFocus = false) {
     if (!entry || !state.result) return;
     state.selectedProblem = entry;
@@ -1983,19 +2002,31 @@ async function main() {
       else $('tab-report').click();
       return;
     }
+    if (state.tab !== 'source') returnTab = state.tab;
+    const hiddenByFilter = state.fileFilter !== 'all' &&
+      fileStatusCounts().statuses.get(file)?.kind !== state.fileFilter;
+    if (hiddenByFilter) state.fileFilter = 'all';
     if (file !== state.current) {
       state.current = file;
-      if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = state.current;
+      if (state.crates?.[state.crateIndex]) state.crates[state.crateIndex].current = file;
+      if (exampleDrafts.has(state.example)) exampleDrafts.get(state.example).current = file;
       saveImportedDraft();
-      $('file').value = state.current;
-      $('input').value = state.files[state.current];
+      saveTabDraft();
+      $('file').value = file;
+      $('input').value = state.files[file];
       convert(state.result);
+    } else if (hiddenByFilter) {
+      renderFileBar();
     }
     if (matchMedia('(max-width: 860px)').matches) $('tab-source').click();
+    const list = $('file-list');
+    const chip = list.querySelector('[aria-current=true]');
+    if (chip) list.scrollLeft += chip.getBoundingClientRect().left - list.getBoundingClientRect().left;
     requestAnimationFrame(() => {
       if (state.selectedProblem !== entry) return;
       focusSourceLine(entry.line ?? 1, entry.col);
-      focusOutputLine();
+      if (state.tab === 'report') showOutput();
+      else focusOutputLine();
       if (moveFocus) {
         const summary = $('source-jump-bar').querySelector('.sjb-main');
         summary?.focus({ preventScroll: true });
@@ -2044,7 +2075,7 @@ async function main() {
         state.problemView = hasBlockers ? 'blockers' : hasReviews ? 'reviews' : 'none';
         renderProblemsAndReadiness();
       }
-      if (matchMedia('(max-width: 860px)').matches) $('tab-rust').click();
+      if (matchMedia('(max-width: 860px)').matches) $('tab-' + returnTab).click();
       const target = document.querySelector('#problems li.selected')
         || (!$('readiness-blockers')?.disabled ? $('readiness-blockers') : null)
         || (!$('readiness-reviews')?.disabled ? $('readiness-reviews') : null)
@@ -2075,6 +2106,10 @@ async function main() {
     } catch {
       flashButton($('copy-source'), t().copyError, false, epoch);
     }
+  });
+  $('out').addEventListener('click', e => {
+    const button = e.target.closest('.report-jump');
+    if (button) activateProblem(button, true);
   });
   $('problems').addEventListener('click', async (e) => {
     const copyBtn = e.target.closest('button.entry-fix-copy');

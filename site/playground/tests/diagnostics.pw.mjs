@@ -31,7 +31,12 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block',
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(3500);
+      page.setDefaultTimeout(5000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('console', msg => {
+        if (msg.type() === 'error') errors.push(msg.text());
+      });
       page.on('dialog', dialog => dialog.accept());
       await page.addInitScript(() => {
         // WebKit and Chromium expose different headless clipboard permissions.
@@ -53,7 +58,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await loadZip('deep.zip');
       await page.waitForFunction(count => document.querySelector('#file').options.length === count, excludedPaths.length + 1);
       const screenshot = async name => {
-        if (screenshots && theme === 'dark') {
+        if (screenshots && engine === 'chromium' && theme === 'dark') {
           await page.screenshot({ path: join(screenshots, `${phase}-${engine}-${name}-${width}.png`) });
         }
       };
@@ -150,10 +155,12 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       if (await page.locator('#import-tools').evaluate(el => el.open)) await click('#import-tools summary');
       await page.selectOption('#example', 'rejected/unsafe_code');
       await click('#tab-source');
-      const source = '#![dialect(Rust)]\n#[no_mangle]\nfn main() { /* 🦀 */ unsafe { std::ptr::read(&5); } }\nfn bad(x: &pin u8) {}\n';
+      const source = '#![dialect(Rust)]\n#[no_mangle]\nfn main() { /* 🦀 <img src=x onerror=alert(1)> & 雪 */ unsafe { std::ptr::read(&5); } }\nfn bad(x: &pin u8) {}\n';
       await page.fill('#input', source);
       await click('#tab-rust');
       await page.waitForSelector('#problems button.entry-jump', { timeout: 6000 }).catch(() => {});
+      assert.equal(await page.locator('#problems img, #highlight img').count(), 0);
+      assert.match(await page.textContent('#problems'), /<img src=x onerror=alert\(1\)> & 雪/);
       await screenshot('diagnostics');
       await check('categoryFilterKeepsFocus', async () => {
         const chip = page.locator('#problem-filters button[data-cat=unsafe]');
@@ -194,6 +201,63 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await page.waitForSelector('#version:not(:empty)');
         return await page.locator('#input').inputValue() === source;
       });
+      // Mixed readiness in a three-file project. A source filter must not hide
+      // the destination, and the report must retain the exact CLI text.
+      await page.selectOption('#example', 'rejected/platform_cfg');
+      await page.tap('#tab-source');
+      await page.tap('[data-filter=clean]');
+      await page.tap('#tab-report');
+      assert.match(await page.textContent('#readiness-pct'), /33%/);
+      assert.match(await page.textContent('#readiness-compatible'), /1/);
+      await page.tap('#readiness-reviews');
+      assert.equal(await page.locator('#problems li.review').count(), 2);
+      await page.tap('#readiness-blockers');
+      assert.deepEqual(await page.locator('#problems .entry-code').allTextContents(), ['UR4012', 'UR4013']);
+      const report = await page.textContent('#out');
+      assert.ok(report.includes('UR4013 (module) | loc: src/storage.rs:2:5'));
+      await page.tap('[data-code=UR4012] .entry-jump');
+      const verifyJump = async (file, line, col) => {
+        const loc = `${file}:${line}:${col}`;
+        await page.waitForSelector(`#highlight .jump-target[data-line="${line}"] .col-target[data-col="${col}"]`);
+        assert.equal(await page.inputValue('#file'), file);
+        assert.equal(await page.getAttribute('#file-list [aria-current=true]', 'data-file'), file);
+        assert.equal(await page.textContent('.sjb-loc'), loc);
+        const source = await page.inputValue('#input');
+        const offset = source.split('\n').slice(0, line - 1).join('\n').length + col;
+        await page.waitForFunction(pos => document.querySelector('#input').selectionStart === pos, offset);
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.sjb-actions button')]
+          .filter(el => {
+            const box = el.getBoundingClientRect();
+            return box.width < 44 || box.height < 44 || box.right > el.closest('.pane').getBoundingClientRect().right;
+          }).map(el => el.id)), []);
+      };
+      await verifyJump('src/platform.rs', 5, 5);
+      await page.tap('#sjb-back');
+      assert.equal(await page.getAttribute('#tab-report', 'aria-pressed'), 'true');
+      const location = page.locator('.report-jump', { hasText: 'src/storage.rs:2:5' });
+      await location.focus();
+      await page.keyboard.press('Enter');
+      await verifyJump('src/storage.rs', 2, 5);
+      assert.ok(await page.locator('.sjb-actions').evaluate(el => el.offsetHeight <= 48));      assert.ok(await page.locator('.editor').evaluate(el => el.clientHeight >= 160));
+      await screenshot('cfg');
+      const edited = (await page.inputValue('#input')).replace('not(unix, windows)', 'not(unix)');
+      await page.fill('#input', edited);
+      await page.tap('#tab-report');
+      await page.waitForSelector('[data-code=UR4013]', { state: 'detached' });
+      await page.tap('[data-code=UR4012] .entry-jump');
+      await verifyJump('src/platform.rs', 5, 5);
+      await page.reload();
+      await page.waitForSelector('#version:not(:empty)');
+      assert.equal(await page.inputValue('#file'), 'src/platform.rs');
+      await page.tap('#tab-source');
+      await page.fill('#input', (await page.inputValue('#input')).replace('cfg(unix)', 'cfg(not(unix))'));
+      await page.tap('#tab-rust');
+      await page.waitForSelector('#status.ok');
+      assert.ok(await page.isDisabled('#readiness-blockers'));
+      await page.selectOption('#generated', 'storage.rs');
+      assert.ok((await page.textContent('#out')).includes('cfg(not(unix))'));
+      assert.deepEqual(errors, []);
+      row.platformCfg = true;
       collect.push(row);
       await context.close();
     }
