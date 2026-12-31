@@ -77,6 +77,24 @@ try {
     writeTree(dir, files);
     cases.push({ name, input: dir, ...opts });
   };
+  addDir('scalar_columns_and_controls', {
+    'src/lib.rt': '#![dialect(Rust)]\r\n\tpub fn f(){ /*雪😀*/ unsafe {} /* ``<img>\u200b\ufeff\u202e\u2066\u2028\u2029\x1b */ }\r\n',
+    'src/a`[x]*&\u200b\u2028.rt': '#[total]\nfn g() {}\n',
+  });
+  const deep = {};
+  for (let depth = 0; depth <= 16; depth++) {
+    const file = depth ? 'n/'.repeat(depth - 1) + 'n.rt' : 'lib.rt';
+    deep['src/' + file] = depth === 16
+      ? 'pub fn 值(x:u8)->u8 requires { x ≡ 7 } { x }\r\n'
+      : 'pub mod n;\r\n';
+  }
+  addDir('deep_crlf_checked', deep, { cargoModes: ['checked'], clippyModes: ['checked'] });
+  const wide = {};
+  for (let i = 0; i < 256; i++) {
+    wide['src/m' + i + '.rt'] = 'pub fn f(){ /*😀*/ unsafe {} }\r\n';
+  }
+  wide['src/lib.rt'] = Array.from({ length: 256 }, (_, i) => 'pub mod m' + i + ';').join('\r\n');
+  addDir('wide_unicode_findings', wide);
   const addFile = (name, text, opts = {}) => {
     const file = path.join(scenariosDir, name);
     fs.writeFileSync(file, text, 'utf8');
@@ -517,7 +535,7 @@ try {
     ], true, 'paths', undefined, 'checked'));
     const targets = result.entries.map((entry, i) => [entry, result.output_targets[i]]);
     const exit = targets.find(([entry]) => entry.message.includes('numeric main exit status'));
-    const paths = targets.filter(([entry]) => entry.message.startsWith('Added #[path'));
+    const paths = targets.filter(([entry]) => entry.code === 'UR4004');
     if (!result.write || exit[0].line !== (separator === ' ' ? 3 : 4)
         || exit[1][0] !== 'main.rs' || exit[1][1] !== expected
         || paths.length !== 2 || paths[0][1][1] !== 2 || paths[1][1][1] !== (separator === ' ' ? 4 : 5)) {

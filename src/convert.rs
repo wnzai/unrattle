@@ -1516,16 +1516,12 @@ impl LineIndex {
             return None;
         }
         const MAX_CHARS: usize = 120;
-        if trimmed.len() <= MAX_CHARS {
-            return Some(trimmed.to_owned());
-        }
-        let mut chars = trimmed.chars();
-        let taken: String = chars.by_ref().take(MAX_CHARS).collect();
-        if chars.next().is_some() {
-            Some(format!("{taken}…"))
-        } else {
-            Some(taken)
-        }
+        let Some((end, _)) = trimmed.char_indices().nth(MAX_CHARS) else {
+            return Some(crate::project::escape_display_path(trimmed));
+        };
+        let mut snippet = crate::project::escape_display_path(&trimmed[..end]);
+        snippet.push('…');
+        Some(snippet)
     }
 }
 

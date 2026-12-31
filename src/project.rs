@@ -89,13 +89,16 @@ pub struct Entry {
 }
 
 pub fn escape_display_path(path: &str) -> String {
+    if path.is_ascii() && !path.bytes().any(|b| b.is_ascii_control()) {
+        return path.to_owned();
+    }
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
         let code = ch as u32;
         if ch.is_control()
             || matches!(code,
                 0x00ad | 0x061c | 0x06dd | 0x070f | 0x180e | 0x200b..=0x200f
-                | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb
+                | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb
                 | 0x0890..=0x0891 | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a
                 | 0xe0001 | 0xe0020..=0xe007f)
         {
@@ -1037,7 +1040,7 @@ fn md_code_span(text: &str) -> String {
 }
 
 pub(crate) fn md_prose_path(text: &str) -> String {
-    if text.contains('`') {
+    if text.contains(['`', '<', '[', '*']) {
         md_code_span(text)
     } else {
         text.to_owned()
@@ -2260,56 +2263,41 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     targets_with_submods.dedup();
 
     // Detect circular module dependencies across `mod` / `#[path]` / `#[cfg_attr(..., path = ...)]`
-    // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over dense
-    // node indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
-    let mut target_to_id: Vec<(PathBuf, usize)> = Vec::new();
+    // edges using an iterative, stack-safe 3-color DFS (white=0, gray=1, black=2) over pending
+    // file indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
+    // Use the first pending index for each target. Collisions share a node,
+    // leaving their later slots unused and preserving source order.
+    let mut node_ids = vec![0; pending.len()];
     let mut cycle_errors: Vec<Vec<(usize, usize, String)>> = Vec::new();
     if kind_is_dir {
-        let mut id_to_display: Vec<String> = Vec::with_capacity(pending.len());
-        let mut roots: Vec<usize> = Vec::new();
-        target_to_id.reserve(pending.len());
-        for (idx, item) in pending.iter().enumerate() {
-            target_to_id.push((item.target.clone(), idx));
-        }
+        let mut target_to_id: Vec<_> = pending
+            .iter()
+            .enumerate()
+            .map(|(idx, item)| (item.target.clone(), idx))
+            .collect();
         sort_by_stable(&mut target_to_id, |a, b| a.0.cmp(&b.0));
-        // Deduplicate by target while assigning dense IDs in original `pending` order.
-        let mut unique_targets: Vec<(PathBuf, usize)> = Vec::with_capacity(target_to_id.len());
-        let mut first_pending_idx: Vec<usize> = Vec::with_capacity(target_to_id.len());
-        for (target, pidx) in target_to_id {
-            if unique_targets.last().is_some_and(|(t, _)| *t == target) {
-                continue;
+        target_to_id.dedup_by(|later, first| {
+            if later.0 == first.0 {
+                node_ids[later.1] = first.1;
+                true
+            } else {
+                false
             }
-            unique_targets.push((target, pidx));
-            first_pending_idx.push(pidx);
+        });
+        for &(_, id) in &target_to_id {
+            node_ids[id] = id;
         }
-        sort_by_stable(&mut first_pending_idx, usize::cmp);
-        for &pidx in &first_pending_idx {
-            id_to_display.push(slash(&pending[pidx].display));
-        }
-        for (_, pidx) in &mut unique_targets {
-            *pidx = first_pending_idx
-                .binary_search(pidx)
-                .expect("pending index present");
-        }
-        target_to_id = unique_targets;
-        for item in &pending {
-            if item.crate_root
-                && let Ok(i) =
-                    target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(item.target.as_path()))
-            {
-                roots.push(target_to_id[i].1);
-            }
-        }
-        let node_count = id_to_display.len();
+        let node_count = pending.len();
         cycle_errors.resize_with(node_count, Vec::new);
         let mut adj: Vec<Vec<(usize, usize, usize)>> = vec![Vec::new(); node_count];
-        for item in &pending {
-            let Ok(i) =
-                target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(item.target.as_path()))
-            else {
+        let mut roots = Vec::new();
+        for (item, &node_id) in pending.iter().zip(&node_ids) {
+            if item.crate_root {
+                roots.push(node_id);
+            }
+            if item.converted.module_refs.is_empty() {
                 continue;
-            };
-            let node_id = target_to_id[i].1;
+            }
             let file_dir = item.relative.parent().unwrap_or(Path::new(""));
             let submod_dir = module_dir(
                 &item.relative,
@@ -2408,7 +2396,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             let cycle: String = path_stack[start_pos..]
                                 .iter()
                                 .chain(std::iter::once(&next))
-                                .map(|&id| id_to_display[id].as_str())
+                                .map(|&id| slash_cow(&pending[id].display))
                                 .collect::<Vec<_>>()
                                 .join(" -> ");
                             let cycle_prose = md_prose_path(&cycle);
@@ -2455,7 +2443,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             .get(index)
             .is_some_and(|(path, _)| path.starts_with(dir))
     };
-    for item in pending {
+    for (item, node_id) in pending.into_iter().zip(node_ids) {
         let PendingFile {
             display,
             relative,
@@ -2493,8 +2481,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             ));
         };
         let mut had_cycle_at: Vec<(usize, usize)> = Vec::new();
-        if let Ok(i) = target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(target.as_path())) {
-            let node_id = target_to_id[i].1;
+        if kind_is_dir {
             for (line, col, message) in std::mem::take(&mut cycle_errors[node_id]) {
                 had_cycle_at.push((line, col));
                 push_finding(
@@ -2732,7 +2719,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         }
                         Ok(norm) => {
                             if !path_set_contains(&rs_relatives, &norm) {
-                                let norm_s = slash(&norm);
+                                let norm_s = escape_display_path(&slash_cow(&norm));
                                 let norm_prose = md_prose_path(&norm_s);
                                 let norm_code = md_code_span(&norm_s);
                                 let path_code = md_code_span(&path_attr);
@@ -2752,7 +2739,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             } else if !had_cycle_at.contains(&(attr_line, attr_col))
                                 && !path_set_insert(&mut loaded_mod_targets, norm.clone())
                             {
-                                let norm_s = slash(&norm);
+                                let norm_s = escape_display_path(&slash_cow(&norm));
                                 let norm_code = md_code_span(&format!("src/{norm_s}"));
                                 push_finding(
                                     &mut converted.findings,
@@ -2909,8 +2896,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                 );
             }
         }
-        let display_slash = escape_display_path(&slash(display));
-        let target_slash = escape_display_path(&slash(&target));
+        let display_slash = escape_display_path(&slash_cow(display));
+        let target_slash = escape_display_path(&slash_cow(&target));
         source_files_seen.push(display_slash.clone());
         if count_path_get(&destinations, &target).is_some_and(|count| count > 1) {
             push_finding(
