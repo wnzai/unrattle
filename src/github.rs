@@ -303,18 +303,28 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpResponse, Failure> {
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| Failure(format!("unexpected HTTP status line: {status_line}")))?;
         let rest = &slice[body_start..];
+        // curl --include emits the proxy CONNECT response before the origin
+        // response.  Proxies use a variety of successful reason phrases, so
+        // identify the tunnel response by its 2xx status and the following
+        // HTTP response block rather than by a particular phrase.
+        let has_following_response = rest.starts_with(b"HTTP/");
+        let named_connect_response = status_line
+            .to_ascii_lowercase()
+            .contains("connection established");
         let is_interim = (100..200).contains(&status)
-            || (status == 200
-                && status_line
-                    .to_ascii_lowercase()
-                    .contains("connection established"));
+            || ((200..300).contains(&status) && (has_following_response || named_connect_response));
         if is_interim {
-            if rest.starts_with(b"HTTP/") {
+            if has_following_response {
                 slice = rest;
                 continue;
             }
             return Err(Failure(format!(
                 "incomplete HTTP response from curl (missing final response after '{status_line}'). {NETWORK_NEXT_STEP}"
+            )));
+        }
+        if (status == 407 || status == 502) && !has_following_response {
+            return Err(Failure(format!(
+                "HTTPS proxy CONNECT failed with status {status}. {NETWORK_NEXT_STEP}"
             )));
         }
         let mut headers = Vec::new();
@@ -1964,6 +1974,34 @@ mod tests {
         let resp = parse_http_response(proxy_then_ok).unwrap();
         assert_eq!(resp.status, 200);
         assert_eq!(resp.body, b"hi");
+    }
+
+    #[test]
+    fn parse_http_response_accepts_proxy_success_variants_and_rejects_failures() {
+        let cases = [
+            "HTTP/1.1 200 OK",
+            "HTTP/1.1 200 Connection established",
+            "HTTP/1.0 200 Whatever",
+        ];
+        for status_line in cases {
+            let raw = format!(
+                "{status_line}\r\nProxy-Agent: mock\r\nX-Extra: yes\r\n\r\nHTTP/2 200\r\nContent-Length: 4\r\n\r\npass"
+            );
+            let response = parse_http_response(raw.as_bytes()).unwrap();
+            assert_eq!(response.status, 200);
+            assert_eq!(response.body, b"pass");
+        }
+
+        for status in [407, 502] {
+            let raw = format!("HTTP/1.1 {status} Proxy failure\r\nContent-Length: 0\r\n\r\n");
+            let error = parse_http_response(raw.as_bytes()).unwrap_err();
+            assert!(error.0.contains(&format!("status {status}")), "{}", error.0);
+            assert!(error.0.contains("HTTPS_PROXY") && error.0.contains("local checkout"));
+        }
+
+        let multiple =
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nHTTP/1.0 200 OK\r\n\r\nbody";
+        assert_eq!(parse_http_response(multiple).unwrap().body, b"body");
     }
 
     #[test]
