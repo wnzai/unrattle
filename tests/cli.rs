@@ -3270,39 +3270,41 @@ fn cli_hints_shell_quote_paths_with_spaces_unicode_and_single_quotes() {
             "audit stdout: {audit_stdout}"
         );
 
-        // 5. Cargo failure quotes the MIGRATION.md path in the retry hint and cd path in Next.
+        // 5. Cargo failures point to the quoted report instead of suggesting another run.
         let bad_file = parent.join(format!("{crate_name} bad.rt"));
         fs::write(
             &bad_file,
             "#![dialect(Rust)]\nfn main() { missing_fn(); }\n",
         )
         .unwrap();
-        let bad_out = parent.join(format!("{crate_name} bad-rs"));
-        let bad_slash = bad_out.to_string_lossy().replace('\\', "/");
-        let q_bad_out = format!("'{}'", bad_slash.replace('\'', "'\\''"));
-        let q_bad_report = format!(
-            "'{}'",
-            format!("{bad_slash}/MIGRATION.md").replace('\'', "'\\''")
-        );
-        let bad_check = unrattle(
-            &[
-                arg("convert"),
-                bad_file.as_os_str(),
-                arg("--out"),
-                bad_out.as_os_str(),
-                arg("--check"),
-            ],
-            &parent,
-        );
-        assert_eq!(bad_check.status.code(), Some(1));
-        let bad_err = String::from_utf8_lossy(&bad_check.stderr);
-        assert!(
-            bad_err.contains(&format!(
-                "Review the Cargo diagnostics above and {q_bad_report} before retrying."
-            )) && bad_err.contains(&format!("Wrote {q_bad_out}."))
-                && bad_err.contains(&format!("Next: cd {q_bad_out} && cargo run")),
-            "failed cargo check stderr: {bad_err}"
-        );
+        for action in ["--check", "--run"] {
+            let bad_out = parent.join(format!("{crate_name} bad{action}-rs"));
+            let bad_slash = bad_out.to_string_lossy().replace('\\', "/");
+            let q_bad_out = format!("'{}'", bad_slash.replace('\'', "'\\''"));
+            let q_bad_report = format!(
+                "'{}'",
+                format!("{bad_slash}/MIGRATION.md").replace('\'', "'\\''")
+            );
+            let bad_check = unrattle(
+                &[
+                    arg("convert"),
+                    bad_file.as_os_str(),
+                    arg("--out"),
+                    bad_out.as_os_str(),
+                    arg(action),
+                ],
+                &parent,
+            );
+            assert_eq!(bad_check.status.code(), Some(1));
+            let bad_err = String::from_utf8_lossy(&bad_check.stderr);
+            assert!(
+                bad_err.trim_end().ends_with(&format!(
+                    "Next: fix the Cargo errors above, then review {q_bad_report} before retrying."
+                )) && bad_err.contains(&format!("Wrote {q_bad_out}."))
+                    && !bad_err.contains("&& cargo run"),
+                "failed {action} stderr: {bad_err}"
+            );
+        }
 
         // 6. Missing Cargo hint quotes both the Wrote path and the follow-up cd command.
         let no_cargo_out = parent.join(format!("{crate_name} nocargo-rs"));

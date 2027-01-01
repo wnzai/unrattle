@@ -5,6 +5,11 @@ name: Pages
 # enabled with "GitHub Actions" as the source in the repository settings.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Latest stable tag to deploy from the main workflow (defaults to HEAD)
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -18,6 +23,7 @@ on:
       - 'scripts/sw-cache.py'
       - 'scripts/hash-site-assets.py'
       - 'scripts/stage-site.sh'
+      - 'scripts/pages-release.sh'
       - 'tests/fixtures/official/first_programs/word_frequency/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -31,12 +37,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  release:
+    runs-on: ubuntu-latest
     outputs:
-      published: ${{ steps.metadata.outputs.published }}
+      commit: ${{ steps.gate.outputs.commit }}
+      tag: ${{ steps.gate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require the latest public release commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(gh api repos/wnzai/unrattle/releases/latest --jq .tag_name)
+          if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
+            echo "::error::Only the latest stable release can be deployed."
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/$tag"
+          release=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            git checkout --detach "$release"
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          bash scripts/pages-release.sh "$tag" "$version" "$release" "$(git rev-parse HEAD)"
+
+  build:
+    needs: release
+    if: needs.release.outputs.commit != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.commit }}
       - name: Build the Playground's WebAssembly
         env:
           UNRATTLE_REQUIRE_WASM_OPT: '1'
@@ -62,17 +96,10 @@ jobs:
         # and validates the artifact with headers.mjs.
         run: sh scripts/stage-site.sh _site
       - name: Publish public repository metadata for automatic checks
-        id: metadata
         env:
           GH_TOKEN: ${{ github.token }}
+          tag: ${{ needs.release.outputs.tag }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          tag=$(gh api repos/wnzai/unrattle/releases/latest --jq .tag_name)
-          if [[ "$tag" == "v$version" ]]; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Waiting for public release v$version before deploying Pages."
-          fi
           if stars=$(gh api repos/wnzai/unrattle --jq .stargazers_count); then
             jq -n --argjson stars "$stars" --arg tag "$tag" \
               '{stargazers_count: $stars, tag_name: $tag}' > _site/playground/repository.json
@@ -91,7 +118,6 @@ jobs:
 
   deploy:
     needs: build
-    if: needs.build.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -105,7 +131,6 @@ jobs:
 
   deploy-cloudflare:
     needs: build
-    if: needs.build.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

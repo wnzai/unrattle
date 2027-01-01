@@ -858,12 +858,14 @@ fn migrate_single_input(
         return Ok(ok);
     }
     let report = shell_quote(&slash(&out.join("MIGRATION.md")));
-    if !ok {
-        eprintln!("Review the Cargo diagnostics above and {report} before retrying.");
+    if !ok && opts.quiet {
+        eprintln!("Fix the Cargo errors above, then review {report} before retrying.");
     }
     if !opts.quiet {
         let readiness = migration.readiness_counts();
-        let next = if action == Some("run") && ok {
+        let next = if !ok {
+            format!(" Next: fix the Cargo errors above, then review {report} before retrying.")
+        } else if action == Some("run") {
             format!(" Next: edit in {shown} or review {report}")
         } else {
             format!(" Next: cd {shown} && cargo run")

@@ -178,6 +178,25 @@ mod tests {
     use super::migrate_json;
 
     #[test]
+    fn strict_contract_diagnostics_name_each_clause_once() {
+        let result = migrate_json(
+            &[
+                "contracts.rt".into(),
+                include_str!("../../tests/fixtures/contracts.rt").into(),
+            ],
+            false,
+            "contracts",
+            None,
+            "strict",
+        )
+        .unwrap();
+        for clause in ["requires", "ensures"] {
+            assert!(result.contains(&format!("{clause} clause needs migration because")));
+        }
+        assert!(!result.contains("requires requires migration"));
+    }
+
+    #[test]
     fn wasm_shares_submodule_dialect_and_async_send_diagnostics() {
         let ok = migrate_json(
             &[
