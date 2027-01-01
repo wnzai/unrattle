@@ -1978,6 +1978,7 @@ async function main() {
     }
   }
   let returnTab = 'rust';
+  let fromReportLink = false;
   function selectDiagnosticEntry(entry, moveFocus = false) {
     if (!entry || !state.result) return;
     state.selectedProblem = entry;
@@ -2022,7 +2023,7 @@ async function main() {
     const list = $('file-list');
     const chip = list.querySelector('[aria-current=true]');
     if (chip) list.scrollLeft += chip.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    requestAnimationFrame(() => {
+    const reveal = () => {
       if (state.selectedProblem !== entry) return;
       focusSourceLine(entry.line ?? 1, entry.col);
       if (state.tab === 'report') showOutput();
@@ -2032,12 +2033,24 @@ async function main() {
         summary?.focus({ preventScroll: true });
         summary?.scrollIntoView({ block: 'nearest' });
       }
-    });
+    };
+    // On mobile the source pane is already visible. Finish the jump before
+    // Escape can return to a report whose links would otherwise be replaced.
+    if (state.tab === 'source') reveal();
+    else requestAnimationFrame(reveal);
   }
   function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
+    fromReportLink = item.matches('.report-jump');
     selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
+  $('source-pane').addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    const bar = $('source-jump-bar');
+    if (bar.hidden || !(bar.contains(e.target) || (fromReportLink && e.target === $('input')))) return;
+    e.preventDefault();
+    $('sjb-back')?.click();
+  });
   $('source-jump-bar')?.addEventListener('click', async (e) => {
     if (e.target.closest('#sjb-prev') || e.target.closest('#sjb-next')) {
       const seq = diagnosticSequenceFor(state.selectedProblem);
@@ -2059,6 +2072,9 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-back')) {
+      // Flush edits while the report is still hidden. convert() cancels its
+      // scheduled frame and remaps the selection to the new diagnostics.
+      if (pendingConvert && state.tab === 'source') convert();
       const sel = state.selectedProblem;
       if (sel) {
         const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';
@@ -2076,7 +2092,9 @@ async function main() {
         renderProblemsAndReadiness();
       }
       if (matchMedia('(max-width: 860px)').matches) $('tab-' + returnTab).click();
-      const target = document.querySelector('#problems li.selected')
+      // A report jump can re-render both panes. Resolve the live link again.
+      const reportLink = fromReportLink && state.tab === 'report' && document.querySelector('.report-jump[aria-current=true]');
+      const target = reportLink || document.querySelector('#problems li.selected')
         || (!$('readiness-blockers')?.disabled ? $('readiness-blockers') : null)
         || (!$('readiness-reviews')?.disabled ? $('readiness-reviews') : null)
         || $('tab-rust');

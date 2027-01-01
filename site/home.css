@@ -203,7 +203,7 @@ nav a:hover{color:var(--ink)}
   .hero{padding:.75rem 0 1rem;gap:.65rem}
   .kicker{display:none}
   h1{font-size:clamp(1.62rem,6.9vw,2.05rem);line-height:1.06;letter-spacing:-.038em}
-  :lang(ja) #hero-title{font-size:clamp(1.42rem,5.4vw,1.8rem);line-height:1.18}
+  :lang(ja) #hero-title{font-size:clamp(1.25rem,6.25vw,1.8rem);line-height:1.18}
   .hero-line{white-space:normal;word-break:keep-all;overflow-wrap:break-word}
   .lede{font-size:.86rem;line-height:1.42;margin-top:.45rem}
   .cta{gap:.4rem;margin:.6rem 0 .5rem}

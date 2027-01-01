@@ -623,3 +623,191 @@ fn unicode_module_subtrees_respect_guard_liveness() {
         }
     }
 }
+
+#[test]
+fn unicode_subtree_inherits_inline_and_external_guards() {
+    for (outer, inner, expected) in [
+        ("any()", "", None),
+        ("unix", "windows", None),
+        ("windows", "", Some("retained")),
+        ("unix", "", Some("retained")),
+        ("feature = \"snow\"", "", Some("retained")),
+        ("all()", "", Some("rejected")),
+        ("", "", Some("rejected")),
+    ] {
+        let attr = |s: &str| {
+            if s.is_empty() {
+                String::new()
+            } else {
+                format!("#[cfg({s})] ")
+            }
+        };
+        for inline in [true, false] {
+            let child = format!("{}pub mod layer {{\n    pub mod 雪;\n}}", attr(inner));
+            let parent = if inline {
+                format!("pub mod outer {{ {child} }}")
+            } else {
+                "pub mod outer;".into()
+            };
+            let root = format!("#![dialect(Rust)]\n{}{parent}\n", attr(outer));
+            for repaired in [false, true] {
+                let mut files = vec![
+                    ("src/lib.rt", root.as_str()),
+                    (
+                        if repaired {
+                            "src/outer/layer/雪/mod.rt"
+                        } else {
+                            "src/outer/layer/雪.rt"
+                        },
+                        "pub mod next;",
+                    ),
+                    ("src/outer/layer/雪/next.rt", "pub fn f() {}"),
+                ];
+                if !inline {
+                    files.push(("src/outer.rt", &child));
+                }
+                let result = migrate(
+                    project(
+                        files
+                            .into_iter()
+                            .map(|(path, text)| SourceFile {
+                                path: path.into(),
+                                text: Ok(text.into()),
+                            })
+                            .collect(),
+                    ),
+                    Mode::Strict,
+                );
+                let hits: Vec<_> = result
+                    .entries
+                    .iter()
+                    .filter(|e| e.code == "UR4005")
+                    .collect();
+                assert_eq!(
+                    hits.len(),
+                    usize::from(!repaired && expected.is_some()),
+                    "{}",
+                    result.report
+                );
+                if let Some(hit) = hits.first() {
+                    assert_eq!(Some(hit.label), expected);
+                    assert_eq!(
+                        (hit.line, hit.col),
+                        (Some(if inline { 3 } else { 2 }), Some(13))
+                    );
+                    assert!(
+                        hit.suggestion
+                            .as_ref()
+                            .unwrap()
+                            .contains("outer/layer/雪/mod.rs")
+                    );
+                    if hit.label == "retained" {
+                        assert!(hit.message.contains("mod.rt"));
+                        assert!(hit.suggestion.as_ref().unwrap().contains("mod.rt"));
+                    }
+                }
+                assert_eq!(
+                    result.write,
+                    repaired || expected != Some("rejected"),
+                    "{}",
+                    result.report
+                );
+                assert_eq!(
+                    result.entries.iter().any(|e| e.code == "UR4004"),
+                    repaired && expected.is_some()
+                );
+                if (repaired || expected.is_none())
+                    && outer != "all()"
+                    && !outer.starts_with("feature")
+                {
+                    verify_generated(result, true);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn unicode_subtree_checks_every_explicit_parent_route() {
+    for (alias, expected) in [
+        ("", "retained"),
+        ("#[path = \"shared.rs\"] pub mod alias;", "rejected"),
+    ] {
+        let root = format!("#[cfg(windows)] #[path = \"shared.rs\"] pub mod outer;\n{alias}");
+        let files = [
+            ("src/lib.rs", root.as_str()),
+            ("src/shared.rs", "pub mod 雪;"),
+            ("src/雪.rs", "pub mod next;"),
+            ("src/雪/next.rs", "pub fn f() {}"),
+        ]
+        .into_iter()
+        .map(|(path, text)| SourceFile {
+            path: path.into(),
+            text: Ok(text.into()),
+        })
+        .collect();
+        let result = migrate(project(files), Mode::Strict);
+        let hit = result.entries.iter().find(|e| e.code == "UR4005").unwrap();
+        assert_eq!(hit.label, expected, "{}", result.report);
+    }
+}
+
+#[test]
+fn unconditional_unicode_route_wins_over_shared_cfg_fanout() {
+    for depth in [7, 8] {
+        for direct in ["aa", "zz"] {
+            let file = |name: &str, text: String| SourceFile {
+                path: format!("src/{name}.rs").into(),
+                text: Ok(text),
+            };
+            let mut files = vec![
+                file(
+                    "lib",
+                    if direct == "aa" {
+                        "pub mod aa; pub mod m0;"
+                    } else {
+                        "pub mod m0; pub mod zz;"
+                    }
+                    .into(),
+                ),
+                file(direct, "#[path=\"shared.rs\"] pub mod s;".into()),
+                file("shared", "// shared\npub mod 雪;".into()),
+                file("雪", "pub mod next;".into()),
+                file("雪/next", "pub fn f() {}".into()),
+            ];
+            for i in 0..depth {
+                let next = if i + 1 == depth {
+                    "shared".into()
+                } else {
+                    format!("m{}", i + 1)
+                };
+                files.push(file(&format!("m{i}"), format!(
+                    "#[cfg(windows)] #[path=\"{next}.rs\"] pub mod left;\n#[cfg(windows)] #[path=\"{next}.rs\"] pub mod right;"
+                )));
+            }
+            let inactive = files
+                .iter()
+                .map(|f| SourceFile {
+                    path: f.path.clone(),
+                    text: if f.path.ends_with("lib.rs") {
+                        Ok(format!(
+                            "#[cfg(any())] pub mod {direct}; #[cfg(unix)] pub mod m0;"
+                        ))
+                    } else {
+                        f.text.clone()
+                    },
+                })
+                .collect();
+            let result = migrate(project(inactive), Mode::Strict);
+            assert!(
+                !result.entries.iter().any(|e| e.code == "UR4005"),
+                "{}",
+                result.report
+            );
+            let result = migrate(project(files), Mode::Strict);
+            let hit = result.entries.iter().find(|e| e.code == "UR4005").unwrap();
+            assert_eq!(hit.label, "rejected", "{direct} depth {depth}");
+            assert!(!result.write);
+        }
+    }
+}

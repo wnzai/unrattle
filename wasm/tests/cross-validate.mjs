@@ -249,6 +249,56 @@ try {
     });
   }
 
+  for (const [name, attr, disposition] of [
+    ['never', '#[cfg(any())] ', null],
+    ['windows', '#[cfg(windows)] ', 'retained'],
+    ['unix', '#[cfg(unix)] ', 'retained'],
+    ['feature', '#[cfg(feature = "snow")] ', 'retained'],
+    ['true', '#[cfg(all())] ', 'rejected'],
+    ['plain', '', 'rejected'],
+    ['conflict', '#[cfg(unix)] ', null],
+  ]) {
+    const write = disposition !== 'rejected';
+    const files = {
+      'src/lib.rt': '#![dialect(Rust)]\n' + attr + 'pub mod outer;\n',
+      'src/outer.rt': (name === 'conflict' ? '#[cfg(windows)] ' : '') + 'pub mod middle;\n',
+      'src/outer/middle.rt': 'pub mod layer {\n    pub mod 雪;\n}\n',
+      'src/outer/middle/layer/雪.rt': 'pub mod next;\n',
+      'src/outer/middle/layer/雪/next.rt': 'pub fn f() {}\n',
+    };
+    const compile = disposition === null ? ['strict'] : [];
+    addDir('inherited_' + name, files, {
+      expectWrite: { strict: write, checked: write, audit: true },
+      subtreeDisposition: disposition, cargoModes: compile, clippyModes: compile,
+    });
+    if (name === 'unix') {
+      const repaired = { ...files, 'src/outer/middle/layer/雪/mod.rt': 'pub mod next;\n' };
+      delete repaired['src/outer/middle/layer/雪.rt'];
+      addDir('inherited_repaired', repaired, {
+        expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'],
+      });
+    }
+  }
+
+  for (const depth of [7, 8]) for (const direct of ['aa', 'zz']) {
+    const files = {
+      'src/lib.rs': direct === 'aa' ? 'pub mod aa; pub mod m0;' : 'pub mod m0; pub mod zz;',
+      [`src/${direct}.rs`]: '#[path="shared.rs"] pub mod s;',
+      'src/shared.rs': '// shared\npub mod 雪;',
+      'src/雪.rs': 'pub mod next;',
+      'src/雪/next.rs': 'pub fn f() {}',
+    };
+    for (let i = 0; i < depth; i++) {
+      const next = i + 1 === depth ? 'shared' : 'm' + (i + 1);
+      files[`src/m${i}.rs`] = ['left', 'right'].map(name =>
+        `#[cfg(windows)] #[path="${next}.rs"] pub mod ${name};`).join('\n');
+    }
+    addDir(`unicode_fanout_${direct}_${depth}`, files, {
+      expectWrite: { strict: false, checked: false, audit: true },
+      subtreeDisposition: 'rejected',
+    });
+  }
+
   addDir('conditional_unicode_after_edits', {
     'src/lib.rt': '\uFEFF#![dialect(Rust)]\r\npub fn seven(x:u8) -> u8 requires { x ≡ 7 } { x }\r\n/// Unix\r\n#[cfg(unix)] pub mod 数学;\r\n#[cfg(not(unix))] pub mod 数学;\r\n#[cfg(any())] mod 缺少;\r\n',
     'src/数学.rt': 'pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }\n',
@@ -691,9 +741,13 @@ try {
         }
       }
       if (tc.subtreeDisposition !== undefined) {
+        if (tc.subtreeDisposition === 'rejected' && mode !== 'audit' && run.status !== 1) {
+          problems.push('expected CLI rejection with exit 1, got ' + run.status);
+        }
         const hits = result.entries.filter(e => e.code === 'UR4005');
         if (hits.length !== Number(tc.subtreeDisposition !== null)
-            || hits.some(e => e.label !== tc.subtreeDisposition || e.line !== 2 || !e.suggestion?.includes('雪/mod.rs'))
+            || hits.some(e => e.label !== tc.subtreeDisposition || e.line !== 2
+              || !e.suggestion?.includes('雪/mod.rs') || !e.suggestion.includes('mod.rt'))
             || result.entries.some(e => e.code === 'UR4004')) {
           problems.push('incorrect Unicode subtree guard or path rewrite');
         }

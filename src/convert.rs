@@ -211,7 +211,7 @@ pub(crate) enum ModuleRef {
         display_path: Vec<String>,
         // Non-ASCII out-of-line declarations only, in source order.
         declaration: Range<usize>,
-        cfg_gated: bool,
+        guard: crate::project::CfgExpr,
     },
     ExplicitPath {
         line: usize,
@@ -230,6 +230,7 @@ pub(crate) enum ModuleRef {
         name: String,
         display_path: Vec<String>,
         cfg_gated: bool,
+        guard: crate::project::CfgExpr,
     },
     InlinePathDir {
         line: usize,
@@ -2987,6 +2988,7 @@ fn analyze_source(
                             is_rt,
                             saw_nested_cfg,
                             false,
+                            false,
                             &mut scope,
                             std::slice::from_ref(&item),
                             &mut inline_buf,
@@ -3898,6 +3900,7 @@ fn collect_modules(
     is_rt: bool,
     scan_nested_cfg: bool,
     parent_cfg_gated: bool,
+    variable_dir: bool,
     scope: &mut crate::project::ModuleScope,
     items: &[syn::Item],
     inline: &mut Vec<String>,
@@ -4042,6 +4045,7 @@ fn collect_modules(
                                 name: fs_name,
                                 display_path: inline.clone(),
                                 cfg_gated,
+                                guard,
                             });
                         } else {
                             module_refs.push(ModuleRef::ExplicitPath {
@@ -4063,10 +4067,11 @@ fn collect_modules(
                             name: fs_name,
                             display_path: inline.clone(),
                             cfg_gated,
+                            guard,
                         });
-                    } else if !cfg_gated
-                        || (!fs_name.is_ascii() && !parent_cfg_gated && guard.may_hold())
-                    {
+                    } else if !variable_dir {
+                        // Even inactive ASCII declarations carry ancestry to other files.
+                        // A cfg_attr-selected inline directory has no single safe target.
                         if !cfg_gated {
                             modules.push((mod_line, inline.clone()));
                         }
@@ -4085,7 +4090,11 @@ fn collect_modules(
                         };
                         module_refs.push(ModuleRef::Standard {
                             declaration,
-                            cfg_gated: cfg_gated && guard != crate::project::CfgExpr::Const(true),
+                            guard: if cfg_gated {
+                                guard
+                            } else {
+                                crate::project::CfgExpr::Const(true)
+                            },
                             line: mod_line,
                             col: mod_col,
                             steps: steps.clone(),
@@ -4096,12 +4105,11 @@ fn collect_modules(
                 }
             }
             Some((_, nested_items)) => {
-                let mut child_cfg_gated = cfg_gated;
+                let variable_dir = variable_dir || !cfg_paths.is_empty();
                 if !bad_path && !cfg_paths.is_empty() {
                     // Validate any cfg_attr path on inline modules too, and treat
                     // child `mod` declarations as conditionally located since the
                     // parent directory depends on target cfg evaluation.
-                    child_cfg_gated = true;
                     for (attr_line, attr_col, raw_path) in cfg_paths {
                         module_refs.push(ModuleRef::InlinePathDir {
                             line: attr_line,
@@ -4128,7 +4136,8 @@ fn collect_modules(
                     lines,
                     is_rt,
                     scan_nested_cfg,
-                    child_cfg_gated,
+                    cfg_gated || variable_dir,
+                    variable_dir,
                     &mut crate::project::ModuleScope::under(guard),
                     nested_items,
                     inline,
@@ -4216,6 +4225,7 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
                     collect_modules(
                         source,
                         &mut lines,
+                        false,
                         false,
                         false,
                         false,
@@ -5595,7 +5605,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(names, vec!["match", "テスト"]);
+        assert_eq!(names, vec!["match", "テスト", "win_only"]);
     }
 
     #[test]

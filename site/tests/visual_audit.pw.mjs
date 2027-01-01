@@ -6,10 +6,10 @@ import { join } from 'node:path';
 
 const { chromium, webkit } = createRequire(import.meta.url)('playwright');
 const root = new URL(process.argv[2] || 'http://127.0.0.1:8770/');
-const viewports = [[1440, 900], [1024, 768], [390, 844], [320, 568]];
+const viewports = [[1440, 900], [1024, 768], [390, 844], [320, 640], [320, 568]];
 const themes = ['light', 'dark'];
-const primaryLocales = ['en', 'zh-CN', 'ja'];
-const extraLocales = ['zh-TW', 'ko', 'es', 'de', 'fr'];
+const primaryLocales = ['en', 'zh-CN', 'ja', 'de'];
+const extraLocales = ['zh-TW', 'ko', 'es', 'fr'];
 const pages = [['home', ''], ['playground', 'playground/']];
 const { AUDIT_DIR: screenshots, AUDIT_PHASE: phase, AUDIT_ENGINE: onlyEngine } = process.env;
 const warm = ([r, g, b]) => r - b >= 5 && r > g && g >= b && (g - b) / (r - b) >= 0.3;
@@ -93,12 +93,14 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           const query = selector => [...document.querySelectorAll(selector)];
           const text = query(name === 'home'
             ? 'h1, h2, h3, p, a[href], .scenes button, .copy, .star-btn, #lang, pre code, .code .k, .code .c, .code .g, .code .r, .code .p'
-            : '.brand, .tag, .privacy, .status, .foot a, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill:not(:disabled), .entry-code, .entry-cat, .entry-loc, .entry-tag')
+            : '.brand, .tag, .privacy, .status, .foot a, button:enabled, select, .modes label, .highlight .kw, .highlight .cm, .highlight .st, .highlight .at, .out .kw, .out .cm, .out .st, .out .at, .pill, .filter-chip, .sjb-msg, .sjb-fix, .sjb-tag, .sjb-loc, .entry-code, .entry-cat, .entry-loc, .entry-tag')
             .filter(el => el.textContent.trim());
           const contrast = measure(text, el => {
             const style = getComputedStyle(el);
             const bg = background(el);
-            return [over(rgba(style.color), bg), bg, 4.5];
+            const base = background(el.parentElement);
+            const composite = color => over([...color, Number(style.opacity)], base);
+            return [composite(over(rgba(style.color), bg)), composite(bg), 4.5];
           });
           const outlined = query(name === 'home'
             ? '.btn, .star-btn, #lang, .copy, .scenes button'
@@ -122,7 +124,11 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             const [r, g, b] = background(el);
             return r - b >= 5 && r > g && g >= b && (g - b) / (r - b) >= 0.3;
           });
+          const body = getComputedStyle(document.body);
+          const hero = document.querySelector('.hero-line');
           return {
+            palette: [body.backgroundColor, body.color, body.getPropertyValue('--line').trim()],
+            heroLines: hero && Math.round(hero.getBoundingClientRect().height / parseFloat(getComputedStyle(hero).lineHeight)),
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             undersized, clipped, navHidden, warm, alert: Boolean(window.__auditAlert),
             minText: Math.min(...contrast.map(item => item.ratio)),
@@ -134,7 +140,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         const metrics = await page.evaluate(measurePage, { name, width });
         // WebKit injects an inline style during screenshots, triggering the site CSP.
         if (screenshots && state === 'fresh' && engine === 'chromium' && ((lang === 'en' && width !== 320) || (lang === 'ja' && width === 320))) {
-          await page.screenshot({ caret: 'initial', path: join(screenshots, `${phase}-${engine}-${name}-${width}-${theme}-${lang}.png`) });
+          await page.screenshot({ caret: 'initial', path: join(screenshots, `${phase}-${engine}-${name}-${width}x${height}-${theme}-${lang}.png`) });
         }
         await page.keyboard.press('Tab');
         const { focus, smallSkip } = await page.evaluate(({ name, width }) => {
@@ -152,7 +158,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             target.left < 0 || target.right > innerWidth };
         }, { name, width });
         if (smallSkip) metrics.undersized.push('.skip');
-        if (name === 'playground' && state === 'fresh' && width <= 390 && phase !== 'before') {
+        if (name === 'playground' && state === 'fresh' && width <= 390) {
           await page.selectOption('#example', 'rejected/platform_cfg');
           await page.tap('#tab-report');
           const jump = page.locator('.report-jump', { hasText: 'src/storage.rs:2:5' });
@@ -166,6 +172,23 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
           await page.keyboard.press('Tab');
           await jump.focus();
           assert.ok(await jump.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) >= 2));
+          await page.keyboard.press('Enter');
+          await page.waitForSelector('.sjb-main:focus-visible');
+          assert.equal(await page.inputValue('#file'), 'src/storage.rs');
+          assert.equal(await page.textContent('.sjb-loc'), 'src/storage.rs:2:5');
+          assert.equal(await page.getAttribute('#tab-source', 'aria-pressed'), 'true');
+          if (screenshots && engine === 'chromium' && lang === 'de' && height !== 568) {
+            await page.screenshot({ path: join(screenshots, `${phase}-cfg-${width}x${height}-${theme}-de.png`) });
+          }
+          const source = await page.evaluate(measurePage, { name, width });
+          metrics.sourceContrast = source.minText;
+          metrics.lowText.push(...source.lowText);
+          metrics.minText = Math.min(metrics.minText, source.minText);
+          metrics.overflow = Math.max(metrics.overflow, source.overflow);
+          await page.keyboard.press('Escape');
+          metrics.returnFocus = await jump.evaluate(el => el === document.activeElement && el.matches(':focus-visible'));
+          await page.tap('#tab-rust');
+          assert.ok(await page.isVisible('#output-pane'));
         }
         results.push({ engine, name, width, height, theme, lang, state, ...metrics, focus, errors });
         await context.close();
@@ -179,7 +202,15 @@ console.log(JSON.stringify(results, null, 2));
 assert.ok(results.length, 'no audited browser');
 if (phase !== 'before') {
   for (const row of results) {
-    const id = `${row.engine} ${row.name} ${row.width} ${row.theme} ${row.lang} ${row.state}`;
+    const id = `${row.engine} ${row.name} ${row.width}x${row.height} ${row.theme} ${row.lang} ${row.state}`;
+    if (row.returnFocus !== undefined) assert.ok(row.returnFocus, `${id}: Escape returns to the report link`);
+    if (row.lang === 'ja' && row.name === 'home' && row.width === 320) {
+      assert.equal(row.heroLines, 1, `${id}: orphaned product name`);
+    }
+    const lightBg = row.name === 'home' ? 'rgb(255, 255, 255)' : 'rgb(248, 250, 252)';
+    assert.deepEqual(row.palette.slice(0, 2), row.theme === 'light'
+      ? [lightBg, 'rgb(10, 10, 10)'] : ['rgb(11, 11, 14)', 'rgb(230, 230, 236)'], id);
+    if (row.theme === 'light') assert.equal(row.palette[2], '#e5e7eb', id);
     assert.equal(row.overflow, 0, `${id}: horizontal overflow`);
     assert.equal(row.navHidden, 0, `${id}: hidden navigation items`);
     assert.deepEqual(row.undersized, [], `${id}: touch targets`);
