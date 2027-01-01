@@ -89,6 +89,62 @@ try {
     console.log('share', route, 'ok');
   }
 
+  // Hash-only navigation reuses the existing document and its session storage.
+  const second = '// share B\nfn main() {}\n';
+  const linkB = url + '#code=' + Buffer.from(JSON.stringify({
+    ...payload, f: { 'main.rt': second },
+  })).toString('base64url');
+  for (const method of ['replace', 'goto']) for (const offline of [false, true]) {
+    const page = await open(1440, 'light', 'block', share);
+    await page.waitForSelector('#version:not(:empty)');
+    await page.fill('#input', '// edited A\n' + shared);
+    await page.click('[data-i18n=checked]');
+    assert.ok(await page.evaluate(() => sessionStorage.getItem('unrattle-tab-draft')?.includes('edited A')));
+    if (method === 'replace') await page.evaluate(link => location.replace(link), linkB);
+    else await page.goto(linkB);
+    await page.waitForFunction(text => document.querySelector('#input').value === text, second);
+    const checkB = async () => {
+      assert.equal(await page.inputValue('#input'), second);
+      assert.equal(page.url(), linkB);
+      assert.ok(await page.isChecked('[name=mode][value=strict]'));
+      assert.ok(await page.isHidden('#draft-banner'));
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('unrattle-tab-draft')), null);
+    };
+    await checkB();
+    // A stale dirty flag would silently write another snapshot on mode change.
+    await page.click('[data-i18n=checked]');
+    await page.click('[data-i18n=strict]');
+    await checkB();
+    if (offline) {
+      await page.context().setOffline(true);
+      await assert.rejects(page.reload(), /ERR_INTERNET_DISCONNECTED/);
+      await page.waitForFunction(() => location.protocol === 'chrome-error:');
+      await page.context().setOffline(false);
+    }
+    await page.reload();
+    await page.waitForSelector('#version:not(:empty)');
+    await checkB();
+    await page.close();
+    console.log('hash-only share', method, offline ? 'offline' : 'online', 'ok');
+  }
+
+  // A malformed fragment must not discard an edit in the current document.
+  {
+    const page = await open(1440, 'light', 'block', share);
+    await page.waitForSelector('#version:not(:empty)');
+    const edited = '// keep this edit\n' + shared;
+    await page.fill('#input', edited);
+    await page.evaluate(() => new Promise(resolve => {
+      addEventListener('hashchange', () => resolve(), { once: true });
+      location.hash = '#code=bad';
+    }));
+    assert.equal(await page.inputValue('#input'), edited);
+    await page.reload();
+    await page.waitForSelector('#version:not(:empty)');
+    assert.equal(await page.inputValue('#input'), edited);
+    await page.close();
+  }
+
   for (const width of [390, 320, 1440, 1024]) {
     for (const theme of ['light', 'dark']) {
       const page = await open(width, theme, 'block');

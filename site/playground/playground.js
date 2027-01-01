@@ -1747,16 +1747,35 @@ async function main() {
   }
   window.__unrattleBooted = true;
   $('retry').onclick = loadConverter;
+  // A valid incoming share starts a new project, including when only the
+  // fragment changes and the browser keeps the previous document alive.
+  function loadShare(shared) {
+    cancelActiveImport();
+    cancelPendingConvert();
+    clearTabDraft();
+    exampleDrafts.clear();
+    try {
+      sessionStorage.removeItem(RELOAD_KEY);
+      sessionStorage.removeItem(PENDING_RELOAD_KEY);
+    } catch {}
+    Object.assign(state, {
+      mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build,
+      example: null, crates: null, crateIndex: 0, importSummary: null, mayOmitDeep: false,
+      problemView: 'blockers', problemCategory: 'all', selectedProblem: null, fileFilter: 'all',
+    });
+    fillCrates();
+    loadFiles(shared.files, shared.current);
+    importedDraft = snapshotImportedProject(state, false);
+    renderImportBanner();
+    $('generated').value = '';
+  }
   const restored = !android && consumePendingReloadState();
   const isReload = !android && isReloadNavigation();
   const tabDraft = !android && !restored && isReload ? loadTabDraft() : null;
-  if (!android && !restored && !isReload) clearTabDraft();
   // A share link can predate edits made in the current tab.
   const shared = (restored || tabDraft) ? null : decodeHash();
   if (shared) {
-    Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
-    loadFiles(shared.files, shared.current);
-    importedDraft = snapshotImportedProject(state, false);
+    loadShare(shared);
   } else if (restored) {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     for (const [id, draft] of restored.drafts ?? []) exampleDrafts.set(id, draft);
@@ -1809,6 +1828,7 @@ async function main() {
     draftBannerMode = 'restored';
     renderDraftBanner();
   } else {
+    if (!android && !isReload) clearTabDraft();
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
@@ -2290,17 +2310,12 @@ async function main() {
     }
   });
   window.addEventListener('hashchange', () => {
-    const s = decodeHash();
-    if (!s) return;
-    cancelActiveImport();
-    cancelPendingConvert();
-    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '', importSummary: null, mayOmitDeep: false });
-    renderImportBanner();
-    fillCrates();
+    const shared = decodeHash();
+    if (!shared) return;
+    fromReportLink = false;
+    loadShare(shared);
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
     syncModeLabels();
-    loadFiles(s.files, s.current);
-    importedDraft = snapshotImportedProject(state, false);
     fillExamples();
     convert();
   });
