@@ -34,10 +34,23 @@ works under a GitHub Pages project path.
 files and deploys them with the official `actions/configure-pages`,
 `actions/upload-pages-artifact` and `actions/deploy-pages` actions. The build job
 only reads the repository; the deploy job alone gets `pages: write` and
-`id-token: write`. It runs on manual dispatch or on pushes to `main` that touch
-the site, demo or preview images. Enable Pages with "GitHub Actions" as the
-source in the repository settings first. This repository does not claim a live
-deployment until that workflow has run successfully.
+`id-token: write`. Enable Pages with "GitHub Actions" as the source
+in the repository settings.
+
+**After publishing each stable GitHub Release**, run the workflow from
+`main` with the latest public tag. Replace `v0.6.32` with the new tag.
+
+```sh
+gh workflow run pages.yml --ref main -f tag=v0.6.32
+```
+
+Publishing a release or pushing a tag does not trigger this workflow.
+The tag input selects the release commit even if `main` has moved on.
+Relevant pushes to `main` and manual runs without a tag check the current
+commit instead. Both the commit and the Cargo version must match the
+latest stable release before the site builds. Check that both `deploy`
+and `deploy-cloudflare` succeeded. A green workflow with skipped jobs
+leaves both sites unchanged.
 
 ## Missing paths and caching
 
