@@ -91,7 +91,7 @@ Longest word: lighthouse
 
 ```text
 contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]
-contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
+contract.rt:5: ensures clause needs migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
 > **Proofs do not carry over.** Generated Rust carries none of Rattle's formal guarantees. AnTT files, ghost syntax, verification attributes, and complex proofs must be migrated by hand; UnRattle reports recognized blockers with file, line, and reason instead of translating or silently dropping them.
@@ -301,7 +301,7 @@ Example lines from `tests/fixtures/contracts.rt` in strict mode:
 
 ```text
 contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
-contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
+contracts.rt:4: requires clause needs migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 
 ### JSON errors (`--json`, exit code 2)

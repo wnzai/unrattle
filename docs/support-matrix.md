@@ -55,7 +55,7 @@ with exit status 1, write nothing, and report this line and reason:
 
 | Input | Report |
 | --- | --- |
-| `contract.rt` | `contract.rt:3: Unsupported Rattle attribute "#[total]"` and `contract.rt:5: ensures requires migration …` |
+| `contract.rt` | `contract.rt:3: Unsupported Rattle attribute "#[total]"` and `contract.rt:5: ensures clause needs migration …` |
 | `linear_drop.rt` | `linear_drop.rt:3: Rattle's Drop derive "#[derive(Drop)]" requires manual migration` |
 | `pinned.rt` | `pinned.rt:11: Rattle's built-in pinned reference `&pin` has no Rust syntax` |
 | `exit_status.rt` | `exit_status.rt:3: Rattle's numeric main exit status needs migration to Rust's ExitCode` (non-`u8` `-> i32`) |

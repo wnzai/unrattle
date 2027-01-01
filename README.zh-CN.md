@@ -91,7 +91,7 @@ Longest word: lighthouse
 
 ```text
 contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]
-contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
+contract.rt:5: ensures clause needs migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]
 ```
 
 > **证明不随迁移保留。** 生成的 Rust 不带有 Rattle 的任何形式化保证。AnTT 文件、ghost 语法、验证属性与复杂证明必须人工迁移；UnRattle 按文件、行号与原因标注已识别的阻塞项，不做翻译也不会静默丢弃。
@@ -298,7 +298,7 @@ panic = "abort"
 
 ```text
 contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]
-contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
+contracts.rt:4: requires clause needs migration because strict conversion cannot preserve formal contracts: "x ≡ 7" [rejected]
 ```
 
 对目录输入，转换器会在整个目录树中查找 AnTT 附属文件；单文件输入只检查该文件。

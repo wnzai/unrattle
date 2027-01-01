@@ -374,7 +374,10 @@ fn unsupported_features_are_rejected_with_line_and_reason() {
     let rejected = fixture("rejected");
     for (input, expected) in [
         ("build_macro.rt", "build_macro.rt:3: Build-dependent macro"),
-        ("contract.rt", "contract.rt:5: ensures requires migration"),
+        (
+            "contract.rt",
+            "contract.rt:5: ensures clause needs migration",
+        ),
         ("exit_status.rt", "exit_status.rt:3: Rattle's numeric main"),
         ("linear_drop.rt", "linear_drop.rt:3: Rattle's Drop derive"),
         ("no_dialect.rt", "no_dialect.rt:1: Each .rt file needs"),
@@ -3667,4 +3670,127 @@ fn playground_platform_cfg_repairs_clear_both_blockers() {
     }
     success(migrate(&input, &out, None));
     success(cargo(&out, "check", &[]));
+}
+
+#[test]
+fn contract_migration_diagnostics_name_each_clause_once() {
+    let temp = Scratch::new();
+    let out = temp.0.join("out");
+    let input = fixture("contracts.rt");
+    let strict = migrate(&input, &out, None);
+    assert_eq!(strict.status.code(), Some(1));
+    success(migrate(&input, &out, Some("--audit")));
+    for report in [
+        String::from_utf8(strict.stderr).unwrap(),
+        fs::read_to_string(out.join("MIGRATION.md")).unwrap(),
+    ] {
+        for clause in ["requires", "ensures"] {
+            assert!(report.contains(&format!(": {clause} clause needs migration because")));
+        }
+    }
+}
+
+#[test]
+fn retry_removes_only_recognizable_dead_stages() {
+    let temp = Scratch::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let dead = child.id();
+    assert!(child.wait().unwrap().success());
+    drop(child);
+    let stage = |suffix: &str| temp.0.join(format!(".unrattle-{suffix}"));
+    let old = stage(&format!("{dead}-0"));
+    let marked = stage(&format!("{dead}-1"));
+    let live = stage(&format!("{}-0", std::process::id()));
+    let similar = stage(&format!("{dead}-0.bak"));
+    let unrelated = stage(&format!("{dead}-2"));
+    let regular = stage(&format!("{dead}-3"));
+    let invalid = stage(&format!("{dead}-100"));
+    let padded = stage(&format!("0{dead}-4"));
+    for path in [&old, &live, &similar, &invalid, &padded] {
+        fs::create_dir(path).unwrap();
+        fs::write(path.join("MIGRATION.md"), "# UnRattle migration\n").unwrap();
+    }
+    fs::create_dir(&marked).unwrap();
+    fs::write(marked.join(".unrattle-stage"), "UnRattle staging\n").unwrap();
+    fs::create_dir(&unrelated).unwrap();
+    fs::write(unrelated.join("MIGRATION.md"), "# UnRattle migration\n").unwrap();
+    fs::write(unrelated.join("keep"), "user data").unwrap();
+    fs::write(&regular, "keep").unwrap();
+    #[cfg(unix)]
+    let link = stage(&format!("{dead}-5"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&live, &link).unwrap();
+    let out = temp.0.join("out");
+    let result = migrate(&fixture("contracts.rt"), &out, Some("--audit"));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+    for path in [&old, &marked] {
+        assert!(!path.exists(), "{stderr}");
+        assert!(stderr.contains(&format!("已清理过期暂存目录 {}", path.display())));
+    }
+    for path in [&live, &similar, &invalid, &padded] {
+        assert!(path.join("MIGRATION.md").exists());
+    }
+    assert!(unrelated.join("keep").exists() && regular.is_file());
+    #[cfg(unix)]
+    assert!(link.is_symlink());
+    assert!(!out.join(".unrattle-stage").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn signals_during_staging_cancel_normally_and_allow_retry() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let temp = Scratch::new();
+    let input = temp.0.join("big");
+    fs::create_dir(&input).unwrap();
+    let mut main = String::from("#![dialect(Rust)]\n");
+    for i in 0..2000 {
+        main.push_str(&format!("mod m{i};\n"));
+        fs::write(
+            input.join(format!("m{i}.rt")),
+            "#![dialect(Rust)]\npub fn f() {}\n",
+        )
+        .unwrap();
+    }
+    main.push_str("fn main() {}\n");
+    fs::write(input.join("main.rt"), main).unwrap();
+    let out = temp.0.join("out");
+    for sig in [2, 15] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .current_dir(&temp.0)
+            .args(["convert", "big", "--out", "out"])
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stage = temp.0.join(format!(".unrattle-{}-0", child.id()));
+        let start = Instant::now();
+        while !stage.join("src").is_dir() {
+            assert!(child.try_wait().unwrap().is_none(), "missed staging window");
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // SAFETY: the unreaped child owns this positive PID. Its handlers are
+        // installed before creating the staging directory.
+        assert_eq!(unsafe { kill(child.id() as i32, sig) }, 0);
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(130), "{result:?}");
+        assert_eq!(
+            String::from_utf8(result.stderr).unwrap().trim(),
+            "已取消，未写入 out"
+        );
+        assert!(!out.exists() && !stage.exists());
+    }
+    success(migrate(&input, &out, None));
+    assert!(out.join("src/m1999.rs").is_file());
 }

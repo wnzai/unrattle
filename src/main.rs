@@ -1,4 +1,5 @@
 mod github;
+mod interrupt;
 mod update;
 mod zip_read;
 
@@ -118,7 +119,12 @@ impl Failure {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let result = run();
+    if let Some(out) = interrupt::cancelled_output() {
+        eprintln!("已取消，未写入 {}", out.display());
+        return ExitCode::from(130);
+    }
+    match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(failure) => {
@@ -268,7 +274,7 @@ fn run() -> Result<bool, Failure> {
         return Err(usage("--json cannot be combined with --run"));
     }
     let res = migrate(&input, out, mode, action, opts);
-    if res.is_ok() {
+    if res.is_ok() && interrupt::check().is_ok() {
         let suppress = opts.json || opts.quiet || opts.offline;
         update::maybe_notify_interactive(suppress);
     }
@@ -569,6 +575,7 @@ fn migrate(
             }
             None => default_out_for_name(&default_name)?,
         };
+        prepare_conversion(input, &out)?;
         let tree = github::download_tree(&owner, &repo, &git_ref, &subdir)?;
         return migrate_fetched_tree_with_opts(tree, &default_name, &out, mode, action, opts);
     }
@@ -588,6 +595,7 @@ fn migrate(
             }
             None => default_out_for_name(&default_name)?,
         };
+        prepare_conversion(input, &out)?;
         let temp = github::download_archive_for_repo(&owner, &repo, &zip_url)?;
         let file = temp.open()?;
         let mut archive = ZipArchive::open(file, Limits::default()).map_err(Failure)?;
@@ -635,6 +643,7 @@ fn migrate(
         }
         out
     };
+    prepare_conversion(input, &out)?;
     let mut skipped = BTreeSet::new();
     let data = if let Some(url) = remote_file_url {
         single(source.to_str().unwrap(), github::download_file(url)?)
@@ -1167,6 +1176,90 @@ fn ensure_empty_or_new_out(out: &Path) -> Result<(), Failure> {
     }
 }
 
+const STAGE_MARKER: &str = ".unrattle-stage";
+const STAGE_SIGNATURE: &[u8] = b"UnRattle staging\n";
+
+fn stage_pid(name: &str) -> Option<u32> {
+    let (pid, index) = name.strip_prefix(".unrattle-")?.split_once('-')?;
+    let pid = pid.parse::<u32>().ok()?;
+    let index = index.parse::<u8>().ok()?;
+    (pid > 0 && index < 100 && name == format!(".unrattle-{pid}-{index}")).then_some(pid)
+}
+
+fn has_stage_signature(path: &Path, prefix: &[u8]) -> bool {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let mut buf = vec![0; prefix.len()];
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut buf))
+        .is_ok()
+        && buf == prefix
+}
+
+fn stage_contents(path: &Path) -> bool {
+    if has_stage_signature(&path.join(STAGE_MARKER), STAGE_SIGNATURE) {
+        return true;
+    }
+    // Before markers, v0.6.31 wrote MIGRATION.md first. If anything else
+    // appears alongside the generated project, leave the directory alone.
+    let Ok(mut entries) = fs::read_dir(path) else {
+        return false;
+    };
+    let Some(first) = entries.next() else {
+        return true;
+    };
+    std::iter::once(first).chain(entries).all(|entry| {
+        entry.is_ok_and(|entry| {
+            matches!(
+                entry.file_name().to_str(),
+                Some("MIGRATION.md" | "Cargo.toml" | "src")
+            )
+        })
+    }) && has_stage_signature(&path.join("MIGRATION.md"), b"# UnRattle migration\n")
+}
+
+fn prepare_conversion(input: &Path, out: &Path) -> Result<(), Failure> {
+    interrupt::install(out).map_err(|e| Failure(format!("cannot handle cancellation: {e}")))?;
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let Ok(entries) = fs::read_dir(parent) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(stage_pid) else {
+            continue;
+        };
+        if Some(name.as_os_str()) == out.file_name()
+            || !entry.file_type().is_ok_and(|ty| ty.is_dir())
+            || !interrupt::definitely_dead(pid)
+        {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(candidate) = fs::canonicalize(&path) else {
+            continue;
+        };
+        if fs::canonicalize(input)
+            .is_ok_and(|src| src.starts_with(&candidate) || candidate.starts_with(src))
+            || env::current_dir().is_ok_and(|cwd| cwd.starts_with(&candidate))
+            || fs::canonicalize(out).is_ok_and(|dest| dest.starts_with(&candidate))
+            || !stage_contents(&path)
+        {
+            continue;
+        }
+        match fs::remove_dir_all(&path) {
+            Ok(()) => eprintln!("已清理过期暂存目录 {}", path.display()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("无法清理暂存目录 {}: {e}", path.display()),
+        }
+    }
+    Ok(())
+}
+
 struct StageDirGuard {
     stage: Option<PathBuf>,
     target: PathBuf,
@@ -1174,6 +1267,7 @@ struct StageDirGuard {
 
 impl StageDirGuard {
     fn new(out: &Path) -> io::Result<Self> {
+        interrupt::check()?;
         let parent = out
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
@@ -1211,10 +1305,12 @@ impl StageDirGuard {
                 }
             })
             .ok_or_else(|| io::Error::other("cannot allocate a staging directory"))??;
-        Ok(Self {
+        let guard = Self {
             stage: Some(stage),
-            target,
-        })
+            target: out.to_owned(),
+        };
+        fs::File::create_new(guard.path().join(STAGE_MARKER))?.write_all(STAGE_SIGNATURE)?;
+        Ok(guard)
     }
 
     fn path(&self) -> &Path {
@@ -1222,6 +1318,8 @@ impl StageDirGuard {
     }
 
     fn commit(mut self) -> io::Result<()> {
+        fs::remove_file(self.path().join(STAGE_MARKER))?;
+        interrupt::check()?;
         let stage = self.stage.take().expect("staging directory active");
         let res = fs::rename(&stage, &self.target);
         if let Err(err) = res {
@@ -1248,6 +1346,7 @@ impl StageDirGuard {
             }
             return Err(err);
         }
+        interrupt::published(&self.target);
         Ok(())
     }
 }
@@ -1587,6 +1686,7 @@ fn migrate_source_tree<S: SourceTree>(
     let emit_text = !opts.quiet && !opts.json;
 
     for crate_dir in &crate_dirs {
+        interrupt::check().map_err(|e| out_io_failure(out, e))?;
         total += 1;
         let label = if crate_dir.is_empty() {
             default_name
@@ -1909,6 +2009,7 @@ fn write_project(
         let src_root = stage.path().join("src");
         let mut created_dirs: BTreeSet<PathBuf> = BTreeSet::new();
         for (relative, _) in files {
+            interrupt::check()?;
             let parent = src_root.join(relative.parent().expect("target is under src"));
             if !created_dirs.contains(&parent) {
                 fs::create_dir_all(&parent)?;
@@ -1919,6 +2020,7 @@ fn write_project(
         // Limit concurrency on small projects and return errors in source order.
         let write = |chunk: &[(PathBuf, String)]| -> io::Result<()> {
             for (relative, rust) in chunk {
+                interrupt::check()?;
                 OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -1949,6 +2051,7 @@ fn write_project(
             })?;
         }
         for (relative, content) in extra_files {
+            interrupt::check()?;
             let target = stage.path().join(relative);
             if let Some(parent) = target.parent()
                 && !created_dirs.contains(parent)

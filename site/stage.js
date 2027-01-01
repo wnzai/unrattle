@@ -51,7 +51,7 @@ const SCENES = [
     out: [
       ['MIGRATION.md', 'strict · 0 written', [
         [3, 'contract.rt:3: Unsupported Rattle attribute "#[total]"; Rust cannot enforce its verification obligations. [rejected]', 'bad'],
-        [5, 'contract.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]', 'bad'],
+        [5, 'contract.rt:5: ensures clause needs migration because strict conversion cannot preserve formal contracts: "result ≡ specs.larger x y" [rejected]', 'bad'],
         ['—', 'No project written.'],
       ]],
     ],
