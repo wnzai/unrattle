@@ -247,6 +247,7 @@ export function initPlaygroundUpdates({
   }
 
   function attachRegistration(reg) {
+    if (swReg === reg) return;
     swReg = reg;
     if (reg.waiting && navigator.serviceWorker.controller) {
       swWaiting = reg.waiting;
@@ -278,10 +279,37 @@ export function initPlaygroundUpdates({
     }
   }
 
+  async function registerShell() {
+    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+    attachRegistration(reg);
+    // register() resolves before the atomic precache has succeeded or failed.
+    const worker = reg.installing || reg.active;
+    while (worker && !['activated', 'redundant'].includes(worker.state) && !reg.waiting) {
+      await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
+    }
+  }
+
+  let installation;
+  let repairInFlight;
+  async function repairOfflineShell() {
+    if (!installation || navigator.serviceWorker.controller) return;
+    repairInFlight ??= (async () => {
+      await installation;
+      if (!navigator.serviceWorker.controller && !swReg?.active) {
+        installation = registerShell().catch(() => {});
+        await installation;
+      }
+    })().finally(() => { repairInFlight = null; });
+    // Keep the shared repair alive even if a caller stops waiting.
+    // An unavailable shell must not block a usable converter indefinitely.
+    let timer;
+    await Promise.race([repairInFlight, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+    clearTimeout(timer);
+  }
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-      .then(attachRegistration)
-      .catch(() => {});
+    installation = registerShell().catch(() => {});
+    window.addEventListener('online', repairOfflineShell);
     const onResume = () => {
       if (document.visibilityState === 'hidden' || navigator.onLine === false || !prefs.autoCheck) return;
       probeSwUpdate(false);
@@ -429,6 +457,7 @@ export function initPlaygroundUpdates({
       dismissBtn.setAttribute('aria-label', t.updateDismiss);
       renderBanner();
     },
+    repairOfflineShell,
     onWasmReady(version) {
       currentVersion = version;
       renderBanner();

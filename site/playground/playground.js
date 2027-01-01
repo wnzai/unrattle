@@ -41,6 +41,7 @@ const exampleDrafts = new Map();
 let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+const RELOAD_KEY = 'unrattle-tab-reload';
 const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
@@ -90,6 +91,16 @@ function safeArchiveRoot(name) {
 }
 
 function isReloadNavigation() {
+  try {
+    const marker = sessionStorage.getItem(RELOAD_KEY);
+    sessionStorage.removeItem(RELOAD_KEY);
+    // Chromium classifies recovery through its offline error document as
+    // "navigate", but replaces that document at the same URL. A fresh
+    // visit pushes a new entry even when it discards forward history.
+    const activation = window.navigation?.activation;
+    if (marker === location.href && activation?.navigationType === 'replace'
+        && activation.from?.url === marker) return true;
+  } catch {}
   try {
     const entry = performance.getEntriesByType?.('navigation')?.[0];
     if (entry?.type) return entry.type === 'reload';
@@ -468,6 +479,8 @@ async function loadConverter() {
       }),
     ]);
     if (engineController !== controller) return;
+    if (wasmAttempt > 1) await updater?.repairOfflineShell?.();
+    if (engineController !== controller) return;
     const ver = engine.version();
     wasm = engine;
     $('version').textContent = `v${ver}`;
@@ -694,8 +707,13 @@ function problemKey(e) {
   return `${e.file}:${e.line ?? 0}:${e.col ?? 0}:${e.label}:${e.message}`;
 }
 
+let reportOrigin = null;
 function restoreProblem() {
-  const previous = state.selectedProblem;
+  // An intermediate conversion can remove the diagnostic between typing
+  // and Backspace. Reuse the original target only for this exact document.
+  const previous = state.selectedProblem ?? (reportOrigin?.files === state.files
+    && reportOrigin.file === state.current && reportOrigin.text === state.files[state.current]
+    ? reportOrigin.entry : null);
   if (!previous) return;
   const candidates = state.result.entries.filter(e => e.file === previous.file && e.label === previous.label);
   const matches = candidates.filter(e => e.message === previous.message);
@@ -1194,6 +1212,7 @@ function fillExamples() {
   renderExampleReset();
 }
 function loadFiles(files, current) {
+  reportOrigin = null;
   state.files = { ...files };
   state.current = current;
   const fileSelect = $('file');
@@ -1728,16 +1747,35 @@ async function main() {
   }
   window.__unrattleBooted = true;
   $('retry').onclick = loadConverter;
+  // A valid incoming share starts a new project, including when only the
+  // fragment changes and the browser keeps the previous document alive.
+  function loadShare(shared) {
+    cancelActiveImport();
+    cancelPendingConvert();
+    clearTabDraft();
+    exampleDrafts.clear();
+    try {
+      sessionStorage.removeItem(RELOAD_KEY);
+      sessionStorage.removeItem(PENDING_RELOAD_KEY);
+    } catch {}
+    Object.assign(state, {
+      mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build,
+      example: null, crates: null, crateIndex: 0, importSummary: null, mayOmitDeep: false,
+      problemView: 'blockers', problemCategory: 'all', selectedProblem: null, fileFilter: 'all',
+    });
+    fillCrates();
+    loadFiles(shared.files, shared.current);
+    importedDraft = snapshotImportedProject(state, false);
+    renderImportBanner();
+    $('generated').value = '';
+  }
   const restored = !android && consumePendingReloadState();
   const isReload = !android && isReloadNavigation();
   const tabDraft = !android && !restored && isReload ? loadTabDraft() : null;
-  if (!android && !restored && !isReload) clearTabDraft();
   // A share link can predate edits made in the current tab.
   const shared = (restored || tabDraft) ? null : decodeHash();
   if (shared) {
-    Object.assign(state, { mode: shared.mode, directory: shared.directory, name: shared.name, build: shared.build, example: null });
-    loadFiles(shared.files, shared.current);
-    importedDraft = snapshotImportedProject(state, false);
+    loadShare(shared);
   } else if (restored) {
     if (location.hash.startsWith('#code=')) history.replaceState(null, '', location.pathname + location.search);
     for (const [id, draft] of restored.drafts ?? []) exampleDrafts.set(id, draft);
@@ -1790,6 +1828,7 @@ async function main() {
     draftBannerMode = 'restored';
     renderDraftBanner();
   } else {
+    if (!android && !isReload) clearTabDraft();
     const param = !android ? new URLSearchParams(location.search).get('example') : null;
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
@@ -1826,6 +1865,10 @@ async function main() {
   });
   if (!android) {
     window.addEventListener('beforeunload', (e) => {
+      try {
+        if (tabDraftDirty) sessionStorage.setItem(RELOAD_KEY, location.href);
+        else sessionStorage.removeItem(RELOAD_KEY);
+      } catch {}
       if (tabDraftDirty && tabDraftUnsaved && !reloadingForUpdate) {
         e.preventDefault();
         e.returnValue = '';
@@ -2023,21 +2066,19 @@ async function main() {
     const list = $('file-list');
     const chip = list.querySelector('[aria-current=true]');
     if (chip) list.scrollLeft += chip.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    const reveal = () => {
-      if (state.selectedProblem !== entry) return;
-      focusSourceLine(entry.line ?? 1, entry.col);
-      if (state.tab === 'report') showOutput();
-      else focusOutputLine();
-      if (moveFocus) {
-        const summary = $('source-jump-bar').querySelector('.sjb-main');
-        summary?.focus({ preventScroll: true });
-        summary?.scrollIntoView({ block: 'nearest' });
-      }
-    };
-    // On mobile the source pane is already visible. Finish the jump before
-    // Escape can return to a report whose links would otherwise be replaced.
-    if (state.tab === 'source') reveal();
-    else requestAnimationFrame(reveal);
+    reportOrigin = fromReportLink ? { files: state.files, file, text: state.files[file], entry } : null;
+    // Both panes are visible on desktop. A deferred reveal would steal
+    // the caret if editing starts in the same frame as this jump.
+    focusSourceLine(entry.line ?? 1, entry.col);
+    if (state.tab === 'report') showOutput();
+    else focusOutputLine();
+    if (moveFocus && fromReportLink && state.tab === 'report') {
+      $('input').focus({ preventScroll: true });
+    } else if (moveFocus) {
+      const summary = $('source-jump-bar').querySelector('.sjb-main');
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView({ block: 'nearest' });
+    }
   }
   function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
@@ -2045,7 +2086,11 @@ async function main() {
     selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
   $('source-pane').addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    if (e.key !== 'Escape' || e.isComposing) return;
+    // On wide screens the editor and the report are visible together.
+    if (state.tab !== 'source' && !(state.tab === 'report' && reportOrigin)) return;
+    // The transient result may have hidden the bar. Flush before testing it.
+    if (fromReportLink && e.target === $('input') && pendingConvert) convert();
     const bar = $('source-jump-bar');
     if (bar.hidden || !(bar.contains(e.target) || (fromReportLink && e.target === $('input')))) return;
     e.preventDefault();
@@ -2062,6 +2107,7 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-dismiss')) {
+      reportOrigin = null;
       state.selectedProblem = null;
       document.querySelectorAll('#problems li.selected').forEach((el) => {
         el.classList.remove('selected');
@@ -2072,9 +2118,9 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-back')) {
-      // Flush edits while the report is still hidden. convert() cancels its
-      // scheduled frame and remaps the selection to the new diagnostics.
-      if (pendingConvert && state.tab === 'source') convert();
+      // Remap the selection before looking up the live return target.
+      if (pendingConvert) convert();
+      reportOrigin = null;
       const sel = state.selectedProblem;
       if (sel) {
         const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';
@@ -2264,17 +2310,12 @@ async function main() {
     }
   });
   window.addEventListener('hashchange', () => {
-    const s = decodeHash();
-    if (!s) return;
-    cancelActiveImport();
-    cancelPendingConvert();
-    Object.assign(state, { mode: s.mode, directory: s.directory, name: s.name, build: s.build, example: null, crates: null, crateIndex: 0, batchSummary: '', importSummary: null, mayOmitDeep: false });
-    renderImportBanner();
-    fillCrates();
+    const shared = decodeHash();
+    if (!shared) return;
+    fromReportLink = false;
+    loadShare(shared);
     document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
     syncModeLabels();
-    loadFiles(s.files, s.current);
-    importedDraft = snapshotImportedProject(state, false);
     fillExamples();
     convert();
   });

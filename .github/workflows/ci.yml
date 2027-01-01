@@ -95,6 +95,7 @@ jobs:
           # runs headers.mjs on it).
           hashed="$RUNNER_TEMP/hashed-site"
           sh scripts/stage-site.sh "$hashed"
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" node site/playground/tests/recovery.pw.mjs "$hashed"
           node site/playground/tests/pages-parity.mjs
           node site/playground/tests/links.mjs
           python3 -m http.server 8771 --directory "$hashed" > /dev/null 2>&1 &
