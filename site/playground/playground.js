@@ -90,18 +90,16 @@ function safeArchiveRoot(name) {
   return cleaned;
 }
 
-// Chromium calls a reload through its offline error page a new navigation.
-// Record the departing URL separately so the snapshot size limit is unchanged.
-// Opening a share link via a new history entry must still load the link.
-function reloadMarker() {
-  return JSON.stringify([history.length, location.href]);
-}
-
 function isReloadNavigation() {
   try {
     const marker = sessionStorage.getItem(RELOAD_KEY);
     sessionStorage.removeItem(RELOAD_KEY);
-    if (marker === reloadMarker()) return true;
+    // Chromium classifies recovery through its offline error document as
+    // "navigate", but replaces that document at the same URL. A fresh
+    // visit pushes a new entry even when it discards forward history.
+    const activation = window.navigation?.activation;
+    if (marker === location.href && activation?.navigationType === 'replace'
+        && activation.from?.url === marker) return true;
   } catch {}
   try {
     const entry = performance.getEntriesByType?.('navigation')?.[0];
@@ -1848,7 +1846,7 @@ async function main() {
   if (!android) {
     window.addEventListener('beforeunload', (e) => {
       try {
-        if (tabDraftDirty) sessionStorage.setItem(RELOAD_KEY, reloadMarker());
+        if (tabDraftDirty) sessionStorage.setItem(RELOAD_KEY, location.href);
         else sessionStorage.removeItem(RELOAD_KEY);
       } catch {}
       if (tabDraftDirty && tabDraftUnsaved && !reloadingForUpdate) {
@@ -2054,7 +2052,9 @@ async function main() {
     focusSourceLine(entry.line ?? 1, entry.col);
     if (state.tab === 'report') showOutput();
     else focusOutputLine();
-    if (moveFocus) {
+    if (moveFocus && fromReportLink && state.tab === 'report') {
+      $('input').focus({ preventScroll: true });
+    } else if (moveFocus) {
       const summary = $('source-jump-bar').querySelector('.sjb-main');
       summary?.focus({ preventScroll: true });
       summary?.scrollIntoView({ block: 'nearest' });
@@ -2066,7 +2066,9 @@ async function main() {
     selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
   $('source-pane').addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    if (e.key !== 'Escape' || e.isComposing) return;
+    // On wide screens the editor and the report are visible together.
+    if (state.tab !== 'source' && !(state.tab === 'report' && reportOrigin)) return;
     // The transient result may have hidden the bar. Flush before testing it.
     if (fromReportLink && e.target === $('input') && pendingConvert) convert();
     const bar = $('source-jump-bar');
@@ -2096,9 +2098,8 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-back')) {
-      // Flush edits while the report is still hidden. convert() cancels its
-      // scheduled frame and remaps the selection to the new diagnostics.
-      if (pendingConvert && state.tab === 'source') convert();
+      // Remap the selection before looking up the live return target.
+      if (pendingConvert) convert();
       reportOrigin = null;
       const sel = state.selectedProblem;
       if (sel) {

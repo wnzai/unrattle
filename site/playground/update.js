@@ -290,18 +290,20 @@ export function initPlaygroundUpdates({
   }
 
   let installation;
+  let repairInFlight;
   async function repairOfflineShell() {
     if (!installation || navigator.serviceWorker.controller) return;
-    const repair = async () => {
+    repairInFlight ??= (async () => {
       await installation;
       if (!navigator.serviceWorker.controller && !swReg?.active) {
         installation = registerShell().catch(() => {});
         await installation;
       }
-    };
+    })().finally(() => { repairInFlight = null; });
+    // Keep the shared repair alive even if a caller stops waiting.
     // An unavailable shell must not block a usable converter indefinitely.
     let timer;
-    await Promise.race([repair(), new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+    await Promise.race([repairInFlight, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
     clearTimeout(timer);
   }
 

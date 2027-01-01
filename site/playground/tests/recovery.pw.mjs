@@ -35,47 +35,117 @@ const errors = [];
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/playground/?lang=en&example=word_frequency';
-  async function open(width, colorScheme, serviceWorkers = 'allow') {
+  async function open(width, colorScheme, serviceWorkers = 'allow', start = url) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme, serviceWorkers });
     page.setDefaultTimeout(7000);
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
-    await page.goto(url);
+    if (serviceWorkers === 'allow') await page.addInitScript(() => {
+      const sw = navigator.serviceWorker;
+      if (!sw) return;
+      const register = sw.register.bind(sw);
+      window.registrations = 0;
+      sw.register = (...args) => {
+        window.registrations++;
+        return register(...args);
+      };
+    });
+    await page.goto(start);
     return page;
   }
+  const shared = 'fn main() {}\n';
+  const payload = { v: 1, m: 'strict', f: { 'main.rt': shared }, c: 'main.rt' };
+  const share = url + '#code=' + Buffer.from(JSON.stringify(payload)).toString('base64url');
+  for (const route of ['back', 'full', 'forward', 'offline']) {
+    const page = await open(1440, 'light', 'block', new URL('/', url).href);
+    await page.goto(share);
+    await page.waitForSelector('#version:not(:empty)');
+    if (route === 'full') {
+      await page.evaluate(() => {
+        for (let i = 0; i < 55; i++) history.pushState(null, '', location.href);
+      });
+      assert.equal(await page.evaluate(() => history.length), 50);
+    }
+    const edited = '// old draft\n' + shared;
+    await page.fill('#input', edited);
+    await page.click('[data-i18n=checked]');
+    if (route === 'offline') {
+      await page.context().setOffline(true);
+      await assert.rejects(page.reload(), /ERR_INTERNET_DISCONNECTED/);
+      await page.waitForFunction(() => location.protocol === 'chrome-error:');
+      await page.context().setOffline(false);
+      await page.reload();
+    } else {
+      if (route === 'back') await page.goBack();
+      else await page.goto('about:blank');
+      await page.goto(share);
+    }
+    await page.waitForSelector('#version:not(:empty)');
+    assert.equal(await page.inputValue('#input'), route === 'offline' ? edited : shared, route);
+    assert.equal(await page.isChecked('[name=mode][value=checked]'), route === 'offline');
+    if (route !== 'offline') assert.equal(page.url(), share);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('unrattle-tab-reload')), null);
+    await page.close();
+    console.log('share', route, 'ok');
+  }
+
   for (const width of [390, 320, 1440, 1024]) {
     for (const theme of ['light', 'dark']) {
       const page = await open(width, theme, 'block');
       await page.waitForSelector('#version:not(:empty)');
       const mobile = width < 860;
       const source = await page.inputValue('#input');
+      const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
       for (let i = 0; i < 20; i++) {
+        const edit = ['backspace', 'undo', 'replace', 'newline', 'remove'][i % 5];
         await page.evaluate(() => document.querySelector('#tab-report').click());
-        const label = await page.locator('.report-jump').first().evaluate(link => {
-          const text = link.textContent;
-          link.click();
-          const input = document.querySelector('#input');
-          input.focus();
-          if (!document.execCommand('insertText', false, 'x')) throw new Error('insert failed');
-          return text;
-        });
-        // Exercise both frame orderings, including a transiently missing diagnostic.
-        if (mobile && i % 2) await page.evaluate(() => new Promise(requestAnimationFrame));
-        if (mobile) {
+        const link = page.locator('.report-jump').first();
+        const label = await link.textContent();
+        if (!mobile && edit === 'backspace') {
+          await link.click();
+          const offset = await page.locator('#input').evaluate(el => el.selectionStart);
+          await page.keyboard.type('abc');
+          assert.equal(await page.inputValue('#input'), source.slice(0, offset) + 'abc' + source.slice(offset));
+          assert.equal(await page.locator('#input').evaluate(el => el.selectionStart), offset + 3);
           await page.keyboard.press('Backspace');
-          await page.keyboard.press('Escape');
+          await page.keyboard.press('Backspace');
+        } else {
+          await link.evaluate((link, { mobile, edit }) => {
+            link.click();
+            const input = document.querySelector('#input');
+            if (mobile) input.focus();
+            if (document.activeElement !== input) throw new Error('jump missed editor');
+            if (edit === 'newline') input.setSelectionRange(0, 0);
+            if (edit === 'remove') input.select();
+            const text = { newline: '\n', remove: 'fn main() {}', backspace: 'x' }[edit] ?? 'ab测试❄';
+            if (!document.execCommand('insertText', false, text)) throw new Error('insert failed');
+          }, { mobile, edit });
         }
-        const ok = await page.evaluate(async ({ mobile, label }) => {
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          const active = document.activeElement;
-          return mobile ? active.matches('.report-jump[aria-current=true]') && active.textContent === label
-            : active.id === 'input';
-        }, { mobile, label });
-        assert.ok(ok, `${width} ${theme} jump ${i}: lost focus`);
-        if (!mobile) {
-          assert.notEqual(await page.inputValue('#input'), source);
-          await page.keyboard.press('Backspace');
-          await page.evaluate(() => new Promise(requestAnimationFrame));
+        // Let a transient result render on alternating rounds. In either
+        // ordering the editor must keep focus without help from the test.
+        if (i % 2) {
+          await frame();
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'input');
+        }
+        if (edit === 'backspace') await page.keyboard.press('Backspace');
+        if (edit === 'undo') await page.evaluate(() => document.execCommand('undo'));
+        if (edit === 'replace') await page.fill('#input', source);
+        await page.keyboard.press('Escape');
+        await frame();
+        await frame();
+        const active = await page.evaluate(() => {
+          const el = document.activeElement;
+          return el.matches('.report-jump[aria-current=true]') ? el.textContent : el.id;
+        });
+        const expected = edit === 'remove' ? 'input' : edit === 'newline' ? 'src/main.rt:5:1' : label;
+        assert.equal(active, expected, `${width} ${theme} ${edit} jump ${i}`);
+        if (edit === 'remove' || edit === 'newline') {
+          await page.evaluate(source => {
+            const input = document.querySelector('#input');
+            input.value = source;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }, source);
+          await frame();
         }
         assert.equal(await page.inputValue('#input'), source);
       }
@@ -94,8 +164,12 @@ try {
     for (let n = 0; failures < expected && n < 100; n++) await delay(50);
     assert.ok(failures >= expected, 'expected truncated WASM downloads');
     truncate = false;
-    await page.click('#retry');
+    await page.evaluate(() => {
+      for (let i = 0; i < 8; i++) window.dispatchEvent(new Event('online'));
+      document.querySelector('#retry').click();
+    });
     await page.waitForSelector('#version:not(:empty)');
+    if (repair) assert.equal(await page.evaluate(() => window.registrations), 2, 'initial install + one repair');
     await page.selectOption('#lang', 'zh-CN');
     await page.click('[data-i18n=checked]');
     const draft = await page.inputValue('#input') + '// 雪🐟e\u0301  \t\n';
