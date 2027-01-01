@@ -256,8 +256,34 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       assert.ok(await page.isDisabled('#readiness-blockers'));
       await page.selectOption('#generated', 'storage.rs');
       assert.ok((await page.textContent('#out')).includes('cfg(not(unix))'));
-      assert.deepEqual(errors, []);
       row.platformCfg = true;
+
+      // Load the real converter's retained diagnostic through the ZIP importer.
+      await page.setInputFiles('#single', {
+        name: 'inherited.zip', mimeType: 'application/zip',
+        buffer: Buffer.from(zip([
+          ['src/lib.rt', '#![dialect(Rust)]\n#[cfg(windows)] pub mod outer;\n'],
+          ['src/outer.rt', '// inherited\npub mod 雪;\n'],
+          ['src/outer/雪.rt', 'pub mod next;\n'],
+          ['src/outer/雪/next.rt', 'pub fn f() {}\n'],
+        ])),
+      });
+      await page.waitForFunction(() => document.querySelector('#file').value === 'src/lib.rt');
+      await page.tap('#tab-report');
+      const inherited = page.locator('.report-jump', { hasText: 'src/outer.rt:2:9' });
+      await inherited.focus();
+      await page.keyboard.press('Enter');
+      await verifyJump('src/outer.rt', 2, 9);
+      assert.equal(await page.textContent('.sjb-code'), 'UR4005');
+      assert.match(await page.textContent('.sjb-fix'), /mod\.rt/);
+      assert.ok(await page.isVisible('.source-jump-bar.review'));
+      await page.keyboard.press('Escape');
+      assert.ok(await inherited.evaluate(el => el === document.activeElement));
+      await page.tap('#tab-rust');
+      await page.selectOption('#generated', 'outer.rs');
+      assert.match(await page.textContent('#out'), /pub mod 雪;/);
+      row.inheritedCfg = true;
+      assert.deepEqual(errors, []);
       collect.push(row);
       await context.close();
     }

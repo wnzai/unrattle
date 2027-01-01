@@ -1442,7 +1442,7 @@ fn strip_profiles(manifest: &str) -> String {
 
 /// Keep target predicates symbolic. A junction is all when its identity is
 /// true, any when false. No host cfg values enter CLI or WASM decisions.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CfgExpr {
     Const(bool),
     Atom(String),
@@ -1911,6 +1911,38 @@ impl ModuleScope {
         previous.push(guard.clone());
         duplicate
     }
+}
+
+// Follow incoming module loads only for Unicode declarations. Guards on a
+// route are conjunctive. An unconditional route wins over a gated alias.
+// None means inactive, Some(true) conditional, Some(false) unconditional.
+// Bound work on cyclic or highly shared graphs without recursive traversal.
+fn unicode_guard(parents: &[Vec<(usize, CfgExpr)>], node: usize, guard: CfgExpr) -> Option<bool> {
+    let mut todo = vec![(node, guard)];
+    let mut live = false;
+    let mut budget = parents.len().saturating_mul(4).max(256);
+    while let Some((node, guard)) = todo.pop() {
+        if !guard.may_hold() {
+            continue;
+        }
+        if parents[node].is_empty() {
+            if guard == CfgExpr::Const(true) {
+                return Some(false);
+            }
+            live = true;
+        }
+        for (parent, edge) in &parents[node] {
+            if budget == 0 {
+                return Some(true);
+            }
+            budget -= 1;
+            todo.push((
+                *parent,
+                CfgExpr::junction(true, vec![guard.clone(), edge.clone()]),
+            ));
+        }
+    }
+    live.then_some(true)
 }
 
 /// Where Cargo looks for `mod` files declared in `file`, relative to the source root.
@@ -2714,13 +2746,10 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     let mut targets_with_submods: Vec<PathBuf> = pending
         .iter()
         .filter(|item| {
-            item.converted.module_refs.iter().any(|mref| {
-                matches!(
-                    mref,
-                    ModuleRef::Standard { .. }
-                        | ModuleRef::ExplicitPath { .. }
-                        | ModuleRef::ConditionalPaths { .. }
-                )
+            item.converted.module_refs.iter().any(|mref| match mref {
+                ModuleRef::Standard { guard, .. } => guard.may_hold(),
+                ModuleRef::ExplicitPath { .. } | ModuleRef::ConditionalPaths { .. } => true,
+                ModuleRef::InlinePathDir { .. } => false,
             })
         })
         .map(|item| item.target.clone())
@@ -2733,6 +2762,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
     // file indices so diamond DAGs stay allowed and deep module chains never overflow the stack.
     // Use the first pending index for each target. Collisions share a node,
     // leaving their later slots unused and preserving source order.
+    let mut parents = vec![Vec::new(); pending.len()];
     let mut node_ids = vec![0; pending.len()];
     let mut cycle_errors: Vec<Vec<(usize, usize, String)>> = Vec::new();
     if kind_is_dir {
@@ -2777,12 +2807,9 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         col,
                         steps,
                         name,
-                        cfg_gated,
+                        guard,
                         ..
                     } => {
-                        if *cfg_gated {
-                            continue;
-                        }
                         let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, false) else {
                             continue;
                         };
@@ -2802,7 +2829,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             && let Ok(j) =
                                 target_to_id.binary_search_by(|(p, _)| p.as_path().cmp(t.as_path()))
                         {
-                            adj[node_id].push((target_to_id[j].1, *line, *col));
+                            let child = target_to_id[j].1;
+                            parents[child].push((node_id, guard.clone()));
+                            if *guard == CfgExpr::Const(true) {
+                                adj[node_id].push((child, *line, *col));
+                            }
                         }
                     }
                     ModuleRef::ExplicitPath {
@@ -2818,11 +2849,15 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                             && let Ok(j) = target_to_id
                                 .binary_search_by(|(p, _)| p.as_path().cmp(norm.as_path()))
                         {
+                            parents[target_to_id[j].1].push((node_id, CfgExpr::Const(true)));
                             adj[node_id].push((target_to_id[j].1, *attr_line, *attr_col));
                         }
                     }
                     ModuleRef::ConditionalPaths {
-                        steps, raw_paths, ..
+                        steps,
+                        raw_paths,
+                        guard,
+                        ..
                     } => {
                         if let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, true) {
                             for (attr_line, attr_col, raw_path) in raw_paths {
@@ -2831,6 +2866,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     && let Ok(j) = target_to_id
                                         .binary_search_by(|(p, _)| p.as_path().cmp(norm.as_path()))
                                 {
+                                    parents[target_to_id[j].1].push((node_id, guard.clone()));
                                     adj[node_id].push((target_to_id[j].1, *attr_line, *attr_col));
                                 }
                             }
@@ -2891,6 +2927,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             }
         };
         for root_id in roots {
+            parents[root_id].clear();
             run_dfs(root_id);
         }
         // Visit remaining nodes in deterministic sorted target-path order.
@@ -2984,8 +3021,19 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     name,
                     display_path,
                     declaration,
-                    cfg_gated,
+                    guard,
                 } => {
+                    let cfg_gated = if name.is_ascii() {
+                        if guard != CfgExpr::Const(true) {
+                            continue;
+                        }
+                        false
+                    } else {
+                        let Some(gated) = unicode_guard(&parents, node_id, guard) else {
+                            continue;
+                        };
+                        gated
+                    };
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, false) else {
                         continue;
                     };
@@ -3113,7 +3161,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                         )
                                     },
                                     Some(format!(
-                                        "Move {file_code} to {dir_code} so `#[path]` preserves submodule lookup, or rename `mod {shown}` to an ASCII identifier."
+                                        "Use a `mod.rt` layout and reconvert, move {file_code} to {dir_code} and add `#[path]`, or rename `mod {shown}` to ASCII."
                                     )),
                                 );
                             } else {
@@ -3256,6 +3304,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     name,
                     display_path,
                     cfg_gated,
+                    ..
                 } => {
                     if !kind_is_dir {
                         let shown = display_path.join("::");

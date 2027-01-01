@@ -1978,6 +1978,7 @@ async function main() {
     }
   }
   let returnTab = 'rust';
+  let fromReportLink = false;
   function selectDiagnosticEntry(entry, moveFocus = false) {
     if (!entry || !state.result) return;
     state.selectedProblem = entry;
@@ -2036,8 +2037,14 @@ async function main() {
   }
   function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
+    fromReportLink = item.matches('.report-jump');
     selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
+  $('source-jump-bar')?.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    e.preventDefault();
+    $('sjb-back')?.click();
+  });
   $('source-jump-bar')?.addEventListener('click', async (e) => {
     if (e.target.closest('#sjb-prev') || e.target.closest('#sjb-next')) {
       const seq = diagnosticSequenceFor(state.selectedProblem);
@@ -2076,7 +2083,9 @@ async function main() {
         renderProblemsAndReadiness();
       }
       if (matchMedia('(max-width: 860px)').matches) $('tab-' + returnTab).click();
-      const target = document.querySelector('#problems li.selected')
+      // A report jump can re-render both panes. Resolve the live link again.
+      const reportLink = fromReportLink && state.tab === 'report' && document.querySelector('.report-jump[aria-current=true]');
+      const target = reportLink || document.querySelector('#problems li.selected')
         || (!$('readiness-blockers')?.disabled ? $('readiness-blockers') : null)
         || (!$('readiness-reviews')?.disabled ? $('readiness-reviews') : null)
         || $('tab-rust');

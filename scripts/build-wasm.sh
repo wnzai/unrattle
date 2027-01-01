@@ -43,14 +43,18 @@ wasm_file="$out/unrattle_wasm_bg.wasm"
 if [ -n "$wasm_opt" ]; then
     wasm_opt_tmp="${wasm_file}.opt.$$"
     trap 'rm -f "$wasm_opt_tmp"' EXIT INT TERM
-    # -O1 + duplicate/similar function deduplication + code folding shrinks raw,
-    # gzip -9, and brotli simultaneously (whereas -Oz regresses gzip/brotli by ~8 KB).
+    # Keep the -O1 pass sequence for gzip locality. Use size heuristics and
+    # remove dead arguments after constant propagation and code folding.
     "$wasm_opt" \
         -O1 \
         --converge \
         --duplicate-function-elimination \
         --merge-similar-functions \
         --code-folding \
+        --shrink-level=2 \
+        --precompute-propagate \
+        --vacuum \
+        --dae \
         --strip-debug \
         --strip-producers \
         --strip-dwarf \
