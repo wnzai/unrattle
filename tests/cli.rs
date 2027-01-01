@@ -3794,3 +3794,16 @@ fn signals_during_staging_cancel_normally_and_allow_retry() {
     success(migrate(&input, &out, None));
     assert!(out.join("src/m1999.rs").is_file());
 }
+
+#[test]
+fn nested_type_and_raw_paths_generate_compilable_dependencies() {
+    let temp = Scratch::new();
+    let out = temp.0.join("typed");
+    success(migrate(&fixture("edges/typed_paths"), &out, None));
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    for name in ["codec", "model_kit"] {
+        assert!(manifest.contains(&format!("crates/{name}")), "{manifest}");
+    }
+    success(cargo(&out, "check", &["--all-targets"]));
+    cargo_clippy_or_check(&out);
+}

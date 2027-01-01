@@ -1,0 +1,5 @@
+#![dialect(Rust)]
+
+pub fn encode(value: model_kit /* path */ ::Value) -> u32 {
+    r#codec::encode(value.0)
+}

@@ -2225,16 +2225,28 @@ fn check_nested_crate_refs(
     let src_for_idx = src_opt.unwrap_or(conv.rust.as_str());
     let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
     let mut lazy_idx: Option<convert::LineIndex> = None;
-    for (name, root) in crates {
+    if !src_for_idx.contains("::") {
+        return;
+    }
+    // nested_crates is sorted and unique. Keep first offsets in that order
+    // so dependency and diagnostic ordering is independent of source order.
+    let mut offsets = vec![None; crates.len()];
+    for (ident, start) in convert::path_roots(src_for_idx) {
+        if let Ok(i) = crates.binary_search_by(|(key, _)| key.as_str().cmp(ident)) {
+            offsets[i].get_or_insert(start);
+        }
+    }
+    for ((name, root), offset) in crates.iter().zip(offsets) {
+        let Some(offset) = offset else { continue };
         let local = conv.module_refs.iter().any(|mref| match mref {
             ModuleRef::Standard { display_path, .. }
             | ModuleRef::ExplicitPath { display_path, .. }
-            | ModuleRef::ConditionalPaths { display_path, .. } => {
-                display_path.first().map(String::as_str) == Some(name.as_str())
-            }
+            | ModuleRef::ConditionalPaths { display_path, .. } => display_path
+                .first()
+                .is_some_and(|id| id.strip_prefix("r#").unwrap_or(id) == name),
             ModuleRef::InlinePathDir { .. } => false,
         });
-        if !local && let Some((line, col)) = convert::path_root_location(src_for_idx, name) {
+        if !local {
             if eligible_nested
                 .binary_search_by(|(k, _)| k.as_str().cmp(name.as_str()))
                 .is_ok()
@@ -2242,6 +2254,7 @@ fn check_nested_crate_refs(
                 local_nested.push(name.clone());
             } else {
                 let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
+                let (line, col) = idx.line_col_at(src_for_idx, offset);
                 let root_slash = slash(root);
                 let root_dir = format!("{root_slash}/");
                 let root_prose = md_prose_path(&root_dir);

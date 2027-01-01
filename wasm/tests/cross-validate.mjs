@@ -86,6 +86,11 @@ try {
     'src/lib.rt': '#![dialect(Rust)]\r\n\tpub fn f(){ /*雪😀*/ unsafe {} /* ``<img>\u200b\ufeff\u202e\u2066\u2028\u2029\x1b */ }\r\n',
     'src/a`[x]*&\u200b\u2028.rt': '#[total]\nfn g() {}\n',
   });
+  addDir('nested_path_locations', {
+    'src/lib.rt': '#![dialect(Rust)]\r\npub fn f(雪: /*😀*/ r#zeta::Value, _: alpha::Value) {}\r\n',
+    'vendor/zeta/src/lib.rs': '',
+    'vendor/alpha/src/lib.rs': '',
+  }, { expectWrite: { strict: false, checked: false, audit: true }, expectMsg: 'a separate crate' });
   const deep = {};
   for (let depth = 0; depth <= 16; depth++) {
     const file = depth ? 'n/'.repeat(depth - 1) + 'n.rt' : 'lib.rt';

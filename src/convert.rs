@@ -4287,53 +4287,46 @@ fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
     .then_some((name, ident.span()))
 }
 
+/// Lex once for all candidate crates. A single colon introduces a type or
+/// field value, whereas the second segment of a qualified path is not a root.
+pub(crate) fn path_roots(source: &str) -> impl Iterator<Item = (&str, usize)> {
+    let mut offset = skip_shebang(source);
+    let mut candidate = None;
+    let mut qualified = false;
+    std::iter::from_fn(move || {
+        while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+            let previous = candidate.take();
+            if kind == TokenKind::Colon && source.as_bytes().get(end) == Some(&b':') {
+                offset += 1;
+                qualified = true;
+                if previous.is_some() {
+                    return previous;
+                }
+                continue;
+            }
+            if !qualified && matches!(kind, TokenKind::Ident | TokenKind::RawIdent) {
+                let ident = &source[start..end];
+                candidate = Some((ident.strip_prefix("r#").unwrap_or(ident), start));
+            }
+            qualified = matches!(kind, TokenKind::Dot | TokenKind::Dollar);
+        }
+        None
+    })
+}
+
 /// First one-based `(line, col)` where `name::` starts a path, as in `use name::item` or `name::call()`.
 /// Streams tokens directly without allocating a `Vec<Token>`.
 pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
     if !source.contains("::") || !source.contains(name) {
         return None;
     }
-    let mut offset = skip_shebang(source);
-    let mut prev_kind: Option<TokenKind> = None;
-    let mut matched_start: Option<usize> = None;
-    let mut colons = 0u8;
-    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
-        if let Some(m_start) = matched_start {
-            if kind == TokenKind::Colon {
-                colons += 1;
-                if colons == 2 {
-                    let line = line_at(source, m_start);
-                    let line_start = source.as_bytes()[..m_start]
-                        .iter()
-                        .rposition(|&b| b == b'\n')
-                        .map_or(0, |pos| pos + 1);
-                    let prefix = &source[line_start..m_start];
-                    let col = if prefix.is_ascii() {
-                        prefix.len() + 1
-                    } else {
-                        prefix.chars().count() + 1
-                    };
-                    return Some((line, col));
-                }
-                prev_kind = Some(kind);
-                continue;
-            }
-            matched_start = None;
-            colons = 0;
-        }
-        if kind == TokenKind::Ident
-            && &source[start..end] == name
-            && !matches!(
-                prev_kind,
-                Some(TokenKind::Colon | TokenKind::Dot | TokenKind::Dollar)
-            )
-        {
-            matched_start = Some(start);
-            colons = 0;
-        }
-        prev_kind = Some(kind);
-    }
-    None
+    let (_, start) = path_roots(source).find(|(root, _)| *root == name)?;
+    let prefix = &source[..start];
+    let line_start = prefix.rfind('\n').map_or(0, |pos| pos + 1);
+    Some((
+        line_at(source, start),
+        prefix[line_start..].chars().count() + 1,
+    ))
 }
 
 /// First line where `name::` starts a path, as in `use name::item` or `name::call()`.
