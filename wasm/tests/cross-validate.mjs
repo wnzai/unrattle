@@ -280,6 +280,25 @@ try {
     }
   }
 
+  for (const depth of [7, 8]) for (const direct of ['aa', 'zz']) {
+    const files = {
+      'src/lib.rs': direct === 'aa' ? 'pub mod aa; pub mod m0;' : 'pub mod m0; pub mod zz;',
+      [`src/${direct}.rs`]: '#[path="shared.rs"] pub mod s;',
+      'src/shared.rs': '// shared\npub mod 雪;',
+      'src/雪.rs': 'pub mod next;',
+      'src/雪/next.rs': 'pub fn f() {}',
+    };
+    for (let i = 0; i < depth; i++) {
+      const next = i + 1 === depth ? 'shared' : 'm' + (i + 1);
+      files[`src/m${i}.rs`] = ['left', 'right'].map(name =>
+        `#[cfg(windows)] #[path="${next}.rs"] pub mod ${name};`).join('\n');
+    }
+    addDir(`unicode_fanout_${direct}_${depth}`, files, {
+      expectWrite: { strict: false, checked: false, audit: true },
+      subtreeDisposition: 'rejected',
+    });
+  }
+
   addDir('conditional_unicode_after_edits', {
     'src/lib.rt': '\uFEFF#![dialect(Rust)]\r\npub fn seven(x:u8) -> u8 requires { x ≡ 7 } { x }\r\n/// Unix\r\n#[cfg(unix)] pub mod 数学;\r\n#[cfg(not(unix))] pub mod 数学;\r\n#[cfg(any())] mod 缺少;\r\n',
     'src/数学.rt': 'pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }\n',
@@ -722,6 +741,9 @@ try {
         }
       }
       if (tc.subtreeDisposition !== undefined) {
+        if (tc.subtreeDisposition === 'rejected' && mode !== 'audit' && run.status !== 1) {
+          problems.push('expected CLI rejection with exit 1, got ' + run.status);
+        }
         const hits = result.entries.filter(e => e.code === 'UR4005');
         if (hits.length !== Number(tc.subtreeDisposition !== null)
             || hits.some(e => e.label !== tc.subtreeDisposition || e.line !== 2

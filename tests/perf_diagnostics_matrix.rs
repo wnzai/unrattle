@@ -751,3 +751,63 @@ fn unicode_subtree_checks_every_explicit_parent_route() {
         assert_eq!(hit.label, expected, "{}", result.report);
     }
 }
+
+#[test]
+fn unconditional_unicode_route_wins_over_shared_cfg_fanout() {
+    for depth in [7, 8] {
+        for direct in ["aa", "zz"] {
+            let file = |name: &str, text: String| SourceFile {
+                path: format!("src/{name}.rs").into(),
+                text: Ok(text),
+            };
+            let mut files = vec![
+                file(
+                    "lib",
+                    if direct == "aa" {
+                        "pub mod aa; pub mod m0;"
+                    } else {
+                        "pub mod m0; pub mod zz;"
+                    }
+                    .into(),
+                ),
+                file(direct, "#[path=\"shared.rs\"] pub mod s;".into()),
+                file("shared", "// shared\npub mod 雪;".into()),
+                file("雪", "pub mod next;".into()),
+                file("雪/next", "pub fn f() {}".into()),
+            ];
+            for i in 0..depth {
+                let next = if i + 1 == depth {
+                    "shared".into()
+                } else {
+                    format!("m{}", i + 1)
+                };
+                files.push(file(&format!("m{i}"), format!(
+                    "#[cfg(windows)] #[path=\"{next}.rs\"] pub mod left;\n#[cfg(windows)] #[path=\"{next}.rs\"] pub mod right;"
+                )));
+            }
+            let inactive = files
+                .iter()
+                .map(|f| SourceFile {
+                    path: f.path.clone(),
+                    text: if f.path.ends_with("lib.rs") {
+                        Ok(format!(
+                            "#[cfg(any())] pub mod {direct}; #[cfg(unix)] pub mod m0;"
+                        ))
+                    } else {
+                        f.text.clone()
+                    },
+                })
+                .collect();
+            let result = migrate(project(inactive), Mode::Strict);
+            assert!(
+                !result.entries.iter().any(|e| e.code == "UR4005"),
+                "{}",
+                result.report
+            );
+            let result = migrate(project(files), Mode::Strict);
+            let hit = result.entries.iter().find(|e| e.code == "UR4005").unwrap();
+            assert_eq!(hit.label, "rejected", "{direct} depth {depth}");
+            assert!(!result.write);
+        }
+    }
+}

@@ -2023,7 +2023,7 @@ async function main() {
     const list = $('file-list');
     const chip = list.querySelector('[aria-current=true]');
     if (chip) list.scrollLeft += chip.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    requestAnimationFrame(() => {
+    const reveal = () => {
       if (state.selectedProblem !== entry) return;
       focusSourceLine(entry.line ?? 1, entry.col);
       if (state.tab === 'report') showOutput();
@@ -2033,15 +2033,21 @@ async function main() {
         summary?.focus({ preventScroll: true });
         summary?.scrollIntoView({ block: 'nearest' });
       }
-    });
+    };
+    // On mobile the source pane is already visible. Finish the jump before
+    // Escape can return to a report whose links would otherwise be replaced.
+    if (state.tab === 'source') reveal();
+    else requestAnimationFrame(reveal);
   }
   function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
     fromReportLink = item.matches('.report-jump');
     selectDiagnosticEntry(state.result.entries[Number(item.dataset.index)], moveFocus);
   }
-  $('source-jump-bar')?.addEventListener('keydown', e => {
+  $('source-pane').addEventListener('keydown', e => {
     if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    const bar = $('source-jump-bar');
+    if (bar.hidden || !(bar.contains(e.target) || (fromReportLink && e.target === $('input')))) return;
     e.preventDefault();
     $('sjb-back')?.click();
   });
@@ -2066,6 +2072,9 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-back')) {
+      // Flush edits while the report is still hidden. convert() cancels its
+      // scheduled frame and remaps the selection to the new diagnostics.
+      if (pendingConvert && state.tab === 'source') convert();
       const sel = state.selectedProblem;
       if (sel) {
         const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';

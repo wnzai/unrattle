@@ -1913,23 +1913,45 @@ impl ModuleScope {
     }
 }
 
-// Follow incoming module loads only for Unicode declarations. Guards on a
-// route are conjunctive. An unconditional route wins over a gated alias.
+// Roots have no incoming loads. Check unconditional reachability separately
+// so no symbolic search limit or alias order can hide a mandatory load.
+fn unconditional_route(parents: &[Vec<(usize, CfgExpr)>], node: usize) -> bool {
+    let mut seen = vec![false; parents.len()];
+    let mut todo = vec![node];
+    seen[node] = true;
+    while let Some(node) = todo.pop() {
+        if parents[node].is_empty() {
+            return true;
+        }
+        for (parent, edge) in &parents[node] {
+            if *edge == CfgExpr::Const(true) && !seen[*parent] {
+                seen[*parent] = true;
+                todo.push(*parent);
+            }
+        }
+    }
+    false
+}
+
 // None means inactive, Some(true) conditional, Some(false) unconditional.
-// Bound work on cyclic or highly shared graphs without recursive traversal.
 fn unicode_guard(parents: &[Vec<(usize, CfgExpr)>], node: usize, guard: CfgExpr) -> Option<bool> {
+    if parents[node].is_empty() {
+        return guard.may_hold().then_some(guard != CfgExpr::Const(true));
+    }
+    if guard == CfgExpr::Const(true) && unconditional_route(parents, node) {
+        return Some(false);
+    }
+    // Only conditional routes remain. Deduplicate normalized conjunctions
+    // at joins and bound work for graphs with many distinct conditions.
+    let mut seen = vec![Vec::new(); parents.len()];
     let mut todo = vec![(node, guard)];
-    let mut live = false;
     let mut budget = parents.len().saturating_mul(4).max(256);
     while let Some((node, guard)) = todo.pop() {
-        if !guard.may_hold() {
+        if seen[node].contains(&guard) || !guard.may_hold() {
             continue;
         }
         if parents[node].is_empty() {
-            if guard == CfgExpr::Const(true) {
-                return Some(false);
-            }
-            live = true;
+            return Some(true);
         }
         for (parent, edge) in &parents[node] {
             if budget == 0 {
@@ -1941,8 +1963,9 @@ fn unicode_guard(parents: &[Vec<(usize, CfgExpr)>], node: usize, guard: CfgExpr)
                 CfgExpr::junction(true, vec![guard.clone(), edge.clone()]),
             ));
         }
+        seen[node].push(guard);
     }
-    live.then_some(true)
+    None
 }
 
 /// Where Cargo looks for `mod` files declared in `file`, relative to the source root.

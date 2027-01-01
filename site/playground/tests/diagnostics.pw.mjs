@@ -283,6 +283,32 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await page.selectOption('#generated', 'outer.rs');
       assert.match(await page.textContent('#out'), /pub mod 雪;/);
       row.inheritedCfg = true;
+
+      // Dispatch in one task so neither the jump nor the edit gets a frame
+      // before Escape. Check the live link after both callbacks could run.
+      await page.tap('#tab-report');
+      for (const edit of [false, true]) {
+        const restored = await inherited.evaluate(async (link, edit) => {
+          link.focus();
+          link.click();
+          const input = document.querySelector('#input');
+          if (edit) {
+            input.focus();
+            input.value += '// latest edit\n';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          document.activeElement.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return document.activeElement.matches('.report-jump[aria-current=true]')
+            && document.activeElement.textContent === 'src/outer.rt:2:9';
+        }, edit);
+        assert.ok(restored, 'report focus survives immediate Escape, edit=' + edit);
+      }
+      await page.tap('#tab-rust');
+      await page.selectOption('#generated', 'outer.rs');
+      assert.match(await page.textContent('#out'), /latest edit/);
+      row.immediateEscape = true;
       assert.deepEqual(errors, []);
       collect.push(row);
       await context.close();
