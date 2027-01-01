@@ -1529,7 +1529,7 @@ impl CfgExpr {
         other.atoms(&mut keys);
         let same_guard = self == other;
         if keys.len() > 64 {
-            return same_guard && self.wide_satisfiable();
+            return same_guard && self.may_hold();
         }
         // Project the target families and OS onto just the atoms in these
         // guards. Pick at most one OS, including an unmentioned OS (None).
@@ -1555,7 +1555,7 @@ impl CfgExpr {
             }
         }
         if free.len() > 8 {
-            return same_guard && self.wide_satisfiable();
+            return same_guard && self.may_hold();
         }
         let mut families = [
             (NEITHER, 0),
@@ -1613,7 +1613,13 @@ impl CfgExpr {
         both
     }
 
-    fn wide_satisfiable(&self) -> bool {
+    /// A budget-limited search must never discard a possibly live module.
+    pub(crate) fn may_hold(&self) -> bool {
+        match self {
+            Self::Const(value) => return *value,
+            Self::Atom(_) => return true,
+            _ => {}
+        }
         const NODE_BUDGET: usize = 65_536;
         let mut budget = NODE_BUDGET;
         let mut assigned = std::collections::HashMap::new();
@@ -2771,8 +2777,12 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         col,
                         steps,
                         name,
+                        cfg_gated,
                         ..
                     } => {
+                        if *cfg_gated {
+                            continue;
+                        }
                         let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, steps, false) else {
                             continue;
                         };
@@ -2973,6 +2983,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                     steps,
                     name,
                     display_path,
+                    declaration,
+                    cfg_gated,
                 } => {
                     let Ok(dir) = resolve_dir_steps(file_dir, &submod_dir, &steps, false) else {
                         continue;
@@ -2984,6 +2996,11 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         kind_is_dir && count_path_get(&destinations, &file_mod).is_some();
                     let has_dir_mod =
                         kind_is_dir && count_path_get(&destinations, &dir_mod).is_some();
+                    // A conditional module need not exist on this target. Only
+                    // add a Unicode path when resolution is unambiguous.
+                    if cfg_gated && has_file_mod == has_dir_mod {
+                        continue;
+                    }
                     let found = has_file_mod || has_dir_mod;
                     if !found {
                         let shown = display_path.join("::");
@@ -3046,7 +3063,8 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                         } else {
                             dir_mod.clone()
                         };
-                        if !had_cycle_at.contains(&(line, col))
+                        if !cfg_gated
+                            && !had_cycle_at.contains(&(line, col))
                             && !path_set_insert(&mut loaded_mod_targets, chosen.clone())
                         {
                             let chosen_s = slash(&chosen);
@@ -3079,11 +3097,21 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     &mut converted.findings,
                                     line,
                                     Some(col),
-                                    Disposition::Rejected,
+                                    if cfg_gated {
+                                        Disposition::Retained
+                                    } else {
+                                        Disposition::Rejected
+                                    },
                                     "UR4005",
-                                    format!(
-                                        "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {file_prose} to {dir_prose} or rename the module to ASCII."
-                                    ),
+                                    if cfg_gated {
+                                        format!(
+                                            "On targets where its cfg is active, non-ASCII module `{shown}` needs #[path] (E0754). Left unchanged because #[path] changes submodule lookup. Move {file_prose} to {dir_prose} and add #[path] pointing to {dir_prose}, or use a mod.rt layout in the source and reconvert."
+                                        )
+                                    } else {
+                                        format!(
+                                            "mod {shown}; has a non-ASCII name and out-of-line submodules; Rust (E0754) forbids loading non-ASCII module files without #[path], and #[path] changes submodule lookup. Move {file_prose} to {dir_prose} or rename the module to ASCII."
+                                        )
+                                    },
                                     Some(format!(
                                         "Move {file_code} to {dir_code} so `#[path]` preserves submodule lookup, or rename `mod {shown}` to an ASCII identifier."
                                     )),
@@ -3098,7 +3126,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
                                     );
                                 if let Some(rel_path) = rel_str {
                                     non_ascii_mod_paths.push((
-                                        display_path,
+                                        declaration,
                                         rel_path.clone(),
                                         converted.findings.len(),
                                     ));
@@ -3411,7 +3439,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         {
             match convert::insert_mod_path_attrs(
                 &converted.rust,
-                &non_ascii_mod_paths,
+                non_ascii_mod_paths,
                 &mut converted.output_lines,
                 &mut converted.findings,
             ) {

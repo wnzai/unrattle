@@ -230,6 +230,41 @@ try {
     }, { expectWrite: { strict: false, checked: false }, pathError: true });
   }
 
+  for (const [name, attr, disposition] of [
+    ['never', '#[cfg(any())] ', null],
+    ['negated', '#[cfg(not(all()))] ', null],
+    ['windows', '#[cfg(windows)] ', 'retained'],
+    ['unix', '#[cfg(unix)] ', 'retained'],
+    ['always', '', 'rejected'],
+  ]) {
+    const write = disposition !== 'rejected';
+    const compile = disposition === null ? ['strict', 'checked'] : [];
+    addDir('unicode_subtree_' + name, {
+      'src/lib.rt': '#![dialect(Rust)]\n' + attr + 'pub mod 雪;\n',
+      'src/雪.rt': 'pub mod next;\n',
+      'src/雪/next.rt': 'pub fn f() {}\n',
+    }, {
+      expectWrite: { strict: write, checked: write, audit: true },
+      subtreeDisposition: disposition, cargoModes: compile, clippyModes: compile,
+    });
+  }
+
+  addDir('conditional_unicode_after_edits', {
+    'src/lib.rt': '\uFEFF#![dialect(Rust)]\r\npub fn seven(x:u8) -> u8 requires { x ≡ 7 } { x }\r\n/// Unix\r\n#[cfg(unix)] pub mod 数学;\r\n#[cfg(not(unix))] pub mod 数学;\r\n#[cfg(any())] mod 缺少;\r\n',
+    'src/数学.rt': 'pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }\n',
+  }, { expectWrite: { strict: false, checked: true }, cargoModes: ['checked'], clippyModes: ['checked'] });
+
+  for (const [name, body] of Object.entries({
+    no_semi: 'return 0',
+    name: 'const OK: u8 = 0; return OK;',
+    parens: '(0u8)',
+    early: 'if std::env::args().len() > 1 { return 7; } return /* 雪 */ ((0));',
+  })) {
+    addDir('numeric_tail_' + name, {
+      'src/main.rt': '#![dialect(Rust)]\nfn main() -> u8 { ' + body + ' }\n',
+    }, { expectWrite: { strict: true, checked: true }, cargoModes: ['strict'], clippyModes: ['strict'] });
+  }
+
   addDir('unicode_mod_combo', {
     'BUILD.bazel': 'program_test(name = "unicode_mod_combo", deps = ["//library/core", "//library/std"])\n',
     'src/main.rt': '\u{feff}#![dialect(Rust)]\r\nmod 数学;\r\nmod sub;\r\nfn main() -> u8 {\r\n    if 数学::计算(3, 4) + sub::ten() == 17 { return 0; }\r\n    1\r\n}\r\n',
@@ -653,6 +688,14 @@ try {
         if (JSON.stringify(locations) !== JSON.stringify(tc.blockerLocations)
             || result.readiness.convertible_files !== 1 || result.readiness.review_items !== 2) {
           problems.push('incorrect Playground readiness or blocker locations: ' + locations);
+        }
+      }
+      if (tc.subtreeDisposition !== undefined) {
+        const hits = result.entries.filter(e => e.code === 'UR4005');
+        if (hits.length !== Number(tc.subtreeDisposition !== null)
+            || hits.some(e => e.label !== tc.subtreeDisposition || e.line !== 2 || !e.suggestion?.includes('雪/mod.rs'))
+            || result.entries.some(e => e.code === 'UR4004')) {
+          problems.push('incorrect Unicode subtree guard or path rewrite');
         }
       }
       if (tc.cfgErrorFile) {

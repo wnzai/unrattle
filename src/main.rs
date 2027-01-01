@@ -1908,18 +1908,45 @@ fn write_project(
         fs::write(stage.path().join("Cargo.toml"), manifest)?;
         let src_root = stage.path().join("src");
         let mut created_dirs: BTreeSet<PathBuf> = BTreeSet::new();
-        for (relative, rust) in files {
-            let target = src_root.join(relative);
-            let parent = target.parent().expect("target is under src");
-            if !created_dirs.contains(parent) {
-                fs::create_dir_all(parent)?;
-                created_dirs.insert(parent.to_path_buf());
+        for (relative, _) in files {
+            let parent = src_root.join(relative.parent().expect("target is under src"));
+            if !created_dirs.contains(&parent) {
+                fs::create_dir_all(&parent)?;
+                created_dirs.insert(parent);
             }
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(target)?
-                .write_all(rust.as_bytes())?;
+        }
+        // Keep exclusive creation and commit only after every writer has joined.
+        // Limit concurrency on small projects and return errors in source order.
+        let write = |chunk: &[(PathBuf, String)]| -> io::Result<()> {
+            for (relative, rust) in chunk {
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(src_root.join(relative))?
+                    .write_all(rust.as_bytes())?;
+            }
+            Ok(())
+        };
+        if files.len() < 32 {
+            write(files)?;
+        } else {
+            let workers = std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(4);
+            std::thread::scope(|scope| -> io::Result<()> {
+                let mut chunks = files.chunks(files.len().div_ceil(workers));
+                let first = chunks.next().unwrap();
+                let handles: Vec<_> = chunks
+                    .map(|chunk| {
+                        std::thread::Builder::new().spawn_scoped(scope, move || write(chunk))
+                    })
+                    .collect::<io::Result<_>>()?;
+                let mut result = write(first);
+                for handle in handles {
+                    result = result.and(handle.join().expect("source writer panicked"));
+                }
+                result
+            })?;
         }
         for (relative, content) in extra_files {
             let target = stage.path().join(relative);
@@ -2231,6 +2258,29 @@ mod archive_tests {
             "{summary}"
         );
         assert!(!summary.contains("converted (0 blocked)"), "{summary}");
+    }
+
+    #[test]
+    fn concurrent_source_writes_never_commit_partial_projects() {
+        let tmp = TempDirGuard::new("unrattle-stage-writes").unwrap();
+        let out = tmp.0.join("project");
+        let mut files: Vec<_> = (0..64)
+            .map(|i| (PathBuf::from(format!("nested/m{i}.rs")), format!("// {i}")))
+            .collect();
+        // An exclusive create must fail even when the colliding paths are
+        // assigned to different writers. No staged sibling may survive.
+        files.push(files[0].clone());
+        let err = write_project(&out, Mode::Strict, "", "", &files, &[]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_dir(&tmp.0).unwrap().count(), 0);
+        files.pop();
+        write_project(&out, Mode::Strict, "", "", &files, &[]).unwrap();
+        for (name, expected) in files {
+            assert_eq!(
+                fs::read_to_string(out.join("src").join(name)).unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]

@@ -209,6 +209,9 @@ pub(crate) enum ModuleRef {
         steps: Vec<DirStep>,
         name: String,
         display_path: Vec<String>,
+        // Non-ASCII out-of-line declarations only, in source order.
+        declaration: Range<usize>,
+        cfg_gated: bool,
     },
     ExplicitPath {
         line: usize,
@@ -2097,9 +2100,17 @@ fn remap_ranges(changes: &[(Range<usize>, String)], ranges: &mut [Range<usize>])
         return;
     }
     sort_by_stable(ranges, |a, b| a.start.cmp(&b.start));
+    remap_ordered(changes, ranges);
+}
+
+// Ranges must be non-overlapping and in source order.
+fn remap_ordered<'a>(
+    changes: &[(Range<usize>, String)],
+    ranges: impl IntoIterator<Item = &'a mut Range<usize>>,
+) {
     let mut ci = 0usize;
     let mut delta = 0isize;
-    for r in ranges.iter_mut() {
+    for r in ranges {
         while ci < changes.len() && changes[ci].0.end <= r.start && changes[ci].0.start < r.start {
             let (ref cr, ref rep) = changes[ci];
             delta += rep.len() as isize - (cr.end - cr.start) as isize;
@@ -2278,6 +2289,48 @@ pub(crate) fn has_rust_dialect(source: &str) -> bool {
     false
 }
 
+// Only simplify a final integer or plain name. Calls and more complex
+// expressions can create temporaries whose drop order changes in tail position.
+// Delete individual tokens so comments and source-line mappings survive.
+fn numeric_tail_edits(source: &str, block: &syn::Block) -> Vec<Range<usize>> {
+    let Some(syn::Stmt::Expr(expr, semi)) = block.stmts.last() else {
+        return Vec::new();
+    };
+    let mut edits = Vec::new();
+    let mut tail = expr;
+    if let syn::Expr::Return(ret) = tail {
+        let Some(value) = ret.expr.as_deref().filter(|_| ret.attrs.is_empty()) else {
+            return edits;
+        };
+        let keyword = ret.return_token.span.byte_range();
+        let rest = &source[keyword.end..];
+        edits.push(keyword.start..source.len() - rest.trim_start_matches([' ', '\t']).len());
+        if let Some(token) = semi {
+            edits.push(token.span.byte_range());
+        }
+        tail = value;
+    } else if semi.is_some() {
+        return edits;
+    }
+    while let syn::Expr::Paren(paren) = tail {
+        if !paren.attrs.is_empty() {
+            return Vec::new();
+        }
+        edits.push(paren.paren_token.span.open().byte_range());
+        edits.push(paren.paren_token.span.close().byte_range());
+        tail = &paren.expr;
+    }
+    match tail {
+        syn::Expr::Lit(lit) if lit.attrs.is_empty() && matches!(lit.lit, syn::Lit::Int(_)) => edits,
+        syn::Expr::Path(path)
+            if path.attrs.is_empty() && path.qself.is_none() && path.path.get_ident().is_some() =>
+        {
+            edits
+        }
+        _ => Vec::new(),
+    }
+}
+
 struct CoreAnalysis {
     traits: TraitUses,
     changes: Vec<(Range<usize>, String)>,
@@ -2338,7 +2391,8 @@ fn analyze_source(
     let mut saw_nested_cfg = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
-    let closure_inner_attrs = closure_inner_attribute_offsets(source);
+    // Only a non-leading inner attribute can require closure disambiguation.
+    let mut closure_inner_attrs = None;
     let mut expressions = ExpressionAttributes::default();
     let mut check_attributes = false;
     let mut previous = "";
@@ -2409,7 +2463,13 @@ fn analyze_source(
                         if inner && !leading {
                             check_attributes = true;
                             if let Some(open) = last_open
-                                && (plain_body || closure_inner_attrs.binary_search(&start).is_ok())
+                                && (plain_body
+                                    || closure_inner_attrs
+                                        .get_or_insert_with(|| {
+                                            closure_inner_attribute_offsets(source)
+                                        })
+                                        .binary_search(&start)
+                                        .is_ok())
                             {
                                 expressions.masked.push((open, start));
                                 mask_lazy(&mut masked, source, range.clone());
@@ -2847,7 +2907,7 @@ fn analyze_source(
         ty_range: Range<usize>,
         open_end: usize,
         close_start: usize,
-        literal_tail_return: Option<(Range<usize>, Range<usize>)>,
+        tail_edits: Vec<Range<usize>>,
         sig_eligible: bool,
         has_clause: bool,
     }
@@ -2905,7 +2965,7 @@ fn analyze_source(
                 while !input.is_empty() {
                     // Only contracts and main-return lowering need item byte ranges.
                     // Resolving spans builds a character-to-byte map for Unicode files.
-                    let need_range = cfg!(target_arch = "wasm32") || has_clauses || entry;
+                    let need_range = has_clauses || check_main_ref;
                     let item_start = if need_range {
                         input.span().byte_range().start
                     } else {
@@ -2925,6 +2985,7 @@ fn analyze_source(
                             source,
                             &mut lines,
                             is_rt,
+                            saw_nested_cfg,
                             false,
                             &mut scope,
                             std::slice::from_ref(&item),
@@ -2965,24 +3026,12 @@ fn analyze_source(
                             let has_clause = clauses.iter().any(|c| {
                                 ty_range.end <= c.range.start && c.range.end <= open_start
                             });
-                            let literal_tail_return = match f.block.stmts.last() {
-                                Some(syn::Stmt::Expr(syn::Expr::Return(ret), Some(semi)))
-                                    if ret.attrs.is_empty()
-                                        && matches!(ret.expr.as_deref(), Some(syn::Expr::Lit(lit)) if lit.attrs.is_empty() && matches!(lit.lit, syn::Lit::Int(_))) =>
-                                {
-                                    Some((
-                                        ret.return_token.span.byte_range(),
-                                        semi.span.byte_range(),
-                                    ))
-                                }
-                                _ => None,
-                            };
                             tmp_main_cands.push(MainRetCandidate {
                                 item_range: item_start..item_end,
                                 ty_range,
                                 open_end: f.block.brace_token.span.open().byte_range().end,
                                 close_start: f.block.brace_token.span.close().byte_range().start,
-                                literal_tail_return,
+                                tail_edits: numeric_tail_edits(source, &f.block),
                                 sig_eligible,
                                 has_clause,
                             });
@@ -3186,7 +3235,8 @@ fn analyze_source(
             }
             Err(error) => {
                 // Preserve the token-based diagnostic for incomplete dialect input.
-                expressions.closures = closure_inner_attrs;
+                expressions.closures =
+                    closure_inner_attrs.unwrap_or_else(|| closure_inner_attribute_offsets(source));
                 parse_err = Some((error.span().byte_range().start, error.to_string()));
                 if source.contains("cfg") {
                     let (recovered, complete) = recover_module_cfgs(
@@ -3338,16 +3388,8 @@ fn analyze_source(
                     cand.close_start..cand.close_start,
                     format!("}}\n    ::std::process::ExitCode::from({helper}())\n"),
                 ));
-                // A literal has no temporaries whose drop order could change.
-                // Keep early returns inside the helper and preserve comments.
-                if let Some((keyword, semicolon)) = cand.literal_tail_return {
-                    let end = keyword.end;
-                    let space = source.as_bytes()[end..]
-                        .iter()
-                        .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
-                        .count();
-                    changes.push((keyword.start..end + space, String::new()));
-                    changes.push((semicolon, String::new()));
+                for range in cand.tail_edits {
+                    changes.push((range, String::new()));
                 }
                 edited_item_ranges.push(cand.item_range);
                 findings.push(finding(
@@ -3483,6 +3525,19 @@ fn finish_conversion(source: &str, mut analysis: CoreAnalysis, allow_parallel: b
         analysis.lines.as_ref(),
         &mut analysis.edited_item_ranges,
     );
+    // edit sorted the changes. Keep module anchors aligned across dialect,
+    // contract and numeric-main edits without parsing the generated file again.
+    if !unchanged_source {
+        remap_ordered(
+            &analysis.changes,
+            analysis.module_refs.iter_mut().filter_map(|m| match m {
+                ModuleRef::Standard { declaration, .. } if declaration.start < declaration.end => {
+                    Some(declaration)
+                }
+                _ => None,
+            }),
+        );
+    }
     if !analysis.edited_item_ranges.is_empty()
         && let Some(error) = verify_items(&rust, &analysis.edited_item_ranges, allow_parallel)
     {
@@ -3841,6 +3896,7 @@ fn collect_modules(
     source: &str,
     lines: &mut LazyLines,
     is_rt: bool,
+    scan_nested_cfg: bool,
     parent_cfg_gated: bool,
     scope: &mut crate::project::ModuleScope,
     items: &[syn::Item],
@@ -3853,7 +3909,7 @@ fn collect_modules(
 ) {
     for item in items {
         let syn::Item::Mod(module) = item else {
-            if source.contains("cfg") {
+            if scan_nested_cfg {
                 validate_nested_module_cfgs(source, lines, std::slice::from_ref(item), findings);
             }
             continue;
@@ -3964,7 +4020,7 @@ fn collect_modules(
                 Some("Remove the duplicate declaration, rename one module, or use mutually exclusive `#[cfg]` conditions.".into()),
             ));
             if let Some((_, items)) = &module.content
-                && source.contains("cfg")
+                && scan_nested_cfg
             {
                 validate_nested_module_cfgs(source, lines, items, findings);
             }
@@ -4008,9 +4064,28 @@ fn collect_modules(
                             display_path: inline.clone(),
                             cfg_gated,
                         });
-                    } else if !cfg_gated {
-                        modules.push((mod_line, inline.clone()));
+                    } else if !cfg_gated
+                        || (!fs_name.is_ascii() && !parent_cfg_gated && guard.may_hold())
+                    {
+                        if !cfg_gated {
+                            modules.push((mod_line, inline.clone()));
+                        }
+                        let declaration = if fs_name.is_ascii() {
+                            0..0
+                        } else {
+                            let first = module.attrs.first().map_or(
+                                match &module.vis {
+                                    syn::Visibility::Inherited => module.mod_token.span,
+                                    syn::Visibility::Public(token) => token.span,
+                                    syn::Visibility::Restricted(vis) => vis.pub_token.span,
+                                },
+                                |attr| attr.pound_token.span,
+                            );
+                            position(first)..module.semi.as_ref().unwrap().span.byte_range().end
+                        };
                         module_refs.push(ModuleRef::Standard {
+                            declaration,
+                            cfg_gated: cfg_gated && guard != crate::project::CfgExpr::Const(true),
                             line: mod_line,
                             col: mod_col,
                             steps: steps.clone(),
@@ -4052,6 +4127,7 @@ fn collect_modules(
                     source,
                     lines,
                     is_rt,
+                    scan_nested_cfg,
                     child_cfg_gated,
                     &mut crate::project::ModuleScope::under(guard),
                     nested_items,
@@ -4073,113 +4149,32 @@ fn collect_modules(
 /// so `rustc` (E0754) can load them without manual edits.
 pub(crate) fn insert_mod_path_attrs(
     rust: &str,
-    targets: &[(Vec<String>, String, usize)],
+    targets: Vec<(Range<usize>, String, usize)>,
     output_lines: &mut Vec<usize>,
     findings: &mut [Finding],
 ) -> Result<String, String> {
-    let masked = mask_shebang(rust);
-    let parse_input = masked.as_deref().unwrap_or(rust);
-    let mut insertions = Vec::new();
-    let mut edited_item_ranges = Vec::new();
-
-    fn visit_items(
-        rust: &str,
-        items: &[syn::Item],
-        inline: &mut Vec<String>,
-        targets: &[(Vec<String>, String, usize)],
-        insertions: &mut Vec<(usize, usize, String)>,
-    ) {
-        for item in items {
-            let syn::Item::Mod(module) = item else {
-                continue;
-            };
-            inline.push(module.ident.to_string());
-            match &module.content {
-                None => {
-                    if let Some((_, rel_path, finding)) =
-                        targets.iter().find(|(p, _, _)| p == inline)
-                    {
-                        let insert_at = module
-                            .attrs
-                            .first()
-                            .map(|a| a.pound_token.span.byte_range().start)
-                            .unwrap_or_else(|| match &module.vis {
-                                syn::Visibility::Inherited => {
-                                    module.mod_token.span.byte_range().start
-                                }
-                                syn::Visibility::Public(pub_token) => {
-                                    pub_token.span.byte_range().start
-                                }
-                                syn::Visibility::Restricted(restricted) => {
-                                    restricted.pub_token.span.byte_range().start
-                                }
-                            });
-                        let line_start = rust[..insert_at].rfind('\n').map_or(0, |idx| idx + 1);
-                        let prefix = &rust[line_start..insert_at];
-                        let escaped = rel_path.replace('\\', "\\\\").replace('"', "\\\"");
-                        let replacement = if prefix.chars().all(|c| c == ' ' || c == '\t') {
-                            format!(
-                                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */\n{prefix}#[path = \"{escaped}\"]\n{prefix}"
-                            )
-                        } else {
-                            format!(
-                                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */ #[path = \"{escaped}\"] "
-                            )
-                        };
-                        insertions.push((insert_at, *finding, replacement));
-                    }
-                }
-                Some((_, nested)) => {
-                    visit_items(rust, nested, inline, targets, insertions);
-                }
-            }
-            inline.pop();
-        }
-    }
-
-    let mut inline_buf = Vec::new();
-    let parse_res = syn::parse::Parser::parse_str(
-        |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
-            let _ = input.call(syn::Attribute::parse_inner)?;
-            while !input.is_empty() {
-                let item_start = input.span().byte_range().start;
-                let item: syn::Item = input.parse()?;
-                let item_end = if input.is_empty() {
-                    parse_input.len()
-                } else {
-                    input.span().byte_range().start
-                };
-                if matches!(item, syn::Item::Mod(_)) {
-                    let before = insertions.len();
-                    visit_items(
-                        rust,
-                        std::slice::from_ref(&item),
-                        &mut inline_buf,
-                        targets,
-                        &mut insertions,
-                    );
-                    if insertions.len() > before {
-                        edited_item_ranges.push(item_start..item_end);
-                    }
-                }
-            }
-            Ok(())
-        },
-        parse_input,
-    )
-    .map_err(|e| e.to_string());
-    proc_macro2::extra::invalidate_current_thread_spans();
-    parse_res?;
-
-    sort_by_stable(&mut insertions, |a, b| a.0.cmp(&b.0));
     let index = LineIndex::new(rust);
     let mut added = 0;
-    let mut changes = Vec::with_capacity(insertions.len());
-    for (offset, finding, replacement) in insertions {
-        // The path diagnostic points to the new comment, before the declaration.
-        findings[finding].output_line = Some(index.line_at(offset) + added);
+    let mut changes = Vec::with_capacity(targets.len());
+    let mut edited_item_ranges = Vec::with_capacity(targets.len());
+    for (declaration, rel_path, finding) in targets {
+        let offset = declaration.start;
+        let line = index.line_at(offset);
+        let prefix = &rust[index.starts[line - 1]..offset];
+        let escaped = rel_path.replace('\\', "\\\\").replace('"', "\\\"");
+        let replacement = if prefix.chars().all(|c| c == ' ' || c == '\t') {
+            format!(
+                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */\n{prefix}#[path = \"{escaped}\"]\n{prefix}"
+            )
+        } else {
+            format!(
+                "/* UnRattle: added #[path] for non-ASCII module name (rustc E0754). */ #[path = \"{escaped}\"] "
+            )
+        };
+        findings[finding].output_line = Some(line + added);
         added += replacement.matches('\n').count();
         changes.push((offset..offset, replacement));
+        edited_item_ranges.push(declaration);
     }
     let updated = edit(
         rust,
@@ -4188,15 +4183,9 @@ pub(crate) fn insert_mod_path_attrs(
         Some(&index),
         &mut edited_item_ranges,
     );
-    let mut verify_res = Ok(());
-    for range in &edited_item_ranges {
-        if let Err(e) = syn::parse_str::<syn::Item>(&updated[range.clone()]) {
-            verify_res = Err(e.to_string());
-            break;
-        }
+    if let Some(error) = verify_items(&updated, &edited_item_ranges, false) {
+        return Err(error);
     }
-    proc_macro2::extra::invalidate_current_thread_spans();
-    verify_res?;
     Ok(updated)
 }
 
@@ -4227,6 +4216,7 @@ pub(crate) fn extract_rs_module_refs(source: &str) -> Vec<ModuleRef> {
                     collect_modules(
                         source,
                         &mut lines,
+                        false,
                         false,
                         false,
                         &mut crate::project::ModuleScope::default(),
@@ -4490,12 +4480,9 @@ fn check_clause(
     {
         return None;
     }
-    let [name, "≡", decimal]: [&str; 3] = clause
-        .proposition
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .try_into()
-        .ok()?
+    let mut terms = clause.proposition.split_whitespace();
+    let (Some(name), Some("≡"), Some(decimal), None) =
+        (terms.next(), terms.next(), terms.next(), terms.next())
     else {
         return None;
     };
@@ -6052,9 +6039,13 @@ mod tests {
                 suggestion: None,
                 output_line: None,
             }];
+            let refs = convert(rust, false, true, Mode::Strict).module_refs;
+            let [ModuleRef::Standard { declaration, .. }] = refs.as_slice() else {
+                panic!("{label}: {refs:?}");
+            };
             let updated = insert_mod_path_attrs(
                 rust,
-                &[(vec!["数学".into()], "数学.rs".into(), 0)],
+                vec![(declaration.clone(), "数学.rs".into(), 0)],
                 &mut out_lines,
                 &mut findings,
             )
