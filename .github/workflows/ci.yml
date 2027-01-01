@@ -23,6 +23,7 @@ jobs:
       - name: Validate release workflow, checksum merge, and package size sync
         run: |
           python3 scripts/check-release-workflow.py
+          bash scripts/test-pages-release.sh
           python3 scripts/sync-release-sizes.py --check
           python3 scripts/sync-release-sizes.py --self-test
           python3 scripts/merge-sha256sums.py --self-test

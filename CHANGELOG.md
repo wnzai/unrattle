@@ -10,6 +10,15 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.32] - 2027-01-02
+
+### Fixed
+
+- Deploy the Playground to both hosts only from the latest stable release commit.
+- Resolve nested crate references in typed and raw paths (#125).
+- Stop interrupted downloads promptly and recover abandoned conversions (#124, #126, #127).
+- Name each contract clause once in strict diagnostics and point users to Cargo errors and MIGRATION.md after a failed check or run.
+
 ## [0.6.31] - 2027-01-01
 
 ### Fixed
