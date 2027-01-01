@@ -3794,3 +3794,161 @@ fn signals_during_staging_cancel_normally_and_allow_retry() {
     success(migrate(&input, &out, None));
     assert!(out.join("src/m1999.rs").is_file());
 }
+
+#[cfg(unix)]
+#[test]
+fn stalled_github_downloads_cancel_and_reap_every_curl() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    for (phase, suffix, requests) in [
+        ("metadata", "", 1),
+        ("zip", "", 2),
+        ("tree", "/tree/main/src", 9),
+        ("blob", "/blob/main/main.rt", 1),
+    ] {
+        let temp = Scratch::new();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let shim = temp.0.join("curl");
+        // Preserve the real curl process, arguments and pipes, replacing only
+        // the destination and protocol. exec keeps the recorded PID.
+        fs::write(
+            &shim,
+            r#"#!/bin/sh
+echo "$$" >> pids
+for arg do
+    shift
+    case "$arg" in
+        =https) arg='=http' ;;
+        https://*) arg="http://$MOCK_ADDR/${arg#https://}" ;;
+    esac
+    set -- "$@" "$arg"
+done
+PATH="$ORIGINAL_PATH" exec curl "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .current_dir(&temp.0)
+            .env("ORIGINAL_PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", &temp.0)
+            .env("TMPDIR", &temp.0)
+            .env("NO_PROXY", "*")
+            .env("no_proxy", "*")
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("GH_TOKEN")
+            .env_remove("UNRATTLE_OFFLINE")
+            .env("MOCK_ADDR", listener.local_addr().unwrap().to_string())
+            .args([
+                "convert",
+                &format!("https://github.com/o/r{suffix}"),
+                "--out",
+                "out",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stalled = Vec::new();
+        let start = Instant::now();
+        // Once multiple raw requests are stalled, wait for the rest of the
+        // worker pool to spawn. TCP connections may still be queued by the OS.
+        let connections = if phase == "tree" { 3 } else { requests };
+        for n in 0..connections {
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            start.elapsed() < Duration::from_secs(10),
+                            "{phase} request {n}"
+                        );
+                        assert!(child.try_wait().unwrap().is_none(), "{phase} request {n}");
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buf = [0; 4096];
+            assert!(socket.read(&mut buf).unwrap() > 0);
+            if n == 0 && requests > 1 {
+                let body = if phase == "zip" {
+                    r#"{"size":123}"#.to_owned()
+                } else {
+                    let files = (0..40)
+                        .map(|i| {
+                            format!(
+                                r#"{{"path":"m{i}.rt","type":"blob","mode":"100644","size":30}}"#
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(r#"{{"truncated":false,"tree":[{files}]}}"#)
+                };
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            } else {
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\npartial")
+                    .unwrap();
+                stalled.push(socket);
+            }
+        }
+        while fs::read_to_string(temp.0.join("pids"))
+            .unwrap()
+            .lines()
+            .count()
+            < requests
+        {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let sent = Instant::now();
+        // SAFETY: only signal our unreaped CLI child, never the curl processes.
+        assert_eq!(
+            unsafe { kill(child.id() as i32, if phase == "metadata" { 2 } else { 15 }) },
+            0
+        );
+        while child.try_wait().unwrap().is_none() {
+            if sent.elapsed() >= Duration::from_secs(2) {
+                drop(stalled);
+                drop(listener);
+                let _ = child.wait();
+                panic!("{phase} cancellation timed out");
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let elapsed = sent.elapsed();
+        eprintln!("{phase} cancellation: {elapsed:?}");
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(130), "{phase}: {result:?}");
+        assert!(elapsed < Duration::from_secs(2));
+        assert!(result.stdout.is_empty());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains("已取消，未写入 out") && !stderr.contains("# UnRattle migration"));
+        let pids = fs::read_to_string(temp.0.join("pids")).unwrap();
+        assert_eq!(pids.lines().count(), requests);
+        for pid in pids.lines() {
+            let pid = pid.parse::<i32>().unwrap();
+            // SAFETY: signal zero only probes a PID recorded by our shim.
+            assert_eq!(unsafe { kill(pid, 0) }, -1, "curl {pid} survived {phase}");
+        }
+        assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 2, "{phase}");
+    }
+}

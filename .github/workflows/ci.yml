@@ -173,3 +173,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo build --locked --offline --release
       - run: cargo test --lib --locked --offline
+      - name: Exercise Windows CLI and binary tests
+        if: runner.os == 'Windows'
+        run: cargo test --bin unrattle --test cli --locked --offline
