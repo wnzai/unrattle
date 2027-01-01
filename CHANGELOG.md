@@ -15,8 +15,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 ### Fixed
 
 - Deploy the Playground to both hosts only from the latest stable release commit.
-- Resolve nested crate references in typed and raw paths (#125).
-- Stop interrupted downloads promptly and recover abandoned conversions (#124, #126, #127).
+- Press Ctrl-C or send SIGTERM to stop a conversion, even during a stalled download. UnRattle removes the temporary project and exits with code 130. A second signal forces an immediate exit and stops curl. The next run clears abandoned staging directories, ZIP files and response headers (#124, #126, #127).
+- UnRattle now scans nested crate references once and recognizes paths in type annotations and paths with raw identifiers such as `r#type` (#125).
 - Name each contract clause once in strict diagnostics and point users to Cargo errors and MIGRATION.md after a failed check or run.
 
 ## [0.6.31] - 2027-01-01
