@@ -96,6 +96,7 @@ mod platform {
         fn ExitProcess(code: u32) -> !;
         fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, add: i32) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
         fn CloseHandle(handle: *mut c_void) -> i32;
     }
 
@@ -125,14 +126,19 @@ mod platform {
     }
 
     pub fn definitely_dead(pid: u32) -> bool {
-        // SAFETY: request PROCESS_QUERY_LIMITED_INFORMATION, closing any valid
-        // handle once. Only ERROR_INVALID_PARAMETER indicates an absent PID.
-        let handle = unsafe { OpenProcess(0x1000, 0, pid) };
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const WAIT_OBJECT_0: u32 = 0;
+        // SAFETY: request only synchronization rights. An absent PID yields
+        // ERROR_INVALID_PARAMETER. Access denied remains inconclusive.
+        let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
             return io::Error::last_os_error().raw_os_error() == Some(87);
         }
+        // An exited process can still be opened while another handle exists.
+        // SAFETY: this handle stays valid throughout the nonblocking wait.
+        let result = unsafe { WaitForSingleObject(handle, 0) };
         unsafe { CloseHandle(handle) };
-        false
+        result == WAIT_OBJECT_0
     }
 }
 
@@ -162,6 +168,7 @@ mod tests {
             .unwrap();
         let pid = child.id();
         assert!(child.wait().unwrap().success());
+        assert!(definitely_dead(pid));
         drop(child);
         assert!(definitely_dead(pid));
     }

@@ -175,4 +175,4 @@ jobs:
       - run: cargo test --lib --locked --offline
       - name: Exercise Windows CLI and binary tests
         if: runner.os == 'Windows'
-        run: cargo test --bin unrattle --test cli --locked --offline
+        run: cargo test --bin unrattle --test cli --no-fail-fast --locked --offline
