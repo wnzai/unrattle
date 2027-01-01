@@ -3708,6 +3708,9 @@ fn retry_removes_only_recognizable_dead_stages() {
     let similar = stage(&format!("{dead}-0.bak"));
     let unrelated = stage(&format!("{dead}-2"));
     let regular = stage(&format!("{dead}-3"));
+    let src_only = stage(&format!("{dead}-6"));
+    fs::create_dir_all(src_only.join("src")).unwrap();
+    fs::write(src_only.join("src/main.rs"), "keep").unwrap();
     let invalid = stage(&format!("{dead}-100"));
     let padded = stage(&format!("0{dead}-4"));
     for path in [&old, &live, &similar, &invalid, &padded] {
@@ -3736,6 +3739,7 @@ fn retry_removes_only_recognizable_dead_stages() {
         assert!(path.join("MIGRATION.md").exists());
     }
     assert!(unrelated.join("keep").exists() && regular.is_file());
+    assert!(src_only.join("src/main.rs").is_file());
     #[cfg(unix)]
     assert!(link.is_symlink());
     assert!(!out.join(".unrattle-stage").exists());
@@ -3791,6 +3795,39 @@ fn signals_during_staging_cancel_normally_and_allow_retry() {
         );
         assert!(!out.exists() && !stage.exists());
     }
+    for delay in [0, 5, 10, 50] {
+        let mut recovered = 0;
+        for attempt in 0..10 {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+                .current_dir(&temp.0)
+                .args(["convert", "big", "--out", "out"])
+                .stderr(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let pid = child.id() as i32;
+            let stage = temp.0.join(format!(".unrattle-{pid}-0"));
+            let start = Instant::now();
+            while !stage.join("src/m1200.rs").exists() {
+                assert!(child.try_wait().unwrap().is_none(), "missed staging window");
+                assert!(start.elapsed() < Duration::from_secs(60));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // SAFETY: the child PID cannot be reused until we reap it. The
+            // first cancellation may already be complete by the second call.
+            assert_eq!(unsafe { kill(pid, 2) }, 0);
+            std::thread::sleep(Duration::from_millis(delay));
+            unsafe { kill(pid, 15) };
+            let result = child.wait_with_output().unwrap();
+            assert_eq!(result.status.code(), Some(130), "{result:?}");
+            assert!(!out.exists());
+            recovered += usize::from(stage.exists());
+            let retry = temp.0.join(format!("retry-{delay}-{attempt}"));
+            success(migrate(&fixture("contracts.rt"), &retry, Some("--audit")));
+            assert!(!stage.exists(), "unrecoverable stage after {delay}ms");
+        }
+        eprintln!("{delay}ms: 10 cancellations, {recovered} stages recovered on retry");
+    }
     success(migrate(&input, &out, None));
     assert!(out.join("src/m1999.rs").is_file());
 }
@@ -3807,11 +3844,13 @@ fn stalled_github_downloads_cancel_and_reap_every_curl() {
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
-    for (phase, suffix, requests) in [
-        ("metadata", "", 1),
-        ("zip", "", 2),
-        ("tree", "/tree/main/src", 9),
-        ("blob", "/blob/main/main.rt", 1),
+    for (phase, suffix, requests, twice) in [
+        ("metadata", "", 1, false),
+        ("zip", "", 2, false),
+        ("tree", "/tree/main/src", 9, false),
+        ("blob", "/blob/main/main.rt", 1, false),
+        ("zip", "", 2, true),
+        ("tree", "/tree/main/src", 9, true),
     ] {
         let temp = Scratch::new();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3925,6 +3964,10 @@ PATH="$ORIGINAL_PATH" exec curl "$@"
             unsafe { kill(child.id() as i32, if phase == "metadata" { 2 } else { 15 }) },
             0
         );
+        if twice {
+            // SAFETY: second, distinct signal to the same unreaped child.
+            unsafe { kill(child.id() as i32, 2) };
+        }
         while child.try_wait().unwrap().is_none() {
             if sent.elapsed() >= Duration::from_secs(2) {
                 drop(stalled);
@@ -3935,20 +3978,83 @@ PATH="$ORIGINAL_PATH" exec curl "$@"
             std::thread::sleep(Duration::from_millis(2));
         }
         let elapsed = sent.elapsed();
-        eprintln!("{phase} cancellation: {elapsed:?}");
+        eprintln!("{phase} cancellation (twice={twice}): {elapsed:?}");
         let result = child.wait_with_output().unwrap();
         assert_eq!(result.status.code(), Some(130), "{phase}: {result:?}");
         assert!(elapsed < Duration::from_secs(2));
         assert!(result.stdout.is_empty());
         let stderr = String::from_utf8(result.stderr).unwrap();
-        assert!(stderr.contains("已取消，未写入 out") && !stderr.contains("# UnRattle migration"));
+        assert!(
+            (twice || stderr.contains("已取消，未写入 out"))
+                && !stderr.contains("# UnRattle migration")
+        );
         let pids = fs::read_to_string(temp.0.join("pids")).unwrap();
         assert_eq!(pids.lines().count(), requests);
         for pid in pids.lines() {
             let pid = pid.parse::<i32>().unwrap();
             // SAFETY: signal zero only probes a PID recorded by our shim.
-            assert_eq!(unsafe { kill(pid, 0) }, -1, "curl {pid} survived {phase}");
+            while unsafe { kill(pid, 0) } == 0 {
+                assert!(
+                    sent.elapsed() < Duration::from_secs(1),
+                    "curl {pid} survived {phase}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 2, "{phase}");
     }
+}
+
+#[test]
+fn retry_recovers_only_dead_download_files_in_temp_dir() {
+    let temp = Scratch::new();
+    let downloads = temp.0.join("downloads");
+    fs::create_dir(&downloads).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_unrattle"))
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let dead = child.id();
+    assert!(child.wait().unwrap().success());
+    drop(child);
+    let zip = downloads.join(format!("unrattle-gh-{dead}-0.zip"));
+    let hdr = downloads.join(format!("unrattle-hdr-{dead}-1.txt"));
+    let keep = [
+        format!("unrattle-gh-{}-0.zip", std::process::id()),
+        format!("unrattle-gh-{dead}-0.zip.bak"),
+        format!("unrattle-hdr-{dead}-01.txt"),
+        format!("unrattle-gh-0{dead}-2.zip"),
+        format!("unrattle-gh-{dead}-0.txt"),
+    ];
+    for name in &keep {
+        fs::write(downloads.join(name), "keep").unwrap();
+    }
+    fs::write(&zip, "partial").unwrap();
+    fs::write(&hdr, "headers").unwrap();
+    let dir = downloads.join(format!("unrattle-gh-{dead}-3.zip"));
+    fs::create_dir(&dir).unwrap();
+    #[cfg(unix)]
+    let link = downloads.join(format!("unrattle-gh-{dead}-4.zip"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(downloads.join(&keep[0]), &link).unwrap();
+    success(
+        Command::new(env!("CARGO_BIN_EXE_unrattle"))
+            .env("TMPDIR", &downloads)
+            .env("TMP", &downloads)
+            .env("TEMP", &downloads)
+            .arg("convert")
+            .arg(fixture("contracts.rt"))
+            .arg("--audit")
+            .arg("--out")
+            .arg(temp.0.join("out"))
+            .output()
+            .unwrap(),
+    );
+    assert!(!zip.exists() && !hdr.exists() && dir.is_dir());
+    for name in keep {
+        assert!(downloads.join(name).is_file());
+    }
+    #[cfg(unix)]
+    assert!(link.is_symlink());
 }

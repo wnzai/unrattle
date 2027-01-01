@@ -16,7 +16,7 @@ const ARCHIVE_LIMIT: u64 = 256 * 1024 * 1024; // 256 MiB for codeload repo ZIPs
 const TREE_JSON_LIMIT: u64 = 16 * 1024 * 1024; // 16 MiB max for Git Trees API JSON
 const TREE_MAX_FILES: usize = 500;
 const TREE_MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB combined raw file downloads
-const TREE_CONCURRENCY: usize = 8;
+pub(crate) const TREE_CONCURRENCY: usize = 8;
 const SYMLINK_LIMIT: u64 = 4096;
 const REPO_META_LIMIT: u64 = 1_048_576;
 const HEADER_OVERHEAD: u64 = 65_536;
@@ -352,16 +352,57 @@ fn format_network_failure(prefix: &str, url: &str, detail: &str) -> String {
     format!("{base}. {NETWORK_NEXT_STEP}")
 }
 
-// A terminal interrupt may also have stopped curl. Always reap it, including
-// when the signal was delivered only to this process by an IDE.
-fn poll_curl(child: &mut Child) -> io::Result<Option<ExitStatus>> {
-    match interrupt::check().and_then(|()| child.try_wait()) {
-        Ok(status) => Ok(status),
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(error)
+struct Curl {
+    child: Child,
+    slot: Option<&'static AtomicUsize>,
+}
+
+impl Curl {
+    fn spawn(cmd: &mut Command) -> io::Result<Self> {
+        interrupt::updating(|| {
+            interrupt::check()?;
+            let mut child = cmd.spawn()?;
+            let Some(slot) = interrupt::register(&child) else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(io::Error::other("too many concurrent curl requests"));
+            };
+            Ok(Self {
+                child,
+                slot: Some(slot),
+            })
+        })
+    }
+
+    fn poll(&mut self) -> io::Result<Option<ExitStatus>> {
+        let result = interrupt::updating(|| {
+            interrupt::check()?;
+            let status = self.child.try_wait()?;
+            if status.is_some() {
+                self.slot.take().unwrap().store(0, Ordering::Relaxed);
+            }
+            Ok(status)
+        });
+        if result.is_err() {
+            // Close the writer before scoped readers join.
+            self.stop();
         }
+        result
+    }
+
+    fn stop(&mut self) {
+        let Some(slot) = self.slot.take() else { return };
+        interrupt::updating(|| {
+            let _ = self.child.kill();
+            slot.store(0, Ordering::Relaxed);
+        });
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Curl {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -404,8 +445,8 @@ pub(crate) fn http_get_with_timeouts(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    interrupt::check().map_err(fail)?;
-    let mut child = cmd.spawn().map_err(fail)?;
+    let mut curl = Curl::spawn(&mut cmd).map_err(fail)?;
+    let child = &mut curl.child;
     if !config.is_empty()
         && let Some(mut stdin) = child.stdin.take()
     {
@@ -428,7 +469,7 @@ pub(crate) fn http_get_with_timeouts(
             let _ = stderr.read_to_end(&mut err_buf);
         });
         let status = loop {
-            if let Some(status) = poll_curl(&mut child)? {
+            if let Some(status) = curl.poll()? {
                 break status;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1022,6 +1063,8 @@ fn fetch_raw_batch(
 
 pub struct TempArchive {
     path: PathBuf,
+    #[cfg(unix)]
+    _registered: interrupt::DownloadPath,
 }
 
 impl TempArchive {
@@ -1045,6 +1088,46 @@ struct TempFileGuard(PathBuf);
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn download_pid(name: &str) -> Option<u32> {
+    for (prefix, ext) in [("unrattle-gh-", ".zip"), ("unrattle-hdr-", ".txt")] {
+        if let Some(rest) = name.strip_prefix(prefix) {
+            let (pid, index) = rest.strip_suffix(ext)?.split_once('-')?;
+            let pid = pid.parse::<u32>().ok()?;
+            let index = index.parse::<usize>().ok()?;
+            return (pid > 0 && name == format!("{prefix}{pid}-{index}{ext}")).then_some(pid);
+        }
+    }
+    None
+}
+
+pub fn clean_stale_downloads(input: &Path, out: &Path) {
+    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(download_pid) else {
+            continue;
+        };
+        if !entry.file_type().is_ok_and(|ty| ty.is_file()) || !interrupt::definitely_dead(pid) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(candidate) = fs::canonicalize(&path) else {
+            continue;
+        };
+        if fs::canonicalize(input).is_ok_and(|src| candidate.starts_with(src))
+            || fs::canonicalize(out).is_ok_and(|dest| candidate.starts_with(dest))
+        {
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => eprintln!("已清理过期下载文件 {}", path.display()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("无法清理下载文件 {}: {e}", path.display()),
+        }
     }
 }
 
@@ -1215,45 +1298,52 @@ where
     F: FnMut(&str, bool),
 {
     let path = unique_temp_file("unrattle-gh", "zip")?;
-    let archive = TempArchive { path };
+    let archive = TempArchive {
+        #[cfg(unix)]
+        _registered: interrupt::DownloadPath::new(0, &path).map_err(|e| Failure(e.to_string()))?,
+        path,
+    };
     let hdr_guard = TempFileGuard(unique_temp_file("unrattle-hdr", "txt")?);
+    #[cfg(unix)]
+    let _header =
+        interrupt::DownloadPath::new(1, &hdr_guard.0).map_err(|e| Failure(e.to_string()))?;
     let fail = |e: io::Error| Failure(format!("GitHub archive download requires curl: {e}"));
     let max_str = max_bytes.to_string();
 
-    interrupt::check().map_err(fail)?;
-    let mut child = Command::new("curl")
-        .args([
-            "--disable",
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--globoff",
-            "--proto",
-            protocol,
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "300",
-            "--max-filesize",
-            &max_str,
-            "--write-out",
-            "%{http_code}",
-            "--dump-header",
-        ])
-        .arg(&hdr_guard.0)
-        .arg("--output")
-        .arg(archive.path())
-        .args(["--url", url])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(fail)?;
+    let mut curl = Curl::spawn(
+        Command::new("curl")
+            .args([
+                "--disable",
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--globoff",
+                "--proto",
+                protocol,
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "300",
+                "--max-filesize",
+                &max_str,
+                "--write-out",
+                "%{http_code}",
+                "--dump-header",
+            ])
+            .arg(&hdr_guard.0)
+            .arg("--output")
+            .arg(archive.path())
+            .args(["--url", url])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(fail)?;
 
     let mut content_length: Option<u64> = None;
     let mut showed_inline = false;
     let status = loop {
-        match poll_curl(&mut child).map_err(fail)? {
+        match curl.poll().map_err(fail)? {
             Some(s) => break s,
             None => {
                 if content_length.is_none() {
@@ -1270,6 +1360,7 @@ where
         }
     };
 
+    let child = &mut curl.child;
     let mut out_buf = Vec::new();
     let _ = child.stdout.take().unwrap().read_to_end(&mut out_buf);
     let mut err_buf = Vec::new();

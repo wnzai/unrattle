@@ -1222,8 +1222,38 @@ fn stage_contents(path: &Path) -> bool {
     }) && has_stage_signature(&path.join("MIGRATION.md"), b"# UnRattle migration\n")
 }
 
+// Keep the ownership proof until all other entries are gone. A second
+// interrupt can stop a recursive deletion at any point, including on retry.
+fn remove_stage(path: &Path) -> io::Result<()> {
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    let last = if path.join(STAGE_MARKER).is_file() {
+        STAGE_MARKER
+    } else {
+        "MIGRATION.md" // pre-marker projects
+    };
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_name() == last {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    match fs::remove_file(path.join(last)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fs::remove_dir(path)
+}
+
 fn prepare_conversion(input: &Path, out: &Path) -> Result<(), Failure> {
     interrupt::install(out).map_err(|e| Failure(format!("cannot handle cancellation: {e}")))?;
+    github::clean_stale_downloads(input, out);
     let parent = out
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1254,7 +1284,7 @@ fn prepare_conversion(input: &Path, out: &Path) -> Result<(), Failure> {
         {
             continue;
         }
-        match fs::remove_dir_all(&path) {
+        match remove_stage(&path) {
             Ok(()) => eprintln!("已清理过期暂存目录 {}", path.display()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => eprintln!("无法清理暂存目录 {}: {e}", path.display()),
@@ -1312,7 +1342,11 @@ impl StageDirGuard {
             stage: Some(stage),
             target: out.to_owned(),
         };
-        fs::File::create_new(guard.path().join(STAGE_MARKER))?.write_all(STAGE_SIGNATURE)?;
+        // A forced exit between creation and the signature write would
+        // otherwise leave a nonempty, unrecognizable directory.
+        interrupt::updating(|| {
+            fs::File::create_new(guard.path().join(STAGE_MARKER))?.write_all(STAGE_SIGNATURE)
+        })?;
         Ok(guard)
     }
 
@@ -1321,12 +1355,15 @@ impl StageDirGuard {
     }
 
     fn commit(mut self) -> io::Result<()> {
-        fs::remove_file(self.path().join(STAGE_MARKER))?;
         interrupt::check()?;
+        fs::remove_file(self.path().join(STAGE_MARKER))?;
         let stage = self.stage.take().expect("staging directory active");
         let res = fs::rename(&stage, &self.target);
         if let Err(err) = res {
-            let _ = fs::remove_dir_all(&stage);
+            if let Ok(mut marker) = fs::File::create_new(stage.join(STAGE_MARKER)) {
+                let _ = marker.write_all(STAGE_SIGNATURE);
+            }
+            let _ = remove_stage(&stage);
             let conflict = matches!(
                 err.kind(),
                 io::ErrorKind::AlreadyExists
@@ -1357,7 +1394,7 @@ impl StageDirGuard {
 impl Drop for StageDirGuard {
     fn drop(&mut self) {
         if let Some(stage) = self.stage.take() {
-            let _ = fs::remove_dir_all(stage);
+            let _ = remove_stage(&stage);
         }
     }
 }
