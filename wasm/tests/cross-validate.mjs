@@ -724,6 +724,9 @@ try {
       const wasmJson = bindings.migrate(files, directory, pkgName, bazel, mode);
       const result = JSON.parse(wasmJson);
       result.report = withSkippedFiles(result.report, skipped);
+      // The CLI also prints excluded report rows as actionable notices.
+      const notices = result.report.split('\n').filter(line => line.includes('[excluded]'))
+        .map(line => `Ignored ${line}. Next: use the selected source root or add a module declaration so the file is reachable.\n`).join('');
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
@@ -796,7 +799,7 @@ try {
         for (const [file, body] of expected) {
           if (!actual.includes(file) || !fs.readFileSync(path.join(out, file)).equals(Buffer.from(body))) problems.push(`${file} differs`);
         }
-      } else if (run.stderr !== `${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
+      } else if (run.stderr !== `${notices}${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
         problems.push('stderr report differs');
       }
 
