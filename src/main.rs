@@ -294,13 +294,14 @@ fn shell_quote(path: &str) -> String {
 }
 
 fn check_cargo_available() -> bool {
-    Command::new("cargo")
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    interrupt::check().is_ok()
+        && Command::new("cargo")
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
 }
 
 fn print_missing_cargo_hint(out_dir: &Path, cmd: &str, example_subcrate: Option<&str>) {
@@ -753,8 +754,10 @@ fn migrate_single_input(
     opts: ConvertOpts,
     skipped: BTreeSet<PathBuf>,
 ) -> Result<bool, Failure> {
+    interrupt::check().map_err(|e| out_io_failure(out, e))?;
     let count = skipped.len();
     let migration = migrate_with_skips(data, mode, skipped);
+    interrupt::check().map_err(|e| out_io_failure(out, e))?;
     if !opts.json && !opts.quiet {
         if count > 0 {
             let sample = migration
@@ -1730,6 +1733,7 @@ fn migrate_source_tree<S: SourceTree>(
 
             if cargo_available {
                 let target_dir = &shared_target.as_ref().unwrap().0;
+                interrupt::check().map_err(|e| out_io_failure(out, e))?;
                 let status = Command::new("cargo")
                     .args(["check", "--quiet", "--offline"])
                     .env("CARGO_TARGET_DIR", target_dir)

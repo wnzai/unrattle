@@ -48,12 +48,17 @@ mod platform {
     const ESRCH: i32 = 3;
 
     unsafe extern "C" {
+        fn _exit(status: i32) -> !;
         fn signal(sig: i32, handler: usize) -> usize;
         fn kill(pid: i32, sig: i32) -> i32;
     }
 
     extern "C" fn cancel(_: i32) {
-        CANCELLED.store(true, Ordering::Relaxed);
+        if CANCELLED.swap(true, Ordering::Relaxed) {
+            // SAFETY: _exit is async-signal-safe. A second signal explicitly
+            // skips cleanup. Abandoned stages are recovered on the next run.
+            unsafe { _exit(130) }
+        }
     }
 
     pub fn install() -> io::Result<()> {
@@ -88,15 +93,20 @@ mod platform {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
+        fn ExitProcess(code: u32) -> !;
         fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, add: i32) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
         fn CloseHandle(handle: *mut c_void) -> i32;
     }
 
     extern "system" fn cancel(event: u32) -> i32 {
         if event == 0 {
             // CTRL_C_EVENT
-            CANCELLED.store(true, Ordering::Relaxed);
+            if CANCELLED.swap(true, Ordering::Relaxed) {
+                // SAFETY: force termination of this process on repeated Ctrl-C.
+                unsafe { ExitProcess(130) }
+            }
             return 1;
         }
         0
@@ -116,14 +126,19 @@ mod platform {
     }
 
     pub fn definitely_dead(pid: u32) -> bool {
-        // SAFETY: request PROCESS_QUERY_LIMITED_INFORMATION, closing any valid
-        // handle once. Only ERROR_INVALID_PARAMETER indicates an absent PID.
-        let handle = unsafe { OpenProcess(0x1000, 0, pid) };
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const WAIT_OBJECT_0: u32 = 0;
+        // SAFETY: request only synchronization rights. An absent PID yields
+        // ERROR_INVALID_PARAMETER. Access denied remains inconclusive.
+        let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
             return io::Error::last_os_error().raw_os_error() == Some(87);
         }
+        // An exited process can still be opened while another handle exists.
+        // SAFETY: this handle stays valid throughout the nonblocking wait.
+        let result = unsafe { WaitForSingleObject(handle, 0) };
         unsafe { CloseHandle(handle) };
-        false
+        result == WAIT_OBJECT_0
     }
 }
 
@@ -135,5 +150,54 @@ mod platform {
     pub fn restore() {}
     pub fn definitely_dead(_: u32) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn distinguishes_live_and_reaped_pids() {
+        assert!(!definitely_dead(std::process::id()));
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(child.wait().unwrap().success());
+        assert!(definitely_dead(pid));
+        drop(child);
+        assert!(definitely_dead(pid));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn second_signal_forces_exit_without_polling() {
+        const CHILD: &str = "UNRATTLE_TEST_SECOND_SIGNAL";
+        if std::env::var_os(CHILD).is_some() {
+            unsafe extern "C" {
+                fn raise(sig: i32) -> i32;
+            }
+            install(Path::new("out")).unwrap();
+            // SAFETY: synchronous signals on this isolated test process.
+            unsafe { raise(2) };
+            assert!(check().is_err());
+            unsafe { raise(15) };
+            return;
+        }
+        let start = std::time::Instant::now();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "interrupt::tests::second_signal_forces_exit_without_polling",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(130));
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 }

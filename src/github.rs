@@ -1,11 +1,11 @@
 // Only canonical public GitHub hosts (api.github.com, raw.githubusercontent.com,
 // and codeload.github.com) reach curl. HTTPS only; never follow redirects.
-use crate::Failure;
+use crate::{Failure, interrupt};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -352,6 +352,19 @@ fn format_network_failure(prefix: &str, url: &str, detail: &str) -> String {
     format!("{base}. {NETWORK_NEXT_STEP}")
 }
 
+// A terminal interrupt may also have stopped curl. Always reap it, including
+// when the signal was delivered only to this process by an IDE.
+fn poll_curl(child: &mut Child) -> io::Result<Option<ExitStatus>> {
+    match interrupt::check().and_then(|()| child.try_wait()) {
+        Ok(status) => Ok(status),
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(error)
+        }
+    }
+}
+
 pub(crate) fn http_get_with_timeouts(
     url: &str,
     protocol: &str,
@@ -391,6 +404,7 @@ pub(crate) fn http_get_with_timeouts(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    interrupt::check().map_err(fail)?;
     let mut child = cmd.spawn().map_err(fail)?;
     if !config.is_empty()
         && let Some(mut stdin) = child.stdin.take()
@@ -403,16 +417,27 @@ pub(crate) fn http_get_with_timeouts(
         .saturating_add(HEADER_OVERHEAD)
         .saturating_add(1);
     let mut raw = Vec::new();
-    let read_res = child
-        .stdout
-        .take()
-        .unwrap()
-        .take(read_cap)
-        .read_to_end(&mut raw);
     let mut err_buf = Vec::new();
-    let _ = child.stderr.take().unwrap().read_to_end(&mut err_buf);
-    let status = child.wait().map_err(fail)?;
-    read_res.map_err(fail)?;
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    // Drain both pipes while retaining control of the child. Killing curl
+    // closes its pipe ends, so even a stalled response releases the readers.
+    let status = std::thread::scope(|scope| -> io::Result<ExitStatus> {
+        let reader = scope.spawn(|| stdout.take(read_cap).read_to_end(&mut raw));
+        scope.spawn(|| {
+            let _ = stderr.read_to_end(&mut err_buf);
+        });
+        let status = loop {
+            if let Some(status) = poll_curl(&mut child)? {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        reader.join().expect("curl reader panicked")?;
+        interrupt::check()?;
+        Ok(status)
+    })
+    .map_err(fail)?;
 
     let exceeded_cap = raw.len() as u64 >= read_cap;
     if !status.success() {
@@ -919,7 +944,7 @@ fn fetch_raw_batch(
         for _ in 0..workers {
             scope.spawn(|| {
                 loop {
-                    if first_err.lock().unwrap().is_some() {
+                    if interrupt::check().is_err() || first_err.lock().unwrap().is_some() {
                         break;
                     }
                     let idx = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -986,6 +1011,7 @@ fn fetch_raw_batch(
         }
     });
 
+    interrupt::check().map_err(|e| Failure(e.to_string()))?;
     if let Some(err) = first_err.into_inner().unwrap() {
         return Err(err);
     }
@@ -1152,6 +1178,7 @@ where
     F: FnMut(&str, bool),
 {
     let approx_kb = fetch_repo_size_kb(api_base, protocol, owner, repo, token);
+    interrupt::check().map_err(|e| Failure(e.to_string()))?;
     if let Some(kb) = approx_kb {
         let approx_mb = kb as f64 / 1024.0;
         report(
@@ -1193,6 +1220,7 @@ where
     let fail = |e: io::Error| Failure(format!("GitHub archive download requires curl: {e}"));
     let max_str = max_bytes.to_string();
 
+    interrupt::check().map_err(fail)?;
     let mut child = Command::new("curl")
         .args([
             "--disable",
@@ -1225,7 +1253,7 @@ where
     let mut content_length: Option<u64> = None;
     let mut showed_inline = false;
     let status = loop {
-        match child.try_wait().map_err(fail)? {
+        match poll_curl(&mut child).map_err(fail)? {
             Some(s) => break s,
             None => {
                 if content_length.is_none() {
