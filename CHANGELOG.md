@@ -10,6 +10,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.31] - 2027-01-01
+
+### Fixed
+
+- Unicode module subtrees now inherit parent `#[cfg]` conditions. Conversion retains UR4005 as a warning for conditional paths, omits it for unreachable paths and still rejects unconditional conflicts (#121).
+- Playground diagnostic links restore focus reliably on mobile and desktop, including after rapid navigation (#121, #122).
+- The Playground recovers drafts after offline retries and clears stale project drafts when opening a new shared fragment (#122).
+
 ## [0.6.30] - 2027-01-01
 
 This release brings the public CLI in line with the Playground already deployed from `main`.
