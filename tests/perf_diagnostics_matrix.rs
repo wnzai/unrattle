@@ -128,7 +128,9 @@ fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     fs::create_dir(dir.0.join("src")).unwrap();
     fs::write(dir.0.join("Cargo.toml"), a.manifest).unwrap();
     for (path, text) in a.files {
-        fs::write(dir.0.join("src").join(path), text).unwrap();
+        let target = dir.0.join("src").join(path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, text).unwrap();
     }
     for args in [
         &["check", "--offline"][..],
@@ -552,4 +554,72 @@ fn inline_module_conversion_scales_with_source_size() {
         large < small * 24,
         "256 items {small:?}, 2048 items {large:?}"
     );
+}
+
+#[test]
+fn unicode_module_subtrees_respect_guard_liveness() {
+    for (attr, expected, compile) in [
+        ("#[cfg(any())] ", None, true),
+        ("#[cfg(not(all()))] ", None, true),
+        ("#[cfg(all(unix, windows))] ", None, true),
+        ("#[cfg(windows)] ", Some("retained"), !cfg!(windows)),
+        ("#[cfg(unix)] ", Some("retained"), !cfg!(unix)),
+        ("#[cfg(feature = \"snow\")] ", Some("retained"), false),
+        ("#[cfg(all())] ", Some("rejected"), false),
+        ("", Some("rejected"), false),
+    ] {
+        for mode in [Mode::Strict, Mode::Checked] {
+            let root = format!("#![dialect(Rust)]\n{attr}pub mod 雪;\n");
+            let files = [
+                ("src/lib.rt", root.as_str()),
+                ("src/雪.rt", "pub mod next;"),
+                ("src/雪/next.rt", "pub fn f() {}"),
+            ]
+            .into_iter()
+            .map(|(path, text)| SourceFile {
+                path: path.into(),
+                text: Ok(text.into()),
+            })
+            .collect();
+            let result = migrate(project(files), mode);
+            assert_eq!(
+                result.write,
+                expected != Some("rejected"),
+                "{}",
+                result.report
+            );
+            let hits: Vec<_> = result
+                .entries
+                .iter()
+                .filter(|e| e.code == "UR4005")
+                .collect();
+            assert_eq!(hits.len(), usize::from(expected.is_some()), "{attr}");
+            if let Some(label) = expected {
+                let hit = hits[0];
+                assert_eq!(
+                    (hit.label, hit.line, hit.col),
+                    (label, Some(2), Some(attr.chars().count() + 9))
+                );
+                assert!(hit.suggestion.as_ref().unwrap().contains("雪/mod.rs"));
+                if label == "retained" {
+                    assert!(result.report.contains("On targets where its cfg is active"));
+                    assert!(hit.message.contains("and add #[path]"));
+                }
+            }
+            assert!(!result.entries.iter().any(|e| e.code == "UR4004"));
+            if result.write {
+                let lib = &result
+                    .files
+                    .iter()
+                    .find(|(p, _)| p.ends_with("lib.rs"))
+                    .unwrap()
+                    .1;
+                assert!(lib.contains(&format!("{attr}pub mod 雪;")));
+                assert!(!lib.contains("#[path"));
+            }
+            if compile {
+                verify_generated(result, true);
+            }
+        }
+    }
 }

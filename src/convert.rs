@@ -4064,15 +4064,17 @@ fn collect_modules(
                             display_path: inline.clone(),
                             cfg_gated,
                         });
-                    } else if !cfg_gated || (!fs_name.is_ascii() && !parent_cfg_gated) {
+                    } else if !cfg_gated
+                        || (!fs_name.is_ascii() && !parent_cfg_gated && guard.may_hold())
+                    {
                         if !cfg_gated {
                             modules.push((mod_line, inline.clone()));
                         }
                         let declaration = if fs_name.is_ascii() {
                             0..0
                         } else {
-                            let first = module.attrs.first().map_or_else(
-                                || match &module.vis {
+                            let first = module.attrs.first().map_or(
+                                match &module.vis {
                                     syn::Visibility::Inherited => module.mod_token.span,
                                     syn::Visibility::Public(token) => token.span,
                                     syn::Visibility::Restricted(vis) => vis.pub_token.span,
@@ -4083,7 +4085,7 @@ fn collect_modules(
                         };
                         module_refs.push(ModuleRef::Standard {
                             declaration,
-                            cfg_gated,
+                            cfg_gated: cfg_gated && guard != crate::project::CfgExpr::Const(true),
                             line: mod_line,
                             col: mod_col,
                             steps: steps.clone(),

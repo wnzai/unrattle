@@ -230,6 +230,25 @@ try {
     }, { expectWrite: { strict: false, checked: false }, pathError: true });
   }
 
+  for (const [name, attr, disposition] of [
+    ['never', '#[cfg(any())] ', null],
+    ['negated', '#[cfg(not(all()))] ', null],
+    ['windows', '#[cfg(windows)] ', 'retained'],
+    ['unix', '#[cfg(unix)] ', 'retained'],
+    ['always', '', 'rejected'],
+  ]) {
+    const write = disposition !== 'rejected';
+    const compile = disposition === null ? ['strict', 'checked'] : [];
+    addDir('unicode_subtree_' + name, {
+      'src/lib.rt': '#![dialect(Rust)]\n' + attr + 'pub mod 雪;\n',
+      'src/雪.rt': 'pub mod next;\n',
+      'src/雪/next.rt': 'pub fn f() {}\n',
+    }, {
+      expectWrite: { strict: write, checked: write, audit: true },
+      subtreeDisposition: disposition, cargoModes: compile, clippyModes: compile,
+    });
+  }
+
   addDir('conditional_unicode_after_edits', {
     'src/lib.rt': '\uFEFF#![dialect(Rust)]\r\npub fn seven(x:u8) -> u8 requires { x ≡ 7 } { x }\r\n/// Unix\r\n#[cfg(unix)] pub mod 数学;\r\n#[cfg(not(unix))] pub mod 数学;\r\n#[cfg(any())] mod 缺少;\r\n',
     'src/数学.rt': 'pub fn first<T>(s: &[T]) -> Option<&T> { s.first() }\n',
@@ -669,6 +688,14 @@ try {
         if (JSON.stringify(locations) !== JSON.stringify(tc.blockerLocations)
             || result.readiness.convertible_files !== 1 || result.readiness.review_items !== 2) {
           problems.push('incorrect Playground readiness or blocker locations: ' + locations);
+        }
+      }
+      if (tc.subtreeDisposition !== undefined) {
+        const hits = result.entries.filter(e => e.code === 'UR4005');
+        if (hits.length !== Number(tc.subtreeDisposition !== null)
+            || hits.some(e => e.label !== tc.subtreeDisposition || e.line !== 2 || !e.suggestion?.includes('雪/mod.rs'))
+            || result.entries.some(e => e.code === 'UR4004')) {
+          problems.push('incorrect Unicode subtree guard or path rewrite');
         }
       }
       if (tc.cfgErrorFile) {
