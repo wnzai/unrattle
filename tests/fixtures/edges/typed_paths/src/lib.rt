@@ -3,3 +3,9 @@
 pub fn encode(value: model_kit /* path */ ::Value) -> u32 {
     r#codec::encode(value.0)
 }
+
+use ext::{self, T};
+
+pub fn g(_: T) {
+    ext::run();
+}

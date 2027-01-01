@@ -918,6 +918,10 @@ fn nested_dependencies_respect_module_scopes_and_path_boundaries() {
                 ]),
                 Mode::Strict,
             );
+            if root == "vendor/ext" && body.starts_with("use ext::{self, T}") {
+                let entry = result.entries.iter().find(|e| e.code == "UR4010").unwrap();
+                assert_eq!((entry.line, entry.col), (Some(2), Some(5)));
+            }
             assert_eq!(
                 result.entries.iter().any(|e| e.code == "UR4010"),
                 expected == "+" && root != "ext",

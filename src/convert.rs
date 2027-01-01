@@ -4341,7 +4341,11 @@ pub(crate) fn scan_paths(
     let mut references = Vec::new();
     let mut globs = Vec::new();
     let mut importing = false;
-    let mut groups: Vec<&str> = Vec::new();
+    // Prefixes share their parent across grouped imports. Each separator
+    // adds one segment, even when many glob leaves share a long prefix.
+    let mut paths: Vec<(usize, Option<usize>, &str)> = Vec::new();
+    let mut prefix: Option<usize> = None;
+    let mut groups = Vec::new();
     let mut angles = Vec::new();
     let mut path_close = false;
     let mut prev = "";
@@ -4367,7 +4371,7 @@ pub(crate) fn scan_paths(
             && prev_ident
             && !qualified
             && !matches!(name, "crate" | "self" | "super" | "Self")
-            && groups.last().is_none_or(|prefix| prefix.is_empty())
+            && (prefix.is_none() || absolute)
             && let Some(i) = lookup(name)
         {
             if absolute {
@@ -4404,26 +4408,34 @@ pub(crate) fn scan_paths(
             importing = false;
         }
         if importing {
-            let prefix = groups.last().copied().unwrap_or("");
             if prev_ident
                 && matches!(kind, Semi | Comma | CloseBrace)
                 && matches!(before, "::" | "as" | "{" | ",")
             {
-                let bound = if prev == "self" { prefix } else { name };
+                // In ext::{self}, ext is the imported root itself. Only
+                // a nested self leaf (a::ext::{self}) shadows another ext.
+                let bound = match (prev, prefix) {
+                    ("self", Some(id)) if paths[id].1.is_some() => paths[id].2,
+                    _ => name,
+                };
                 if bound != "_"
                     && let Some(i) = lookup(bound)
                 {
                     bindings.push((scope, i));
                 }
             }
-            let segment = before.strip_prefix("r#").unwrap_or(before);
             match kind {
-                OpenBrace => groups.push(if prev == "::" { segment } else { prefix }),
-                CloseBrace => {
-                    groups.pop();
+                Colon if pair => {
+                    // A leading :: forces external resolution.
+                    paths.push((scope, prefix, if continuation { name } else { "" }));
+                    prefix = Some(paths.len() - 1);
                 }
-                Star => globs.push((scope, if prev == "::" { segment } else { prefix })),
+                OpenBrace => groups.push(prefix),
+                CloseBrace => prefix = groups.pop().flatten(),
+                Comma => prefix = groups.last().copied().flatten(),
+                Star => globs.extend(prefix),
                 Semi => {
+                    prefix = None;
                     importing = false;
                     groups.clear();
                 }
@@ -4469,20 +4481,34 @@ pub(crate) fn scan_paths(
     let mut imports = Vec::new();
     if !globs.is_empty() {
         sort_by_stable(&mut modules, Ord::cmp);
-        for (at, name) in globs {
+        // Resolve shared prefixes once in parent-first order, after all
+        // inline modules are known. Failed prefixes stay unresolved.
+        let mut targets: Vec<Option<usize>> = Vec::with_capacity(paths.len());
+        for &(at, parent, name) in &paths {
             let module = scopes[at].module;
-            let target = if name == "super" && module != 0 {
-                Some(scopes[scopes[module].parent].module)
-            } else {
-                [at, module].into_iter().find_map(|owner| {
-                    modules
-                        .binary_search_by_key(&(owner, name), |&(parent, id, _)| (parent, id))
-                        .ok()
-                        .map(|index| modules[index].2)
-                })
-            };
-            if let Some(target) = target {
-                imports.push((at, target));
+            let base = parent.map_or(Some(module), |id| targets[id]);
+            targets.push(base.and_then(|owner| match name {
+                "crate" if parent.is_none() => Some(0),
+                "self" if parent.is_none() => Some(module),
+                "super" if owner != 0 => Some(scopes[scopes[owner].parent].module),
+                _ => {
+                    let child = |scope| {
+                        modules
+                            .binary_search_by_key(&(scope, name), |&(parent, id, _)| (parent, id))
+                            .ok()
+                            .map(|index| modules[index].2)
+                    };
+                    if parent.is_none() && at != module {
+                        child(at).or_else(|| child(owner))
+                    } else {
+                        child(owner)
+                    }
+                }
+            }));
+        }
+        for id in globs {
+            if let Some(target) = targets[id] {
+                imports.push((paths[id].0, target));
             }
         }
         sort_by_stable(&mut imports, Ord::cmp);

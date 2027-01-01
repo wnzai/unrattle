@@ -1215,7 +1215,7 @@ fn nested_type_and_raw_paths_generate_compilable_dependencies() {
     let out = temp.0.join("typed");
     success(migrate(&fixture("edges/typed_paths"), &out, None));
     let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
-    for name in ["codec", "model_kit"] {
+    for name in ["codec", "model_kit", "ext"] {
         assert!(manifest.contains(&format!("crates/{name}")), "{manifest}");
     }
     success(cargo(&out, "check", &["--all-targets"]));

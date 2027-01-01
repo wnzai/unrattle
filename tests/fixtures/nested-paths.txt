@@ -58,3 +58,17 @@
 - fn f() { foo::<Vec<u8>>::ext::x(); }
 - fn f() { <T as Tr>::ext::x(); }
 + fn f() { tokens!(else ::ext::K, unsafe ::ext::K, move ::ext::K, static ::ext::K); }
++ use ext::{self, T}; pub fn g(_: T) { ext::run(); }
++ pub use ext::{self};
++ use ext::{T, self}; fn g(_: T) { ext::run(); }
++ pub mod m { pub use ext::{self, T}; }
++ use ext::{self as e}; fn g() { e::run(); }
+- pub mod ext {} pub mod a { pub mod b { use super::super::*; pub fn f(_: ext::T) {} } }
+- pub mod ext {} pub mod a { use crate::*; pub fn f(_: ext::T) {} }
+- pub mod a { pub mod ext {} } pub mod b { use crate::a::*; pub fn f(_: ext::T) {} }
++ pub mod a { pub mod ext {} pub mod b { use super::super::*; pub fn f(_: ext::T) {} } }
+- mod a { pub mod b { pub mod ext {} } } use a::b::*; fn f(_: ext::T) {}
+- mod a { pub mod b { pub mod ext {} } } use self::a::{b::*}; fn f(_: ext::T) {}
+- mod a { pub mod b { pub mod ext {} } } use crate::{a::{b::*, c}, d}; fn f(_: ext::T) {}
++ mod a { pub mod ext {} } use unknown::a::*; fn f(_: ext::T) {}
++ mod a { pub mod ext {} } use ::a::*; fn f(_: ext::T) {}
