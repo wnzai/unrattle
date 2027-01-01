@@ -41,6 +41,7 @@ const exampleDrafts = new Map();
 let importedDraft = null;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+const RELOAD_KEY = 'unrattle-tab-reload';
 const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
 let tabDraftUnsaved = false;
@@ -89,7 +90,19 @@ function safeArchiveRoot(name) {
   return cleaned;
 }
 
+// Chromium calls a reload through its offline error page a new navigation.
+// Record the departing URL separately so the snapshot size limit is unchanged.
+// Opening a share link via a new history entry must still load the link.
+function reloadMarker() {
+  return JSON.stringify([history.length, location.href]);
+}
+
 function isReloadNavigation() {
+  try {
+    const marker = sessionStorage.getItem(RELOAD_KEY);
+    sessionStorage.removeItem(RELOAD_KEY);
+    if (marker === reloadMarker()) return true;
+  } catch {}
   try {
     const entry = performance.getEntriesByType?.('navigation')?.[0];
     if (entry?.type) return entry.type === 'reload';
@@ -468,6 +481,8 @@ async function loadConverter() {
       }),
     ]);
     if (engineController !== controller) return;
+    if (wasmAttempt > 1) await updater?.repairOfflineShell?.();
+    if (engineController !== controller) return;
     const ver = engine.version();
     wasm = engine;
     $('version').textContent = `v${ver}`;
@@ -694,8 +709,13 @@ function problemKey(e) {
   return `${e.file}:${e.line ?? 0}:${e.col ?? 0}:${e.label}:${e.message}`;
 }
 
+let reportOrigin = null;
 function restoreProblem() {
-  const previous = state.selectedProblem;
+  // An intermediate conversion can remove the diagnostic between typing
+  // and Backspace. Reuse the original target only for this exact document.
+  const previous = state.selectedProblem ?? (reportOrigin?.files === state.files
+    && reportOrigin.file === state.current && reportOrigin.text === state.files[state.current]
+    ? reportOrigin.entry : null);
   if (!previous) return;
   const candidates = state.result.entries.filter(e => e.file === previous.file && e.label === previous.label);
   const matches = candidates.filter(e => e.message === previous.message);
@@ -1194,6 +1214,7 @@ function fillExamples() {
   renderExampleReset();
 }
 function loadFiles(files, current) {
+  reportOrigin = null;
   state.files = { ...files };
   state.current = current;
   const fileSelect = $('file');
@@ -1826,6 +1847,10 @@ async function main() {
   });
   if (!android) {
     window.addEventListener('beforeunload', (e) => {
+      try {
+        if (tabDraftDirty) sessionStorage.setItem(RELOAD_KEY, reloadMarker());
+        else sessionStorage.removeItem(RELOAD_KEY);
+      } catch {}
       if (tabDraftDirty && tabDraftUnsaved && !reloadingForUpdate) {
         e.preventDefault();
         e.returnValue = '';
@@ -2023,21 +2048,17 @@ async function main() {
     const list = $('file-list');
     const chip = list.querySelector('[aria-current=true]');
     if (chip) list.scrollLeft += chip.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    const reveal = () => {
-      if (state.selectedProblem !== entry) return;
-      focusSourceLine(entry.line ?? 1, entry.col);
-      if (state.tab === 'report') showOutput();
-      else focusOutputLine();
-      if (moveFocus) {
-        const summary = $('source-jump-bar').querySelector('.sjb-main');
-        summary?.focus({ preventScroll: true });
-        summary?.scrollIntoView({ block: 'nearest' });
-      }
-    };
-    // On mobile the source pane is already visible. Finish the jump before
-    // Escape can return to a report whose links would otherwise be replaced.
-    if (state.tab === 'source') reveal();
-    else requestAnimationFrame(reveal);
+    reportOrigin = fromReportLink ? { files: state.files, file, text: state.files[file], entry } : null;
+    // Both panes are visible on desktop. A deferred reveal would steal
+    // the caret if editing starts in the same frame as this jump.
+    focusSourceLine(entry.line ?? 1, entry.col);
+    if (state.tab === 'report') showOutput();
+    else focusOutputLine();
+    if (moveFocus) {
+      const summary = $('source-jump-bar').querySelector('.sjb-main');
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView({ block: 'nearest' });
+    }
   }
   function activateProblem(item, moveFocus) {
     if (!item || !state.result) return;
@@ -2046,6 +2067,8 @@ async function main() {
   }
   $('source-pane').addEventListener('keydown', e => {
     if (e.key !== 'Escape' || state.tab !== 'source' || e.isComposing) return;
+    // The transient result may have hidden the bar. Flush before testing it.
+    if (fromReportLink && e.target === $('input') && pendingConvert) convert();
     const bar = $('source-jump-bar');
     if (bar.hidden || !(bar.contains(e.target) || (fromReportLink && e.target === $('input')))) return;
     e.preventDefault();
@@ -2062,6 +2085,7 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-dismiss')) {
+      reportOrigin = null;
       state.selectedProblem = null;
       document.querySelectorAll('#problems li.selected').forEach((el) => {
         el.classList.remove('selected');
@@ -2075,6 +2099,7 @@ async function main() {
       // Flush edits while the report is still hidden. convert() cancels its
       // scheduled frame and remaps the selection to the new diagnostics.
       if (pendingConvert && state.tab === 'source') convert();
+      reportOrigin = null;
       const sel = state.selectedProblem;
       if (sel) {
         const wantView = sel.label === 'rejected' ? 'blockers' : 'reviews';
