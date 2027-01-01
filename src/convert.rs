@@ -1208,12 +1208,18 @@ fn mask_shebang(source: &str) -> Option<String> {
 
 #[inline]
 fn next_non_trivia(source: &str, offset: &mut usize) -> Option<(TokenKind, usize, usize)> {
-    while let Some((kind, start, end)) = next_token_raw(source, offset) {
+    loop {
+        // Skip the ASCII subset of Rust Pattern_White_Space without building
+        // a lexer cursor. Non-ASCII whitespace still goes through rustc_lexer.
+        let bytes = source.as_bytes();
+        while matches!(bytes.get(*offset), Some(b' ' | b'\t'..=b'\r')) {
+            *offset += 1;
+        }
+        let (kind, start, end) = next_token_raw(source, offset)?;
         if !trivia(kind) {
             return Some((kind, start, end));
         }
     }
-    None
 }
 
 fn collect_tokens(source: &str) -> Vec<Token> {
@@ -4287,30 +4293,61 @@ fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
     .then_some((name, ident.span()))
 }
 
-/// A module's opening brace identifies its scope. Zero is the file scope.
-/// Absolute paths bypass all module bindings.
-pub(crate) enum PathUse {
-    Binding(usize),
-    Relative(usize),
-    Absolute,
+/// Blocks inherit lexical bindings up to the nearest module. Modules only
+/// see their own declarations and explicit imports, even when nested.
+struct PathScope {
+    parent: usize,
+    module: usize,
 }
 
-/// Stream both declarations and path roots so later declarations can shadow
-/// earlier references without retaining a token buffer or parsing a second AST.
-pub(crate) fn scan_paths(source: &str, emit: &mut dyn FnMut(&str, usize, PathUse)) {
+#[inline(never)]
+fn path_segment(word: &str) -> bool {
+    matches!(word, "crate" | "self" | "super" | "Self")
+        || (!crate::project::rust_keyword(word)
+            && !matches!(
+                word,
+                "yield"
+                    | "abstract"
+                    | "become"
+                    | "box"
+                    | "do"
+                    | "final"
+                    | "macro"
+                    | "override"
+                    | "priv"
+                    | "typeof"
+                    | "unsized"
+                    | "virtual"
+            ))
+}
+
+/// Collect only names matching a candidate crate. Resolve after the scan so
+/// declaration order cannot affect earlier paths, including glob imports.
+#[inline(never)]
+pub(crate) fn scan_paths(
+    source: &str,
+    offsets: &mut [Option<usize>],
+    lookup: &dyn Fn(&str) -> Option<usize>,
+) {
     use TokenKind::*;
     let mut offset = skip_shebang(source);
-    let mut modules = Vec::new();
+    let mut scopes = vec![PathScope {
+        parent: 0,
+        module: 0,
+    }];
     let mut scope = 0;
-    let mut depth = 0usize;
+    let mut modules = Vec::new();
+    let mut bindings = Vec::new();
+    let mut references = Vec::new();
+    let mut globs = Vec::new();
     let mut importing = false;
-    let mut groups = Vec::new();
+    let mut groups: Vec<&str> = Vec::new();
+    let mut angles = Vec::new();
+    let mut path_close = false;
     let mut prev = "";
     let mut before = "";
     let mut prev_start = 0;
     let mut prev_ident = false;
-    // Classify the next identifier from its left context before consuming
-    // its trailing separator. A range is a single ".." token here.
     let mut qualified = false;
     let mut absolute = false;
     while let Some((kind, start, mut end)) = next_non_trivia(source, &mut offset) {
@@ -4325,75 +4362,93 @@ pub(crate) fn scan_paths(source: &str, emit: &mut dyn FnMut(&str, usize, PathUse
         let ident = matches!(kind, Ident | RawIdent);
         let separator = kind == Colon && pair;
         let continuation = separator
-            && (matches!(prev, ")" | "]")
-                || (prev == ">" && before != "-")
-                || (prev_ident
-                    && !matches!(
-                        prev,
-                        "as" | "use"
-                            | "return"
-                            | "in"
-                            | "let"
-                            | "impl"
-                            | "for"
-                            | "dyn"
-                            | "where"
-                            | "mut"
-                            | "const"
-                    )));
-        if separator
+            && (matches!(prev, ")" | "]") || path_close || (prev_ident && path_segment(prev)));
+        if continuation
             && prev_ident
-            && continuation
             && !qualified
             && !matches!(name, "crate" | "self" | "super" | "Self")
-            && !groups.last().copied().unwrap_or(false)
+            && groups.last().is_none_or(|prefix| prefix.is_empty())
+            && let Some(i) = lookup(name)
         {
-            emit(
-                name,
-                prev_start,
-                if absolute {
-                    PathUse::Absolute
-                } else {
-                    PathUse::Relative(scope)
-                },
-            );
+            if absolute {
+                offsets[i].get_or_insert(prev_start);
+            } else {
+                references.push((scope, i, prev_start));
+            }
         }
 
-        // Only module-level declarations bind throughout this scope. A use
-        // tree binds its leaves (or aliases), never intermediate segments.
-        if depth == 0 && (text == "use" || (prev == "extern" && text == "crate")) {
+        // A matched type projection or turbofish continues a path. Comparisons,
+        // return arrows and generic impl headers can precede absolute paths.
+        path_close = false;
+        match kind {
+            Lt => angles.push(prev == "::" || (!prev_ident && !matches!(prev, ")" | "]"))),
+            Gt if !matches!(prev, "-" | "=") => path_close = angles.pop().unwrap_or(false),
+            Semi | OpenBrace | CloseBrace => angles.clear(),
+            _ => {}
+        }
+        if before == "extern" && prev == "crate" && ident {
+            let external = text.strip_prefix("r#").unwrap_or(text);
+            if !matches!(
+                external,
+                "self" | "std" | "core" | "alloc" | "proc_macro" | "test"
+            ) && let Some(i) = lookup(external)
+            {
+                offsets[i].get_or_insert(start);
+            }
+        }
+        if text == "use" || (prev == "extern" && text == "crate") {
             importing = true;
         }
+        // Precise capture bounds (impl Trait + use<T>) are not imports.
+        if prev == "use" && kind == Lt {
+            importing = false;
+        }
         if importing {
+            let prefix = groups.last().copied().unwrap_or("");
             if prev_ident
                 && matches!(kind, Semi | Comma | CloseBrace)
                 && matches!(before, "::" | "as" | "{" | ",")
             {
-                emit(name, prev_start, PathUse::Binding(scope));
+                let bound = if prev == "self" { prefix } else { name };
+                if bound != "_"
+                    && let Some(i) = lookup(bound)
+                {
+                    bindings.push((scope, i));
+                }
             }
+            let segment = before.strip_prefix("r#").unwrap_or(before);
             match kind {
-                OpenBrace => groups.push(prev == "::" || groups.last().copied().unwrap_or(false)),
+                OpenBrace => groups.push(if prev == "::" { segment } else { prefix }),
                 CloseBrace => {
                     groups.pop();
                 }
+                Star => globs.push((scope, if prev == "::" { segment } else { prefix })),
                 Semi => {
                     importing = false;
                     groups.clear();
                 }
                 _ => {}
             }
-        } else if depth == 0 && before == "mod" && prev_ident && matches!(kind, OpenBrace | Semi) {
-            emit(name, prev_start, PathUse::Binding(scope));
-            if kind == OpenBrace {
-                modules.push(scope);
-                scope = start;
-            }
         } else {
-            match kind {
-                OpenBrace | OpenParen | OpenBracket => depth += 1,
-                CloseBrace if depth == 0 => scope = modules.pop().unwrap_or(0),
-                CloseBrace | CloseParen | CloseBracket => depth = depth.saturating_sub(1),
-                _ => {}
+            let module = before == "mod" && prev_ident;
+            if module
+                && matches!(kind, OpenBrace | Semi)
+                && let Some(i) = lookup(name)
+            {
+                bindings.push((scope, i));
+            }
+            if kind == OpenBrace {
+                let child = scopes.len();
+                if module {
+                    modules.push((scope, name, child));
+                }
+                scopes.push(PathScope {
+                    parent: scope,
+                    module: if module { child } else { scopes[scope].module },
+                });
+                scope = child;
+            } else if kind == CloseBrace {
+                scope = scopes[scope].parent;
             }
         }
         if ident {
@@ -4407,17 +4462,57 @@ pub(crate) fn scan_paths(source: &str, emit: &mut dyn FnMut(&str, usize, PathUse
         prev_start = start;
         prev_ident = ident;
     }
+
+    // Keep one edge per glob instead of copying a module's bindings into
+    // every importer. Never infer bindings for an unknown external glob.
+    sort_by_stable(&mut bindings, Ord::cmp);
+    let mut imports = Vec::new();
+    if !globs.is_empty() {
+        sort_by_stable(&mut modules, Ord::cmp);
+        for (at, name) in globs {
+            let module = scopes[at].module;
+            let target = if name == "super" && module != 0 {
+                Some(scopes[scopes[module].parent].module)
+            } else {
+                [at, module].into_iter().find_map(|owner| {
+                    modules
+                        .binary_search_by_key(&(owner, name), |&(parent, id, _)| (parent, id))
+                        .ok()
+                        .map(|index| modules[index].2)
+                })
+            };
+            if let Some(target) = target {
+                imports.push((at, target));
+            }
+        }
+        sort_by_stable(&mut imports, Ord::cmp);
+        imports.dedup();
+    }
+    for (mut at, i, start) in references {
+        loop {
+            let first = imports.partition_point(|&(owner, _)| owner < at);
+            if bindings.binary_search(&(at, i)).is_ok()
+                || imports[first..]
+                    .iter()
+                    .take_while(|&&(owner, _)| owner == at)
+                    .any(|&(_, target)| bindings.binary_search(&(target, i)).is_ok())
+            {
+                break;
+            }
+            if at == scopes[at].module {
+                offsets[i] = Some(start.min(offsets[i].unwrap_or(start)));
+                break;
+            }
+            at = scopes[at].parent;
+        }
+    }
 }
 
-/// First one-based location of a lexical path root, before name resolution.
+/// First one-based location of an unshadowed path root.
 pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
-    let mut first = None;
-    scan_paths(source, &mut |root, start, usage| {
-        if root == name && !matches!(usage, PathUse::Binding(_)) {
-            first.get_or_insert(start);
-        }
-    });
-    let start = first?;
+    let mut first = [None];
+    scan_paths(source, &mut first, &|root| (root == name).then_some(0));
+    let start = first[0]?;
     let prefix = &source[..start];
     let line_start = prefix.rfind('\n').map_or(0, |pos| pos + 1);
     Some((
@@ -5346,6 +5441,53 @@ mod tests {
         );
         let fn_off = src.find("数学").unwrap();
         assert_eq!(idx.line_col_at(src, fn_off), (2, 4));
+    }
+
+    #[test]
+    fn trivia_fast_path_matches_raw_lexer_offsets() {
+        for gap in [
+            " ",
+            "\t\r\n",
+            "\u{b}\u{c}",
+            "\u{85}",
+            "\u{200e}",
+            "\u{2028}",
+            " /*a*/ //b\n ",
+            "\u{a0}",
+        ] {
+            let source = format!("{gap}雪{gap}::{gap}r#name{gap}({gap}c\"a b\"){gap}");
+            let (mut raw, mut fast) = (0, 0);
+            loop {
+                let expected = std::iter::from_fn(|| next_token_raw(&source, &mut raw))
+                    .find(|(kind, _, _)| !trivia(*kind));
+                assert_eq!(next_non_trivia(&source, &mut fast), expected);
+                assert_eq!(fast, raw);
+                if expected.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_path_segments_continue_through_a_separator() {
+        for keyword in [
+            "if", "match", "while", "break", "else", "unsafe", "move", "static", "ref", "loop",
+            "async", "await", "yield", "return", "as", "impl", "fn", "struct", "true", "false",
+        ] {
+            let source = format!("{keyword} ::ext::K");
+            assert_eq!(
+                path_root_location(&source, "ext"),
+                Some((1, keyword.len() + 4)),
+                "{source}"
+            );
+        }
+        for builtin in ["self", "std", "core", "alloc", "proc_macro", "test"] {
+            assert_eq!(
+                path_root_location(&format!("extern crate {builtin};"), builtin),
+                None
+            );
+        }
     }
 
     #[test]

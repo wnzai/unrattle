@@ -30,3 +30,31 @@
 - pub use a::ext; fn f(_: ext::T) {}
 - use a::{ext}; fn f(_: ext::T) {}
 + use ext::T; fn f(_: T) {}
+- fn f() { mod ext { pub struct T; } let _: ext::T; }
+- fn f() { use a as ext; { let _: ext::T; } }
++ fn f() { use a as ext; } fn g() { ext::run(); }
++ fn f() { { mod ext {} } ext::run(); }
+- pub mod ext; #[cfg(test)] mod tests { use super::*; #[test] fn t() { ext::run(); } }
+- pub mod ext; #[cfg(test)] mod tests { use super::*; fn t() { let _: ext::T; } }
+- mod tests { use super::*; fn t() { ext::run(); } } use a as ext;
++ mod ext {} mod inner { use super::*; mod deeper { fn f() { ext::run(); } } }
+- pub mod a { pub mod ext {} } pub use a::*; fn g(_: ext::T) {}
+- use a::*; fn g(_: ext::T) {} mod a { pub use b as ext; }
++ use unknown::*; fn g(_: ext::T) {}
+- use a::ext::{self, T}; fn g(_: ext::T) {}
+- use a::{ext::{self, T}, b as ext2}; fn g(_: ext::T) {}
+- use a::b::{self as ext, T}; fn g(_: ext::T) {}
++ use a::ext::{self as other, T}; fn g(_: ext::T) {}
++ extern crate ext;
++ extern crate ext as alias;
++ extern crate ext as _;
++ fn f() { if ::ext::OK {} }
++ fn f() { match ::ext::K { _ => () } }
++ fn f() { while ::ext::OK {} }
++ fn f() { loop { break ::ext::K; } }
++ fn f() { let _ = a > ::ext::K; }
++ impl<T> ::ext::Tr for S<T> {}
++ fn f() { let _ = a < b && c > ::ext::K; }
+- fn f() { foo::<Vec<u8>>::ext::x(); }
+- fn f() { <T as Tr>::ext::x(); }
++ fn f() { tokens!(else ::ext::K, unsafe ::ext::K, move ::ext::K, static ::ext::K); }

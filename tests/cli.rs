@@ -1229,8 +1229,11 @@ fn inline_module_shadows_only_its_own_dependency() {
     success(migrate(&fixture("edges/scoped_paths"), &out, None));
     let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
     assert!(manifest.contains("crates/real_ext"));
-    assert!(!manifest.contains("crates/ext"));
-    assert!(!out.join("crates/ext").exists());
+    assert!(manifest.contains("crates/auxiliary"));
+    for shadowed in ["ext", "helpers", "local"] {
+        assert!(!manifest.contains(&format!("crates/{shadowed}")));
+        assert!(!out.join("crates").join(shadowed).exists());
+    }
     cargo_clippy_or_check(&out);
 }
 

@@ -1160,18 +1160,10 @@ pub fn slash(path: &Path) -> String {
     slash_cow(path).into_owned()
 }
 
-fn is_reserved_package_name(name: &str) -> bool {
-    if matches!(
+pub(crate) fn rust_keyword(name: &str) -> bool {
+    matches!(
         name,
-        "std"
-            | "core"
-            | "alloc"
-            | "test"
-            | "proc_macro"
-            | "proc-macro"
-            | "build"
-            | "as"
-            | "async"
+        "as" | "async"
             | "await"
             | "break"
             | "const"
@@ -1210,7 +1202,15 @@ fn is_reserved_package_name(name: &str) -> bool {
             | "use"
             | "where"
             | "while"
-    ) {
+    )
+}
+
+fn is_reserved_package_name(name: &str) -> bool {
+    if matches!(
+        name,
+        "std" | "core" | "alloc" | "test" | "proc_macro" | "proc-macro" | "build"
+    ) || rust_keyword(name)
+    {
         return true;
     }
     reserved_device(name)
@@ -2212,6 +2212,7 @@ struct PendingFile {
     converted: Conversion,
 }
 
+#[inline(never)]
 fn check_nested_crate_refs(
     conv: &mut Conversion,
     src_opt: Option<&str>,
@@ -2225,39 +2226,17 @@ fn check_nested_crate_refs(
     let src_for_idx = src_opt.unwrap_or(conv.rust.as_str());
     let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
     let mut lazy_idx: Option<convert::LineIndex> = None;
-    if !src_for_idx.contains("::") {
+    if (!src_for_idx.contains("::") && !src_for_idx.contains("extern"))
+        || (crates.len() <= 4 && !crates.iter().any(|(name, _)| src_for_idx.contains(name)))
+    {
         return;
     }
-    // nested_crates is sorted and unique. Keep first offsets in that order
-    // so dependency and diagnostic ordering is independent of source order.
     let mut offsets = vec![None; crates.len()];
-    // Store only the first hit per (module, crate). A later binding
-    // invalidates that hit, but cannot hide an absolute path or a sibling.
-    let mut scoped = Vec::new();
-    convert::scan_paths(src_for_idx, &mut |ident, start, usage| {
-        let Ok(i) = crates.binary_search_by(|(key, _)| key.as_str().cmp(ident)) else {
-            return;
-        };
-        let scope = match usage {
-            convert::PathUse::Binding(scope) | convert::PathUse::Relative(scope) => scope,
-            convert::PathUse::Absolute => {
-                offsets[i].get_or_insert(start);
-                return;
-            }
-        };
-        let hit = matches!(usage, convert::PathUse::Relative(_)).then_some(start);
-        let key = (scope, i);
-        match scoped.binary_search_by_key(&key, |&(key, _)| key) {
-            Ok(pos) if hit.is_none() => scoped[pos].1 = None,
-            Ok(_) => {}
-            Err(pos) => scoped.insert(pos, (key, hit)),
-        }
+    convert::scan_paths(src_for_idx, &mut offsets, &|ident| {
+        crates
+            .binary_search_by(|(key, _)| key.as_str().cmp(ident))
+            .ok()
     });
-    for ((_, i), hit) in scoped {
-        if let Some(start) = hit {
-            offsets[i] = Some(start.min(offsets[i].unwrap_or(start)));
-        }
-    }
     for ((name, root), offset) in crates.iter().zip(offsets) {
         let Some(offset) = offset else { continue };
         if eligible_nested
