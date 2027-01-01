@@ -3807,3 +3807,15 @@ fn nested_type_and_raw_paths_generate_compilable_dependencies() {
     success(cargo(&out, "check", &["--all-targets"]));
     cargo_clippy_or_check(&out);
 }
+
+#[test]
+fn inline_module_shadows_only_its_own_dependency() {
+    let temp = Scratch::new();
+    let out = temp.0.join("scoped");
+    success(migrate(&fixture("edges/scoped_paths"), &out, None));
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/real_ext"));
+    assert!(!manifest.contains("crates/ext"));
+    assert!(!out.join("crates/ext").exists());
+    cargo_clippy_or_check(&out);
+}

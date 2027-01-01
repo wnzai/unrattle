@@ -896,3 +896,59 @@ fn raw_local_module_shadows_a_nested_crate() {
     assert!(!result.manifest.contains("[dependencies]"));
     assert!(!result.entries.iter().any(|e| e.code == "UR4010"));
 }
+
+#[test]
+fn nested_dependencies_respect_module_scopes_and_path_boundaries() {
+    for row in include_str!("fixtures/nested-paths.txt")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+    {
+        let (expected, body) = row.split_once(' ').unwrap();
+        for root in ["vendor/ext", "ext"] {
+            let result = migrate(
+                project(vec![
+                    SourceFile {
+                        path: "src/lib.rt".into(),
+                        text: Ok(format!("#![dialect(Rust)]\n{body}\n")),
+                    },
+                    SourceFile {
+                        path: format!("{root}/src/lib.rs").into(),
+                        text: Ok(String::new()),
+                    },
+                ]),
+                Mode::Strict,
+            );
+            assert_eq!(
+                result.entries.iter().any(|e| e.code == "UR4010"),
+                expected == "+" && root != "ext",
+                "{row}\n{}",
+                result.report
+            );
+            assert_eq!(
+                result.manifest.contains("crates/ext"),
+                expected == "+" && root == "ext",
+                "{row}\n{}",
+                result.report
+            );
+        }
+    }
+}
+
+#[test]
+fn reserved_roots_and_qualified_segments_are_never_external() {
+    use unrattle::convert::path_root_location;
+    for name in ["crate", "self", "super", "Self"] {
+        for prefix in ["", "r#"] {
+            assert_eq!(
+                path_root_location(&format!("{prefix}{name}::T"), name),
+                None
+            );
+        }
+    }
+    for prefix in ["foo", "(a)", "<T>", "[a]", "$x"] {
+        assert_eq!(
+            path_root_location(&format!("{prefix}::ext::run()"), "ext"),
+            None
+        );
+    }
+}

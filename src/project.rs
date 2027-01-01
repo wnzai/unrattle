@@ -2231,35 +2231,48 @@ fn check_nested_crate_refs(
     // nested_crates is sorted and unique. Keep first offsets in that order
     // so dependency and diagnostic ordering is independent of source order.
     let mut offsets = vec![None; crates.len()];
-    for (ident, start) in convert::path_roots(src_for_idx) {
-        if let Ok(i) = crates.binary_search_by(|(key, _)| key.as_str().cmp(ident)) {
-            offsets[i].get_or_insert(start);
+    // Store only the first hit per (module, crate). A later binding
+    // invalidates that hit, but cannot hide an absolute path or a sibling.
+    let mut scoped = Vec::new();
+    convert::scan_paths(src_for_idx, &mut |ident, start, usage| {
+        let Ok(i) = crates.binary_search_by(|(key, _)| key.as_str().cmp(ident)) else {
+            return;
+        };
+        let scope = match usage {
+            convert::PathUse::Binding(scope) | convert::PathUse::Relative(scope) => scope,
+            convert::PathUse::Absolute => {
+                offsets[i].get_or_insert(start);
+                return;
+            }
+        };
+        let hit = matches!(usage, convert::PathUse::Relative(_)).then_some(start);
+        let key = (scope, i);
+        match scoped.binary_search_by_key(&key, |&(key, _)| key) {
+            Ok(pos) if hit.is_none() => scoped[pos].1 = None,
+            Ok(_) => {}
+            Err(pos) => scoped.insert(pos, (key, hit)),
+        }
+    });
+    for ((_, i), hit) in scoped {
+        if let Some(start) = hit {
+            offsets[i] = Some(start.min(offsets[i].unwrap_or(start)));
         }
     }
     for ((name, root), offset) in crates.iter().zip(offsets) {
         let Some(offset) = offset else { continue };
-        let local = conv.module_refs.iter().any(|mref| match mref {
-            ModuleRef::Standard { display_path, .. }
-            | ModuleRef::ExplicitPath { display_path, .. }
-            | ModuleRef::ConditionalPaths { display_path, .. } => display_path
-                .first()
-                .is_some_and(|id| id.strip_prefix("r#").unwrap_or(id) == name),
-            ModuleRef::InlinePathDir { .. } => false,
-        });
-        if !local {
-            if eligible_nested
-                .binary_search_by(|(k, _)| k.as_str().cmp(name.as_str()))
-                .is_ok()
-            {
-                local_nested.push(name.clone());
-            } else {
-                let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
-                let (line, col) = idx.line_col_at(src_for_idx, offset);
-                let root_slash = slash(root);
-                let root_dir = format!("{root_slash}/");
-                let root_prose = md_prose_path(&root_dir);
-                let root_code = md_code_span(&root_dir);
-                conv.findings.push(convert::Finding::at_line(
+        if eligible_nested
+            .binary_search_by(|(k, _)| k.as_str().cmp(name.as_str()))
+            .is_ok()
+        {
+            local_nested.push(name.clone());
+        } else {
+            let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
+            let (line, col) = idx.line_col_at(src_for_idx, offset);
+            let root_slash = slash(root);
+            let root_dir = format!("{root_slash}/");
+            let root_prose = md_prose_path(&root_dir);
+            let root_code = md_code_span(&root_dir);
+            conv.findings.push(convert::Finding::at_line(
                     Some(src_for_idx),
                     Some(idx),
                     line,
@@ -2273,7 +2286,6 @@ fn check_nested_crate_refs(
                         "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
                     )),
                 ));
-            }
         }
     }
 }

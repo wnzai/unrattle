@@ -4287,40 +4287,137 @@ fn integer_primitive(ty: &syn::Type) -> Option<(String, Span)> {
     .then_some((name, ident.span()))
 }
 
-/// Lex once for all candidate crates. A single colon introduces a type or
-/// field value, whereas the second segment of a qualified path is not a root.
-pub(crate) fn path_roots(source: &str) -> impl Iterator<Item = (&str, usize)> {
-    let mut offset = skip_shebang(source);
-    let mut candidate = None;
-    let mut qualified = false;
-    std::iter::from_fn(move || {
-        while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
-            let previous = candidate.take();
-            if kind == TokenKind::Colon && source.as_bytes().get(end) == Some(&b':') {
-                offset += 1;
-                qualified = true;
-                if previous.is_some() {
-                    return previous;
-                }
-                continue;
-            }
-            if !qualified && matches!(kind, TokenKind::Ident | TokenKind::RawIdent) {
-                let ident = &source[start..end];
-                candidate = Some((ident.strip_prefix("r#").unwrap_or(ident), start));
-            }
-            qualified = matches!(kind, TokenKind::Dot | TokenKind::Dollar);
-        }
-        None
-    })
+/// A module's opening brace identifies its scope. Zero is the file scope.
+/// Absolute paths bypass all module bindings.
+pub(crate) enum PathUse {
+    Binding(usize),
+    Relative(usize),
+    Absolute,
 }
 
-/// First one-based `(line, col)` where `name::` starts a path, as in `use name::item` or `name::call()`.
-/// Streams tokens directly without allocating a `Vec<Token>`.
-pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
-    if !source.contains("::") || !source.contains(name) {
-        return None;
+/// Stream both declarations and path roots so later declarations can shadow
+/// earlier references without retaining a token buffer or parsing a second AST.
+pub(crate) fn scan_paths(source: &str, emit: &mut dyn FnMut(&str, usize, PathUse)) {
+    use TokenKind::*;
+    let mut offset = skip_shebang(source);
+    let mut modules = Vec::new();
+    let mut scope = 0;
+    let mut depth = 0usize;
+    let mut importing = false;
+    let mut groups = Vec::new();
+    let mut prev = "";
+    let mut before = "";
+    let mut prev_start = 0;
+    let mut prev_ident = false;
+    // Classify the next identifier from its left context before consuming
+    // its trailing separator. A range is a single ".." token here.
+    let mut qualified = false;
+    let mut absolute = false;
+    while let Some((kind, start, mut end)) = next_non_trivia(source, &mut offset) {
+        let pair = matches!(kind, Colon | Dot)
+            && source.as_bytes().get(end) == Some(&source.as_bytes()[start]);
+        if pair {
+            offset += 1;
+            end += 1;
+        }
+        let text = &source[start..end];
+        let name = prev.strip_prefix("r#").unwrap_or(prev);
+        let ident = matches!(kind, Ident | RawIdent);
+        let separator = kind == Colon && pair;
+        let continuation = separator
+            && (matches!(prev, ")" | "]")
+                || (prev == ">" && before != "-")
+                || (prev_ident
+                    && !matches!(
+                        prev,
+                        "as" | "use"
+                            | "return"
+                            | "in"
+                            | "let"
+                            | "impl"
+                            | "for"
+                            | "dyn"
+                            | "where"
+                            | "mut"
+                            | "const"
+                    )));
+        if separator
+            && prev_ident
+            && continuation
+            && !qualified
+            && !matches!(name, "crate" | "self" | "super" | "Self")
+            && !groups.last().copied().unwrap_or(false)
+        {
+            emit(
+                name,
+                prev_start,
+                if absolute {
+                    PathUse::Absolute
+                } else {
+                    PathUse::Relative(scope)
+                },
+            );
+        }
+
+        // Only module-level declarations bind throughout this scope. A use
+        // tree binds its leaves (or aliases), never intermediate segments.
+        if depth == 0 && (text == "use" || (prev == "extern" && text == "crate")) {
+            importing = true;
+        }
+        if importing {
+            if prev_ident
+                && matches!(kind, Semi | Comma | CloseBrace)
+                && matches!(before, "::" | "as" | "{" | ",")
+            {
+                emit(name, prev_start, PathUse::Binding(scope));
+            }
+            match kind {
+                OpenBrace => groups.push(prev == "::" || groups.last().copied().unwrap_or(false)),
+                CloseBrace => {
+                    groups.pop();
+                }
+                Semi => {
+                    importing = false;
+                    groups.clear();
+                }
+                _ => {}
+            }
+        } else if depth == 0 && before == "mod" && prev_ident && matches!(kind, OpenBrace | Semi) {
+            emit(name, prev_start, PathUse::Binding(scope));
+            if kind == OpenBrace {
+                modules.push(scope);
+                scope = start;
+            }
+        } else {
+            match kind {
+                OpenBrace | OpenParen | OpenBracket => depth += 1,
+                CloseBrace if depth == 0 => scope = modules.pop().unwrap_or(0),
+                CloseBrace | CloseParen | CloseBracket => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        if ident {
+            absolute &= prev == "::";
+            qualified = matches!(prev, "." | "$") || (prev == "::" && !absolute);
+        } else {
+            absolute = separator && !continuation;
+        }
+        before = prev;
+        prev = text;
+        prev_start = start;
+        prev_ident = ident;
     }
-    let (_, start) = path_roots(source).find(|(root, _)| *root == name)?;
+}
+
+/// First one-based location of a lexical path root, before name resolution.
+pub fn path_root_location(source: &str, name: &str) -> Option<(usize, usize)> {
+    let mut first = None;
+    scan_paths(source, &mut |root, start, usage| {
+        if root == name && !matches!(usage, PathUse::Binding(_)) {
+            first.get_or_insert(start);
+        }
+    });
+    let start = first?;
     let prefix = &source[..start];
     let line_start = prefix.rfind('\n').map_or(0, |pos| pos + 1);
     Some((

@@ -1,0 +1,32 @@
+# expected external ext | module body
+- pub mod ext { pub struct T; } pub fn f(_: ext::T) {}
+- pub fn f(_: ext::T) {} pub(crate) mod r#ext { pub struct T; }
+- mod ext {} fn f(_: r#ext::T) {}
+- pub use a as ext; fn f(_: ext::T) {}
+- use a::ext; fn f(_: ext::T) {}
+- pub use a::{ext}; fn f(_: ext::T) {}
+- use a::{b as r#ext, c}; fn f(_: r#ext::T) {}
+- extern crate a as ext; fn f(_: ext::T) {}
+- mod inner { fn f(_: ext::T) {} use a::{b as ext}; }
+- mod inner { mod ext {} fn f(_: ext::T) {} }
+- use a::{ext::T};
+- fn f() { foo::ext::x(); o.ext::<T>(); }
+- macro_rules! m { ($ext:ident) => { $ext::x(); }; }
++ use ext::T;
++ use {ext::T};
++ mod ext { pub fn f() { ext::run(); } }
++ mod ext {} mod inner { pub fn f() { ext::run(); } }
++ mod inner { use a::ext; } fn f(_: ext::T) {}
++ mod ext {} fn f() { ::ext::run(); }
++ fn f() { let _ = 0..ext::N; }
++ fn f() { let _ = &a[..ext::N]; }
++ fn f() { let _ = S { ..ext::mk() }; }
++ fn f() { let _ = 0..=ext::N; }
++ fn f() { ::ext::run(); }
++ fn f() { <T as ::ext::Tr>::run(); }
++ fn f() -> ::ext::T { todo!() }
+- fn f() { tokens!((a)::ext::x, [a]::ext::x, <T>::ext::x, $ext::x); }
+- use a as ext; fn f(_: ext::T) {}
+- pub use a::ext; fn f(_: ext::T) {}
+- use a::{ext}; fn f(_: ext::T) {}
++ use ext::T; fn f(_: T) {}

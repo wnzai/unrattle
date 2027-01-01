@@ -91,6 +91,22 @@ try {
     'vendor/zeta/src/lib.rs': '',
     'vendor/alpha/src/lib.rs': '',
   }, { expectWrite: { strict: false, checked: false, audit: true }, expectMsg: 'a separate crate' });
+  const nestedPaths = fs.readFileSync(path.resolve(import.meta.dirname, '../../tests/fixtures/nested-paths.txt'), 'utf8');
+  for (const [i, row] of nestedPaths.split(/\r?\n/).entries()) {
+    if (!row || row.startsWith('#')) continue;
+    addDir('nested_scope_' + i, {
+      'src/lib.rt': '#![dialect(Rust)]\n' + row.slice(2) + '\n',
+      'vendor/ext/src/lib.rs': '',
+    }, { nestedDependency: row.startsWith('+') });
+  }
+  for (const [i, name] of ['crate', 'self', 'super', 'Self'].entries()) {
+    for (const prefix of ['', 'r#']) {
+      addDir('reserved_' + i + '_' + prefix + name, {
+        'src/lib.rs': 'fn f() { ' + prefix + name + '::run(); }',
+        ['vendor/' + name + '/src/lib.rs']: '',
+      }, { nestedDependency: false });
+    }
+  }
   const deep = {};
   for (let depth = 0; depth <= 16; depth++) {
     const file = depth ? 'n/'.repeat(depth - 1) + 'n.rt' : 'lib.rt';
@@ -730,6 +746,9 @@ try {
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.nestedDependency !== undefined && result.entries.some(e => e.code === 'UR4010') !== tc.nestedDependency) {
+        problems.push('wrong nested dependency classification');
+      }
       if (tc.unblockedModules && (!result.readiness.ready_to_compile || result.entries.some(e => e.code === 'UR4012'))) {
         problems.push('inactive or mutually exclusive declarations blocked compilation');
       }
