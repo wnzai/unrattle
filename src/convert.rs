@@ -3182,7 +3182,7 @@ fn analyze_source(
                         let can_lower_checked = matches!(matched, ClauseMatch::Lowered(_, _));
                         let (advice, hint) = match mode {
                             Mode::Strict | Mode::Audit => (
-                                "requires migration because strict conversion cannot preserve formal contracts",
+                                "clause needs migration because strict conversion cannot preserve formal contracts",
                                 if can_lower_checked {
                                     "Re-run with `--checked` to lower this unsigned equality contract to a runtime assertion, or add `assert!(...)` manually.".to_owned()
                                 } else {

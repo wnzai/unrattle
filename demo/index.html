@@ -96,9 +96,9 @@ fn main() {
 }
 </pre></div>
     <div class="pane report"><h2><span>stderr: migration report</span><span>strict</span></h2><pre><span class="low">contracts.rt:1: #![dialect(Rust)] removed; edition is set in Cargo.toml. [lowered]</span>
-<span class="rej">contracts.rt:4: requires requires migration because strict conversion cannot preserve formal contracts: &quot;x ≡ 7&quot; [rejected]</span>
-<span class="rej">contracts.rt:5: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span>
-<span class="rej">contracts.rt:9: ensures requires migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span></pre></div>
+<span class="rej">contracts.rt:4: requires clause needs migration because strict conversion cannot preserve formal contracts: &quot;x ≡ 7&quot; [rejected]</span>
+<span class="rej">contracts.rt:5: ensures clause needs migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span>
+<span class="rej">contracts.rt:9: ensures clause needs migration because strict conversion cannot preserve formal contracts: &quot;result ≡ 7&quot; [rejected]</span></pre></div>
   </div>
 </section>
 
