@@ -10,6 +10,21 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.30] - 2027-01-01
+
+This release brings the public CLI in line with the Playground already deployed from `main`.
+
+### Fixed
+
+- Module `#[cfg]` guards are now checked across target keys (`target_os`, `target_arch`, `unix`, `windows` and related target properties), so impossible or malformed module predicates are reported with source locations instead of being accepted silently (#116).
+- Unicode module subtrees respect cfg liveness, and numeric `main` return tails are cleaned up with exact source locations (#119).
+
+### Changed
+
+- Multi-file conversion reuses module spans and bounds staged writes, so large inline-module projects convert faster and a failed write never commits a partial project (#119).
+- Playground: cfg diagnostics link across files to the reported source location, and mobile diagnostic navigation is more compact with larger tap targets (#117).
+- Download sizes in the website and READMEs match the v0.6.29 packages and deployed WASM in all eight languages (#118).
+
 ## [0.6.29] - 2026-12-31
 
 ### Fixed

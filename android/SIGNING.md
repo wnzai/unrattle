@@ -20,8 +20,8 @@ The pinned SHA-256 digest is stored in [`release-cert.sha256`](release-cert.sha2
 Users can independently verify any downloaded APK:
 
 ```sh
-apksigner verify --verbose --print-certs unrattle-android-v0.6.29-vc629-release.apk
-shasum -a 256 -c unrattle-android-v0.6.29-vc629-release.apk.sha256
+apksigner verify --verbose --print-certs unrattle-android-v0.6.30-vc630-release.apk
+shasum -a 256 -c unrattle-android-v0.6.30-vc630-release.apk.sha256
 ```
 
 ## Offline Local Build & Sign Workflow
