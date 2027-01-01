@@ -1,0 +1,37 @@
+#![dialect(Rust)]
+
+pub mod ext {
+    pub struct T;
+}
+
+pub fn f(_: ext::T) -> u32 {
+    inner::g()
+}
+
+mod inner {
+    pub fn g() -> u32 {
+        real_ext::f()
+    }
+}
+
+extern crate auxiliary as helpers;
+
+pub fn local_bindings() -> u32 {
+    mod nested {
+        pub struct Value;
+    }
+    use nested as local;
+    let _: local::Value = nested::Value;
+    helpers::value()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_parent_module() {
+        let value: ext::T = ext::T;
+        assert_eq!(f(value), 42);
+    }
+}

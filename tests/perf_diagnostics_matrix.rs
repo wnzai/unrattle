@@ -811,3 +811,148 @@ fn unconditional_unicode_route_wins_over_shared_cfg_fanout() {
         }
     }
 }
+
+#[test]
+fn nested_paths_keep_first_scalar_location_and_ignore_non_roots() {
+    let prefix = "pub fn f(雪: /*😀*/ ";
+    let line = format!("{prefix}r#zeta::Value, _: alpha::Value) {{ zeta::call(); }}");
+    let source = format!(
+        "\u{feff}#![dialect(Rust)]\r\n\
+         // zeta:: alpha::\r\n\
+         const S: &str = \"zeta::\";\r\n\
+         use outer::zeta::Other;\r\n\
+         {line}\r\n"
+    );
+    for mode in [Mode::Strict, Mode::Checked, Mode::Audit] {
+        let files = [
+            ("src/lib.rt", source.as_str()),
+            ("vendor/zeta/src/lib.rs", ""),
+            ("vendor/alpha/src/lib.rs", ""),
+        ]
+        .into_iter()
+        .map(|(path, text)| SourceFile {
+            path: path.into(),
+            text: Ok(text.into()),
+        })
+        .collect();
+        let result = migrate(project(files), mode);
+        let findings: Vec<_> = result
+            .entries
+            .iter()
+            .filter(|e| e.code == "UR4010")
+            .collect();
+        assert_eq!(findings.len(), 2, "{}", result.report);
+        for (name, col) in [
+            ("zeta", prefix.chars().count() + 1),
+            (
+                "alpha",
+                line.split_once("alpha").unwrap().0.chars().count() + 1,
+            ),
+        ] {
+            let entry = findings.iter().find(|e| e.message.contains(name)).unwrap();
+            assert_eq!((entry.line, entry.col), (Some(5), Some(col)));
+            assert_eq!(entry.snippet.as_deref(), Some(line.as_str()));
+            assert!(entry.suggestion.as_ref().unwrap().contains("Cargo.toml"));
+        }
+    }
+}
+
+#[test]
+fn path_roots_skip_qualified_segments_and_macro_variables() {
+    use unrattle::convert::path_root_location;
+    for source in [
+        "outer::dep::item",
+        "obj.dep::item",
+        "$dep::item",
+        "dep: :item /* :: */",
+        "cr#\"dep::item\"#",
+    ] {
+        assert_eq!(path_root_location(source, "dep"), None, "{source}");
+    }
+    assert_eq!(
+        path_root_location("雪: r#dep /* comment */ ::Item", "dep"),
+        Some((1, 4))
+    );
+}
+
+#[test]
+fn raw_local_module_shadows_a_nested_crate() {
+    let files = [
+        (
+            "src/lib.rs",
+            "mod r#type; pub fn value() -> u8 { r#type::VALUE }",
+        ),
+        ("src/type.rs", "pub const VALUE: u8 = 1;"),
+        ("vendor/type/src/lib.rs", "pub const VALUE: u8 = 2;"),
+    ]
+    .into_iter()
+    .map(|(path, text)| SourceFile {
+        path: path.into(),
+        text: Ok(text.into()),
+    })
+    .collect();
+    let result = migrate(project(files), Mode::Strict);
+    assert!(result.write, "{}", result.report);
+    assert!(!result.manifest.contains("[dependencies]"));
+    assert!(!result.entries.iter().any(|e| e.code == "UR4010"));
+}
+
+#[test]
+fn nested_dependencies_respect_module_scopes_and_path_boundaries() {
+    for row in include_str!("fixtures/nested-paths.txt")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+    {
+        let (expected, body) = row.split_once(' ').unwrap();
+        for root in ["vendor/ext", "ext"] {
+            let result = migrate(
+                project(vec![
+                    SourceFile {
+                        path: "src/lib.rt".into(),
+                        text: Ok(format!("#![dialect(Rust)]\n{body}\n")),
+                    },
+                    SourceFile {
+                        path: format!("{root}/src/lib.rs").into(),
+                        text: Ok(String::new()),
+                    },
+                ]),
+                Mode::Strict,
+            );
+            if root == "vendor/ext" && body.starts_with("use ext::{self, T}") {
+                let entry = result.entries.iter().find(|e| e.code == "UR4010").unwrap();
+                assert_eq!((entry.line, entry.col), (Some(2), Some(5)));
+            }
+            assert_eq!(
+                result.entries.iter().any(|e| e.code == "UR4010"),
+                expected == "+" && root != "ext",
+                "{row}\n{}",
+                result.report
+            );
+            assert_eq!(
+                result.manifest.contains("crates/ext"),
+                expected == "+" && root == "ext",
+                "{row}\n{}",
+                result.report
+            );
+        }
+    }
+}
+
+#[test]
+fn reserved_roots_and_qualified_segments_are_never_external() {
+    use unrattle::convert::path_root_location;
+    for name in ["crate", "self", "super", "Self"] {
+        for prefix in ["", "r#"] {
+            assert_eq!(
+                path_root_location(&format!("{prefix}{name}::T"), name),
+                None
+            );
+        }
+    }
+    for prefix in ["foo", "(a)", "<T>", "[a]", "$x"] {
+        assert_eq!(
+            path_root_location(&format!("{prefix}::ext::run()"), "ext"),
+            None
+        );
+    }
+}

@@ -1210,6 +1210,34 @@ fn crate_edition_carries_over_for_rs_and_errors_test_deps_are_ignored() {
 }
 
 #[test]
+fn nested_type_and_raw_paths_generate_compilable_dependencies() {
+    let temp = Scratch::new();
+    let out = temp.0.join("typed");
+    success(migrate(&fixture("edges/typed_paths"), &out, None));
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    for name in ["codec", "model_kit", "ext"] {
+        assert!(manifest.contains(&format!("crates/{name}")), "{manifest}");
+    }
+    success(cargo(&out, "check", &["--all-targets"]));
+    cargo_clippy_or_check(&out);
+}
+
+#[test]
+fn inline_module_shadows_only_its_own_dependency() {
+    let temp = Scratch::new();
+    let out = temp.0.join("scoped");
+    success(migrate(&fixture("edges/scoped_paths"), &out, None));
+    let manifest = fs::read_to_string(out.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/real_ext"));
+    assert!(manifest.contains("crates/auxiliary"));
+    for shadowed in ["ext", "helpers", "local"] {
+        assert!(!manifest.contains(&format!("crates/{shadowed}")));
+        assert!(!out.join("crates").join(shadowed).exists());
+    }
+    cargo_clippy_or_check(&out);
+}
+
+#[test]
 fn local_nested_library_crate_converts_and_blocks_on_subcrate_issues() {
     let tmp = Scratch::new();
     // Positive: self-contained nested library crate becomes a Cargo path dependency.

@@ -1,0 +1,74 @@
+# expected external ext | module body
+- pub mod ext { pub struct T; } pub fn f(_: ext::T) {}
+- pub fn f(_: ext::T) {} pub(crate) mod r#ext { pub struct T; }
+- mod ext {} fn f(_: r#ext::T) {}
+- pub use a as ext; fn f(_: ext::T) {}
+- use a::ext; fn f(_: ext::T) {}
+- pub use a::{ext}; fn f(_: ext::T) {}
+- use a::{b as r#ext, c}; fn f(_: r#ext::T) {}
+- extern crate a as ext; fn f(_: ext::T) {}
+- mod inner { fn f(_: ext::T) {} use a::{b as ext}; }
+- mod inner { mod ext {} fn f(_: ext::T) {} }
+- use a::{ext::T};
+- fn f() { foo::ext::x(); o.ext::<T>(); }
+- macro_rules! m { ($ext:ident) => { $ext::x(); }; }
++ use ext::T;
++ use {ext::T};
++ mod ext { pub fn f() { ext::run(); } }
++ mod ext {} mod inner { pub fn f() { ext::run(); } }
++ mod inner { use a::ext; } fn f(_: ext::T) {}
++ mod ext {} fn f() { ::ext::run(); }
++ fn f() { let _ = 0..ext::N; }
++ fn f() { let _ = &a[..ext::N]; }
++ fn f() { let _ = S { ..ext::mk() }; }
++ fn f() { let _ = 0..=ext::N; }
++ fn f() { ::ext::run(); }
++ fn f() { <T as ::ext::Tr>::run(); }
++ fn f() -> ::ext::T { todo!() }
+- fn f() { tokens!((a)::ext::x, [a]::ext::x, <T>::ext::x, $ext::x); }
+- use a as ext; fn f(_: ext::T) {}
+- pub use a::ext; fn f(_: ext::T) {}
+- use a::{ext}; fn f(_: ext::T) {}
++ use ext::T; fn f(_: T) {}
+- fn f() { mod ext { pub struct T; } let _: ext::T; }
+- fn f() { use a as ext; { let _: ext::T; } }
++ fn f() { use a as ext; } fn g() { ext::run(); }
++ fn f() { { mod ext {} } ext::run(); }
+- pub mod ext; #[cfg(test)] mod tests { use super::*; #[test] fn t() { ext::run(); } }
+- pub mod ext; #[cfg(test)] mod tests { use super::*; fn t() { let _: ext::T; } }
+- mod tests { use super::*; fn t() { ext::run(); } } use a as ext;
++ mod ext {} mod inner { use super::*; mod deeper { fn f() { ext::run(); } } }
+- pub mod a { pub mod ext {} } pub use a::*; fn g(_: ext::T) {}
+- use a::*; fn g(_: ext::T) {} mod a { pub use b as ext; }
++ use unknown::*; fn g(_: ext::T) {}
+- use a::ext::{self, T}; fn g(_: ext::T) {}
+- use a::{ext::{self, T}, b as ext2}; fn g(_: ext::T) {}
+- use a::b::{self as ext, T}; fn g(_: ext::T) {}
++ use a::ext::{self as other, T}; fn g(_: ext::T) {}
++ extern crate ext;
++ extern crate ext as alias;
++ extern crate ext as _;
++ fn f() { if ::ext::OK {} }
++ fn f() { match ::ext::K { _ => () } }
++ fn f() { while ::ext::OK {} }
++ fn f() { loop { break ::ext::K; } }
++ fn f() { let _ = a > ::ext::K; }
++ impl<T> ::ext::Tr for S<T> {}
++ fn f() { let _ = a < b && c > ::ext::K; }
+- fn f() { foo::<Vec<u8>>::ext::x(); }
+- fn f() { <T as Tr>::ext::x(); }
++ fn f() { tokens!(else ::ext::K, unsafe ::ext::K, move ::ext::K, static ::ext::K); }
++ use ext::{self, T}; pub fn g(_: T) { ext::run(); }
++ pub use ext::{self};
++ use ext::{T, self}; fn g(_: T) { ext::run(); }
++ pub mod m { pub use ext::{self, T}; }
++ use ext::{self as e}; fn g() { e::run(); }
+- pub mod ext {} pub mod a { pub mod b { use super::super::*; pub fn f(_: ext::T) {} } }
+- pub mod ext {} pub mod a { use crate::*; pub fn f(_: ext::T) {} }
+- pub mod a { pub mod ext {} } pub mod b { use crate::a::*; pub fn f(_: ext::T) {} }
++ pub mod a { pub mod ext {} pub mod b { use super::super::*; pub fn f(_: ext::T) {} } }
+- mod a { pub mod b { pub mod ext {} } } use a::b::*; fn f(_: ext::T) {}
+- mod a { pub mod b { pub mod ext {} } } use self::a::{b::*}; fn f(_: ext::T) {}
+- mod a { pub mod b { pub mod ext {} } } use crate::{a::{b::*, c}, d}; fn f(_: ext::T) {}
++ mod a { pub mod ext {} } use unknown::a::*; fn f(_: ext::T) {}
++ mod a { pub mod ext {} } use ::a::*; fn f(_: ext::T) {}

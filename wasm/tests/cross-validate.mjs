@@ -86,6 +86,27 @@ try {
     'src/lib.rt': '#![dialect(Rust)]\r\n\tpub fn f(){ /*雪😀*/ unsafe {} /* ``<img>\u200b\ufeff\u202e\u2066\u2028\u2029\x1b */ }\r\n',
     'src/a`[x]*&\u200b\u2028.rt': '#[total]\nfn g() {}\n',
   });
+  addDir('nested_path_locations', {
+    'src/lib.rt': '#![dialect(Rust)]\r\npub fn f(雪: /*😀*/ r#zeta::Value, _: alpha::Value) {}\r\n',
+    'vendor/zeta/src/lib.rs': '',
+    'vendor/alpha/src/lib.rs': '',
+  }, { expectWrite: { strict: false, checked: false, audit: true }, expectMsg: 'a separate crate' });
+  const nestedPaths = fs.readFileSync(path.resolve(import.meta.dirname, '../../tests/fixtures/nested-paths.txt'), 'utf8');
+  for (const [i, row] of nestedPaths.split(/\r?\n/).entries()) {
+    if (!row || row.startsWith('#')) continue;
+    addDir('nested_scope_' + i, {
+      'src/lib.rt': '#![dialect(Rust)]\n' + row.slice(2) + '\n',
+      'vendor/ext/src/lib.rs': '',
+    }, { nestedDependency: row.startsWith('+') });
+  }
+  for (const [i, name] of ['crate', 'self', 'super', 'Self'].entries()) {
+    for (const prefix of ['', 'r#']) {
+      addDir('reserved_' + i + '_' + prefix + name, {
+        'src/lib.rs': 'fn f() { ' + prefix + name + '::run(); }',
+        ['vendor/' + name + '/src/lib.rs']: '',
+      }, { nestedDependency: false });
+    }
+  }
   const deep = {};
   for (let depth = 0; depth <= 16; depth++) {
     const file = depth ? 'n/'.repeat(depth - 1) + 'n.rt' : 'lib.rt';
@@ -719,9 +740,15 @@ try {
       const wasmJson = bindings.migrate(files, directory, pkgName, bazel, mode);
       const result = JSON.parse(wasmJson);
       result.report = withSkippedFiles(result.report, skipped);
+      // The CLI also prints excluded report rows as actionable notices.
+      const notices = result.report.split('\n').filter(line => line.includes('[excluded]'))
+        .map(line => `Ignored ${line}. Next: use the selected source root or add a module declaration so the file is reachable.\n`).join('');
       const problems = [];
 
       if ((run.status === 0) !== result.write) problems.push(`exit ${run.status} vs write ${result.write}`);
+      if (tc.nestedDependency !== undefined && result.entries.some(e => e.code === 'UR4010') !== tc.nestedDependency) {
+        problems.push('wrong nested dependency classification');
+      }
       if (tc.unblockedModules && (!result.readiness.ready_to_compile || result.entries.some(e => e.code === 'UR4012'))) {
         problems.push('inactive or mutually exclusive declarations blocked compilation');
       }
@@ -791,7 +818,7 @@ try {
         for (const [file, body] of expected) {
           if (!actual.includes(file) || !fs.readFileSync(path.join(out, file)).equals(Buffer.from(body))) problems.push(`${file} differs`);
         }
-      } else if (run.stderr !== `${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
+      } else if (run.stderr !== `${notices}${result.report}\nNo project written.\nNext: fix the [rejected] file:line items above and retry, or pass --audit to write MIGRATION.md.\n`) {
         problems.push('stderr report differs');
       }
 

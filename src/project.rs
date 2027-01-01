@@ -1160,18 +1160,10 @@ pub fn slash(path: &Path) -> String {
     slash_cow(path).into_owned()
 }
 
-fn is_reserved_package_name(name: &str) -> bool {
-    if matches!(
+pub(crate) fn rust_keyword(name: &str) -> bool {
+    matches!(
         name,
-        "std"
-            | "core"
-            | "alloc"
-            | "test"
-            | "proc_macro"
-            | "proc-macro"
-            | "build"
-            | "as"
-            | "async"
+        "as" | "async"
             | "await"
             | "break"
             | "const"
@@ -1210,7 +1202,15 @@ fn is_reserved_package_name(name: &str) -> bool {
             | "use"
             | "where"
             | "while"
-    ) {
+    )
+}
+
+fn is_reserved_package_name(name: &str) -> bool {
+    if matches!(
+        name,
+        "std" | "core" | "alloc" | "test" | "proc_macro" | "proc-macro" | "build"
+    ) || rust_keyword(name)
+    {
         return true;
     }
     reserved_device(name)
@@ -2212,6 +2212,7 @@ struct PendingFile {
     converted: Conversion,
 }
 
+#[inline(never)]
 fn check_nested_crate_refs(
     conv: &mut Conversion,
     src_opt: Option<&str>,
@@ -2225,28 +2226,32 @@ fn check_nested_crate_refs(
     let src_for_idx = src_opt.unwrap_or(conv.rust.as_str());
     let src_for_idx = src_for_idx.strip_prefix('\u{feff}').unwrap_or(src_for_idx);
     let mut lazy_idx: Option<convert::LineIndex> = None;
-    for (name, root) in crates {
-        let local = conv.module_refs.iter().any(|mref| match mref {
-            ModuleRef::Standard { display_path, .. }
-            | ModuleRef::ExplicitPath { display_path, .. }
-            | ModuleRef::ConditionalPaths { display_path, .. } => {
-                display_path.first().map(String::as_str) == Some(name.as_str())
-            }
-            ModuleRef::InlinePathDir { .. } => false,
-        });
-        if !local && let Some((line, col)) = convert::path_root_location(src_for_idx, name) {
-            if eligible_nested
-                .binary_search_by(|(k, _)| k.as_str().cmp(name.as_str()))
-                .is_ok()
-            {
-                local_nested.push(name.clone());
-            } else {
-                let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
-                let root_slash = slash(root);
-                let root_dir = format!("{root_slash}/");
-                let root_prose = md_prose_path(&root_dir);
-                let root_code = md_code_span(&root_dir);
-                conv.findings.push(convert::Finding::at_line(
+    if (!src_for_idx.contains("::") && !src_for_idx.contains("extern"))
+        || (crates.len() <= 4 && !crates.iter().any(|(name, _)| src_for_idx.contains(name)))
+    {
+        return;
+    }
+    let mut offsets = vec![None; crates.len()];
+    convert::scan_paths(src_for_idx, &mut offsets, &|ident| {
+        crates
+            .binary_search_by(|(key, _)| key.as_str().cmp(ident))
+            .ok()
+    });
+    for ((name, root), offset) in crates.iter().zip(offsets) {
+        let Some(offset) = offset else { continue };
+        if eligible_nested
+            .binary_search_by(|(k, _)| k.as_str().cmp(name.as_str()))
+            .is_ok()
+        {
+            local_nested.push(name.clone());
+        } else {
+            let idx = lazy_idx.get_or_insert_with(|| convert::LineIndex::new(src_for_idx));
+            let (line, col) = idx.line_col_at(src_for_idx, offset);
+            let root_slash = slash(root);
+            let root_dir = format!("{root_slash}/");
+            let root_prose = md_prose_path(&root_dir);
+            let root_code = md_code_span(&root_dir);
+            conv.findings.push(convert::Finding::at_line(
                     Some(src_for_idx),
                     Some(idx),
                     line,
@@ -2260,7 +2265,6 @@ fn check_nested_crate_refs(
                         "Convert {root_code} separately and add `{name} = {{ path = \"../{name}-rs\" }}` under `[dependencies]` in `Cargo.toml`."
                     )),
                 ));
-            }
         }
     }
 }
