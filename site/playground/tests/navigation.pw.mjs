@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { SUGGESTIONS, TEXT } from '../messages.js';
 
-const { chromium, webkit } = createRequire(import.meta.url)('playwright');
+const { chromium, webkit, firefox } = createRequire(import.meta.url)('playwright');
 const home = process.argv[2];
 const url = new URL('playground/', home).href;
 const total = Object.keys(SUGGESTIONS).find(key => key.startsWith('Remove `{0}` and cover'));
-for (const engine of [chromium, webkit]) {
+for (const engine of [chromium, webkit, firefox]) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage({
@@ -87,8 +87,55 @@ for (const engine of [chromium, webkit]) {
     await page.reload();
     await ready();
     await check('ja');
+    await page.goto(home + '?lang=de');
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async text => {
+          if (text !== document.getElementById('try-cmd').textContent) throw new Error('Denied');
+        },
+      } });
+    });
+    for (const [id, message] of [['try-cmd', TEXT.de.copied], ['install-cmd', TEXT.de.copyError]]) {
+      const command = page.locator('#' + id);
+      assert.equal(await command.evaluate(el => el.tabIndex), 0);
+      const button = page.locator(`[data-copy="${id}"]`);
+      const width = (await button.boundingBox()).width;
+      await button.press('Enter');
+      await page.waitForFunction(text => document.querySelector('#copy-status[role=status]').textContent === text, message);
+      assert.equal((await button.boundingBox()).width, width);
+      assert.equal(await button.textContent(), TEXT.de.copy);
+    }
+
+    // With motion enabled a separate horizontal reveal can cancel vertical centering.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(url + '?lang=de&example=rejected/contract');
+    await ready();
+    const source = (await page.inputValue('#input')).replace('#[total]',
+      '// 雪\n'.repeat(100) + ' '.repeat(140) + '#[total]') + '\n// tail'.repeat(120);
+    await page.fill('#input', source);
+    for (const mobile of [false, true]) {
+      if (mobile) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.press('#tab-source', 'Enter');
+        await page.locator('.editor').evaluate(el => el.scrollTo({ left: 0, top: 0, behavior: 'instant' }));
+        await page.press('#tab-rust', 'Enter');
+      }
+      const item = page.locator('#problems li[data-code=UR2002][data-line="103"][data-col="141"]');
+      if (mobile) await item.press('Enter');
+      else await item.locator('.entry-jump').tap();
+      await page.waitForFunction(() => {
+        const editor = document.querySelector('.editor').getBoundingClientRect();
+        const col = document.querySelector('#highlight .jump-target .col-target')?.getBoundingClientRect();
+        return col && col.left >= editor.left && col.right <= editor.right &&
+          col.top >= 0 && col.bottom <= innerHeight &&
+          Math.abs(col.y + col.height / 2 - editor.y - editor.height / 2) < 3;
+      });
+      await page.press('#sjb-dismiss', 'Enter');
+      assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart]),
+        ['input', source.indexOf('#[total]')]);
+    }
     assert.deepEqual(errors, []);
-    console.log(engine.name(), 'same-tab draft, explicit links, private storage and language recovery ok');
+    console.log(engine.name(), 'same-tab draft, explicit links, private storage, language recovery, copy feedback and long diagnostic jumps ok');
   } finally {
     await browser.close();
   }

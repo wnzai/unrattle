@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { chromium, webkit } = createRequire(import.meta.url)('playwright');
+const { chromium, webkit, firefox } = createRequire(import.meta.url)('playwright');
 const root = new URL(process.argv[2] || 'http://127.0.0.1:8770/');
 const viewports = [[1440, 900], [1024, 768], [390, 844], [320, 640], [320, 568]];
 const themes = ['light', 'dark'];
@@ -19,7 +19,7 @@ assert.ok(![...css.matchAll(/#([0-9a-f]{6})\b/gi)].some(([, hex]) =>
   warm([0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)))), 'warm palette token');
 
 const results = [];
-for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox })) {
   if (onlyEngine && onlyEngine !== engine) continue;
   const browser = await browserType.launch();
   try {
@@ -117,8 +117,9 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             const box = el.getBoundingClientRect();
             return box.width < 44 || box.height < 44;
           }).map(label) : [];
-          const clipped = controls.filter(el => el.scrollHeight > el.clientHeight + 2
-            || el.scrollWidth > el.clientWidth + 2).map(label);
+          // Firefox reports scroll dimensions for inline links with no client box.
+          const clipped = controls.filter(el => getComputedStyle(el).display !== 'inline' &&
+            (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2)).map(label);
           const navHidden = query('nav a').filter(el => el.getBoundingClientRect().right > width).length;
           const warm = query('body, header, main, .pane, .stage, .entry-tag, .pill').some(el => {
             const [r, g, b] = background(el);

@@ -753,7 +753,13 @@ function markJump(code, gutter, line, scroll = false) {
       const sRect = scroller.getBoundingClientRect();
       const tRect = target.getBoundingClientRect();
       const top = scroller.scrollTop + (tRect.top - sRect.top) - Math.max(0, (scroller.clientHeight - tRect.height) / 2);
-      scroller.scrollTop = Math.max(0, top);
+      // A second smooth scroll on the other axis cancels the first on long lines.
+      const col = target.querySelector('.col-target')?.getBoundingClientRect();
+      let left = scroller.scrollLeft;
+      if (col && (col.left < sRect.left + 64 || col.right > sRect.right - 24)) {
+        left += col.left - sRect.left - Math.max(64, sRect.width * 0.3);
+      }
+      scroller.scrollTo({ top, left });
     } else {
       target.scrollIntoView({ block: 'center' });
     }
@@ -2014,16 +2020,8 @@ async function main() {
     markJump('highlight', 'gutter', safeLine, true);
     const lineEl = $('highlight').querySelector('.jump-target');
     lineEl?.classList.add('jump-pulse');
-    const colEl = lineEl?.querySelector('.col-target');
-    if (colEl) {
-      const editor = document.querySelector('#source-pane .editor');
-      if (editor) {
-        const edRect = editor.getBoundingClientRect();
-        const colRect = colEl.getBoundingClientRect();
-        if (colRect.left < edRect.left + 64 || colRect.right > edRect.right - 24) {
-          editor.scrollLeft += (colRect.left - edRect.left) - Math.max(64, edRect.width * 0.3);
-        }
-      }
+    if (matchMedia('(max-width: 860px)').matches) {
+      $('source-jump-bar').scrollIntoView({ block: 'start' });
     }
     const input = $('input');
     if (input) {
@@ -2138,6 +2136,7 @@ async function main() {
       });
       renderCurrentSource();
       showOutput();
+      $('input').focus({ preventScroll: true });
       return;
     }
     if (e.target.closest('#sjb-back')) {

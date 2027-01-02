@@ -1,4 +1,4 @@
-import { FIRST } from './playground/messages.js';
+import { FIRST, TEXT } from './playground/messages.js';
 import { languageMenu } from './language.js';
 import './stage.js';
 
@@ -685,10 +685,11 @@ const translations = {
 };
 
 let homeLangEpoch = 0;
+const copyStatus = document.getElementById('copy-status');
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
     const epoch = homeLangEpoch;
-    if (!button.dataset.origLabel) button.dataset.origLabel = button.textContent;
+    copyStatus.textContent = '';
     clearTimeout(Number(button.dataset.copyTimer || 0));
     let ok = true;
     try {
@@ -697,16 +698,14 @@ for (const button of document.querySelectorAll('[data-copy]')) {
       ok = false;
     }
     if (epoch !== homeLangEpoch) return;
-    button.textContent = ok ? '✓' : '×';
+    const labels = TEXT[document.documentElement.lang] ?? TEXT.en;
+    copyStatus.textContent = ok ? labels.copied : labels.copyError;
     button.classList.toggle('copied', ok);
+    button.classList.toggle('copy-error', !ok);
     button.dataset.copyTimer = String(setTimeout(() => {
       if (epoch !== homeLangEpoch) return;
-      const lang = document.documentElement.lang;
-      const localized = button.dataset.text ? translations[lang]?.[button.dataset.text] : null;
-      button.textContent = localized ?? (lang === 'en' ? 'Copy' : button.dataset.origLabel) ?? button.textContent;
-      delete button.dataset.origLabel;
       delete button.dataset.copyTimer;
-      button.classList.remove('copied');
+      button.classList.remove('copied', 'copy-error');
     }, 1400));
   });
 }
@@ -832,12 +831,12 @@ const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
 languageMenu(lang => {
   homeLangEpoch++;
+  copyStatus.textContent = '';
   const text = translations[lang];
   for (const button of document.querySelectorAll('[data-copy]')) {
     clearTimeout(Number(button.dataset.copyTimer || 0));
-    delete button.dataset.origLabel;
     delete button.dataset.copyTimer;
-    button.classList.remove('copied');
+    button.classList.remove('copied', 'copy-error');
   }
   document.querySelectorAll('[data-first]').forEach(el => {
     const value = FIRST[lang][el.dataset.first];
