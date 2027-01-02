@@ -28,7 +28,7 @@
   <text class="mono p" x="676" y="292"><tspan class="k">fn</tspan> only_seven(x: u8) -&gt; u8</text>
   <text class="mono p" x="696" y="320"><tspan class="c">/* requires checked at runtime. */</tspan></text>
   <text class="mono p" x="696" y="348"><tspan class="c">/* ensures checked at runtime. */</tspan></text>
-  <text class="mono p" x="676" y="376">{ … ::core::assert!(value … == 7u128,</text>
+  <text class="mono p" x="676" y="376">{ … ::core::assert!(…(x) == 7u8,</text>
   <text class="mono p" x="696" y="404">"UnRattle requires failed"); … }</text>
 
   <rect x="64" y="496" width="1152" height="80" rx="10" fill="#111116" stroke="#26262d"/>

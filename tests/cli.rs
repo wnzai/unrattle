@@ -2156,7 +2156,7 @@ fn track_d_adversarial_regressions_are_guarded() {
     success(migrate(&u128_file, &u128_out, Some("--checked")));
     let u128_rs = fs::read_to_string(u128_out.join("src/main.rs")).unwrap();
     assert!(
-        !u128_rs.contains("as ::core::primitive::u128") && u128_rs.contains("value == 42u128"),
+        !u128_rs.contains("as ::core::primitive::u128") && u128_rs.contains(") == 42u128"),
         "{u128_rs}"
     );
     // 4. Single-file package name matches valid file stem and falls back for invalid stems.

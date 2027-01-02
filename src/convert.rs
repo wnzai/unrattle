@@ -2396,11 +2396,6 @@ fn analyze_source(
     let mut unclosed_bracket = false;
     let mut unclosed_brace = false;
     let mut saw_nested_cfg = false;
-    // Constants and unit constructors turn `let value` into a pattern. A glob
-    // can introduce one even when the identifier never occurs in this file.
-    let mut binding_risk = false;
-    let mut use_depth = None;
-    let mut repeat_suffix = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     // Only a non-leading inner attribute can require closure disambiguation.
@@ -2641,37 +2636,6 @@ fn analyze_source(
         let cur_delim_depth = depth.delim_depth();
         penultimate = previous;
         previous = &source[start..end];
-        // Even standard-looking macro paths can resolve to user macros. Scan
-        // their tokens like other source, without trying to resolve macro names.
-        match kind {
-            TokenKind::Ident if previous == "use" => {
-                use_depth = Some(cur_delim_depth);
-                repeat_suffix = false;
-            }
-            TokenKind::Ident | TokenKind::RawIdent => {
-                binding_risk |= matches!(previous, "value" | "r#value");
-            }
-            TokenKind::Colon | TokenKind::OpenBrace | TokenKind::Dollar => {}
-            // Only a macro repetition can open parentheses in an import path.
-            // Allow its separator and quantifier, e.g. `use $($p)::+::*`.
-            TokenKind::OpenParen if penultimate == "$" => {}
-            TokenKind::CloseParen if use_depth.is_some_and(|base| cur_delim_depth > base) => {
-                repeat_suffix = true;
-            }
-            TokenKind::Plus | TokenKind::Star | TokenKind::Question if repeat_suffix => {
-                repeat_suffix = false;
-            }
-            TokenKind::Comma | TokenKind::CloseBrace
-                if use_depth.is_some_and(|base| cur_delim_depth > base) => {}
-            TokenKind::Star if use_depth.is_some() => {
-                // A repetition can supply the separator itself: `$($p::)+*`
-                // or `{$($x,)* *}`. Only quantifiers keep the import active.
-                binding_risk |= matches!(penultimate, "{" | "," | "+" | "*" | "?")
-                    || (penultimate == ":" && depth.s.prev2_kind == TokenKind::Colon);
-                use_depth = None;
-            }
-            _ => use_depth = None,
-        }
         leading = false;
         let prev_was_expr_end = depth.s.prev_was_expr_end;
         let is_return_arrow = kind == TokenKind::Gt
@@ -3126,12 +3090,7 @@ fn analyze_source(
                                         break;
                                     }
                                     if matches!(matched, ClauseMatch::Unmatched) {
-                                        *matched = match check_clause(
-                                            source,
-                                            function,
-                                            clause,
-                                            binding_risk,
-                                        ) {
+                                        *matched = match check_clause(source, function, clause) {
                                             Some(edits) => {
                                                 ClauseMatch::Lowered(item_start..item_end, edits)
                                             }
@@ -4722,12 +4681,7 @@ struct ContractEdit {
     suffix: String,
 }
 
-fn check_clause(
-    source: &str,
-    function: &syn::ItemFn,
-    clause: &Clause<'_>,
-    binding_risk: bool,
-) -> Option<ContractEdit> {
+fn check_clause(source: &str, function: &syn::ItemFn, clause: &Clause<'_>) -> Option<ContractEdit> {
     if !clause.qualifier.is_empty() || !matches!(clause.kind, "requires" | "ensures") {
         return None;
     }
@@ -4785,16 +4739,11 @@ fn check_clause(
         } else {
             open_end
         };
-        let prefix = if binding_risk {
-            format!(
-                "\n    {{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>({name}) == {number}{ty}, \"UnRattle requires failed\"); }}\n"
-            )
-        } else {
-            let cast = contract_cast(&ty);
-            format!(
-                "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!(value{cast} == {number}u128, \"UnRattle requires failed\"); }}\n"
-            )
-        };
+        // A macro in another file can introduce a constant with any binding name.
+        // Use typed expressions without local patterns for both kinds of check.
+        let prefix = format!(
+            "\n    {{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>({name}) == {number}{ty}, \"UnRattle requires failed\"); }}\n"
+        );
         return Some(ContractEdit {
             start: at,
             end: at,
@@ -4833,34 +4782,15 @@ fn check_clause(
     let end = expr_range.end;
     // A successful unsigned equality determines the exact return value.
     // identity supplies the original type context and evaluates the tail once.
-    let (prefix, suffix) = if binding_risk {
-        (
-            format!("{{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>("),
-            format!(") == {number}{ty}, \"UnRattle ensures failed\"); {number}{ty} }}"),
-        )
-    } else {
-        let cast = contract_cast(&ty);
-        (
-            format!("{{ let value: ::core::primitive::{ty} = "),
-            format!(
-                "; ::core::assert!(value{cast} == {number}u128, \"UnRattle ensures failed\"); value }}"
-            ),
-        )
-    };
+    let prefix =
+        format!("{{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>(");
+    let suffix = format!(") == {number}{ty}, \"UnRattle ensures failed\"); {number}{ty} }}");
     Some(ContractEdit {
         start,
         end,
         prefix,
         suffix,
     })
-}
-
-fn contract_cast(ty: &str) -> &'static str {
-    if ty == "u128" {
-        ""
-    } else {
-        " as ::core::primitive::u128"
-    }
 }
 
 fn is_ident(text: &str) -> bool {
@@ -6836,7 +6766,7 @@ fn main() -> u8 {
             assert!(
                 result
                     .rust
-                    .contains(&format!("{attrs} \n    {{ let value:")),
+                    .contains(&format!("{attrs} \n    {{ ::core::assert!(")),
                 "{}",
                 result.rust
             );
@@ -6878,7 +6808,7 @@ fn main() -> u8 {
             "{:?}",
             res.findings.iter().map(|f| &f.message).collect::<Vec<_>>()
         );
-        assert!(res.rust.contains("== 1000u128"), "{}", res.rust);
+        assert!(res.rust.contains("== 1000u32"), "{}", res.rust);
         assert!(
             res.rust.contains("::std::process::ExitCode"),
             "{}",
