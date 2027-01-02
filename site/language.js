@@ -10,7 +10,7 @@ function resolve(tag) {
   if (Object.prototype.hasOwnProperty.call(languages, code)) return code;
 }
 
-export function languageMenu(apply) {
+export function languageMenu(apply, onStorageChange = () => {}) {
   const select = document.getElementById('lang');
   select.replaceChildren();
   for (const [code, name] of Object.entries(languages)) {
@@ -19,13 +19,30 @@ export function languageMenu(apply) {
     select.append(option);
   }
   const query = resolve(new URL(location.href).searchParams.get('lang'));
-  let stored;
-  try { stored = resolve(localStorage.getItem('unrattle-lang')); } catch {}
+  let stored, pendingLanguage;
+  try { stored = resolve(localStorage.getItem('unrattle-lang')); } catch { onStorageChange(false); }
+  function flushLanguage() {
+    try {
+      if (pendingLanguage) {
+        localStorage.setItem('unrattle-lang', pendingLanguage);
+        pendingLanguage = null;
+      } else {
+        // A read can also fail before any preference has been selected.
+        localStorage.getItem('unrattle-lang');
+      }
+      return true;
+    } catch { return false; }
+  }
+  window.addEventListener('storage', event => {
+    // Never replay a failed selection over a newer choice from another tab.
+    if (event.key === 'unrattle-lang' || event.key === null) pendingLanguage = null;
+  });
   function set(code, remember) {
     select.value = document.documentElement.lang = code;
     select.setAttribute('aria-label', languages[code]);
     if (remember) {
-      try { localStorage.setItem('unrattle-lang', code); } catch {}
+      pendingLanguage = code;
+      onStorageChange(flushLanguage());
     }
     apply(code);
   }
@@ -65,8 +82,11 @@ export function languageMenu(apply) {
     clearTimeout(timer);
     syncUrl();
   };
-  set(pending || query || stored || resolve(navigator.language) || 'en', !!(pending || query));
+  // Replaying a tab's URL during an update must not undo another tab's choice.
+  const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  set(pending || query || stored || resolve(navigator.language) || 'en', !!query && !reload);
   if (pending) syncUrl();
+  return flushLanguage;
 }
 
 // Buttons have independent feedback, but only the latest action owns the live region.

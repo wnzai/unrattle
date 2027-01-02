@@ -1,6 +1,7 @@
 // NODE_PATH=<node_modules> node site/playground/tests/resilience.pw.mjs <site-root-or-playground-url> [chromium|firefox|webkit]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { contrast } from './contrast.mjs';
 import { TEXT, FIRST } from '../messages.js';
 
 const { chromium, firefox, webkit } = createRequire(import.meta.url)('playwright');
@@ -14,47 +15,13 @@ const playground = new URL('playground/?lang=en', base).href;
 const draft = '#![dialect(Rust)]\nfn main() { println!("RESILIENCE_DRAFT"); }\n';
 const browser = await browserType.launch();
 
-async function contrast(page, selectors) {
-  const values = await page.evaluate((selectors) => {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const rgba = (color) => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 1, 1);
-      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
-    };
-    const blend = (above, below) => below.map((v, i) => (v * (255 - above[3]) + above[i] * above[3]) / 255);
-    const luminance = (rgb) => rgb.reduce((sum, value, i) => {
-      const c = value / 255;
-      return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    }, 0);
-    return selectors.flatMap((selector) => [...document.querySelectorAll(selector)].filter(
-      (el) => el.getClientRects().length && !el.disabled,
-    ).map((el) => {
-      const layers = [];
-      for (let node = el; node; node = node.parentElement) {
-        layers.unshift(rgba(getComputedStyle(node).backgroundColor));
-      }
-      const bg = layers.reduce((prev, layer) => blend(layer, prev), [255, 255, 255]);
-      const fg = blend(rgba(getComputedStyle(el).color), bg);
-      const levels = [luminance(bg), luminance(fg)].sort((a, b) => a - b);
-      return [selector, (levels[1] + 0.05) / (levels[0] + 0.05)];
-    }));
-  }, selectors);
-  assert.ok(values.length);
-  for (const [selector, ratio] of values) {
-    assert.ok(ratio >= 4.5, `${selector}: contrast ${ratio.toFixed(2)}`);
-  }
-}
-
 async function noOverflow(page, desc) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 0, `${desc}: ${overflow}px horizontal overflow`);
 }
 
 try {
-  const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 900 } });
+  const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 900 } });
   const page = await context.newPage();
   const home = await context.newPage();
 
@@ -79,7 +46,7 @@ try {
   const response = await page.goto(playground, { waitUntil: 'domcontentloaded' });
   assert.ok(response.ok(), `Playground ${playground} returned HTTP ${response.status()}`);
   await wasmStarted;
-  await page.locator('#tab-source').click();
+  await page.locator('#tab-source').tap();
   await page.locator('#input').fill(draft);
   await page.clock.fastForward(8_000);
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, TEXT.en.wasmSlow);
@@ -87,7 +54,7 @@ try {
   await page.clock.fastForward(12_000);
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, TEXT.en.wasmTimeout);
   unblockInitialWasm();
-  await page.locator('#retry').click();
+  await page.locator('#retry').tap();
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, FIRST.en.failed);
   assert.equal(await page.locator('#input').inputValue(), draft);
   assert.equal(await page.locator('#download').isDisabled(), true);
@@ -118,10 +85,10 @@ try {
     }
   }
   await page.locator('#lang').selectOption('en');
-  await page.locator('#retry').click();
+  await page.locator('#retry').tap();
   await page.waitForSelector('#status.ok');
   assert.equal(await page.locator('#input').inputValue(), draft);
-  await page.locator('#tab-rust').click();
+  await page.locator('#tab-rust').tap();
   assert.match(await page.locator('#out').textContent(), /RESILIENCE_DRAFT/);
   assert.equal(await page.locator('#download').isEnabled(), true);
   console.log('ok - WASM slow, timeout, HTTP failure and retry preserve edits');
@@ -148,27 +115,27 @@ try {
     if (requests === 1) await pendingRaw;
     await route.fulfill({ headers, body: imported }).catch(() => {});
   });
-  await page.locator('#import-tools summary').click();
+  await page.locator('#import-tools summary').tap();
   await page.locator('#url').fill('https://github.com/example/project/tree/main/nested');
   const rawStarted = page.waitForRequest(raw);
-  await page.locator('#imports [type=submit]').click();
+  await page.locator('#imports [type=submit]').tap();
   await rawStarted;
   await page.clock.fastForward(8_000);
   await page.waitForSelector('#import-slow');
   await noOverflow(page, 'GitHub import at 320px');
   await contrast(page, ['#import-slow', '#cancel']);
   const aborted = page.waitForEvent('requestfailed', { predicate: (request) => request.url() === raw });
-  await page.locator('#cancel').click();
+  await page.locator('#cancel').tap();
   await aborted;
   unblockRaw();
   assert.equal(await page.locator('#input').inputValue(), draft);
 
-  await page.locator('#imports [type=submit]').click();
+  await page.locator('#imports [type=submit]').tap();
   await page.waitForSelector('#import-retry');
   assert.match(await page.locator('#status').textContent(), /429/);
   assert.equal(await page.locator('#input').inputValue(), draft);
   await contrast(page, ['#status', '#import-retry']);
-  await page.locator('#import-retry').click();
+  await page.locator('#import-retry').tap();
   await page.waitForFunction(() => document.querySelector('#input').value.includes('IMPORTED'));
   await page.locator('#example').selectOption('samples/structs_traits');
   assert.equal(await page.locator('#input').inputValue(), draft);
@@ -278,7 +245,7 @@ try {
     });
     await p.reload();
     await p.waitForSelector('#status.bad');
-    await p.click('#retry');
+    await p.press('#retry', 'Enter');
     await p.waitForSelector('#status.ok');
     await ctx.setOffline(true);
     await p.reload();
@@ -291,11 +258,11 @@ try {
   // is downloading. No Playground code runs, so boot.js must still show the
   // localized failure notice and a Retry that recovers without losing the draft.
   {
-    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 320, height: 900 } });
+    const ctx = await browser.newContext({ serviceWorkers: 'block', hasTouch: true, viewport: { width: 320, height: 900 } });
     const p = await ctx.newPage();
     await p.goto(playground);
     await p.waitForSelector('#status.ok');
-    await p.locator('#tab-source').click();
+    await p.locator('#tab-source').tap();
     await p.locator('#input').fill(draft);
     await p.waitForFunction(() => (sessionStorage.getItem('unrattle-tab-draft') || '').includes('RESILIENCE_DRAFT'));
     const moduleUrl = /\/playground\/(?:v\/)?playground(?:\.[0-9a-f]{12})?\.js(?:\?|$)/;
@@ -306,7 +273,7 @@ try {
     await noOverflow(p, 'module load failure at 320px');
     await contrast(p, ['#status', '#retry']);
     await p.unroute(moduleUrl);
-    await p.locator('#retry').click();
+    await p.locator('#retry').tap();
     await p.waitForSelector('#status.ok');
     assert.equal(await p.locator('#input').inputValue(), draft);
     assert.match(await p.locator('#out').textContent(), /RESILIENCE_DRAFT/);

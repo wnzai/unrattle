@@ -222,7 +222,7 @@ try {
     const examplesUrl = performance.getEntriesByType('resource').map((e) => e.name.split(/[?#]/)[0])
       .find((u) => /\\/examples(?:\\.[0-9a-f]{12})?\\.js$/.test(u)) ?? new URL('./examples.js', location.href).href;
     const { EXAMPLES } = await import(examplesUrl);
-    const { id: example, name, directory, build, files } = EXAMPLES.find(e => e.id === 'samples/modules');
+    const { files } = EXAMPLES.find(e => e.id === 'samples/modules');
     const current = 'src/main.rt';
     const input = document.querySelector('#input');
     const select = document.querySelector('#file');
@@ -233,7 +233,8 @@ try {
       input.dispatchEvent(new Event('input'));
       files[path] = input.value;
     }
-    const size = JSON.stringify({ example, mode: 'checked', directory, name, build, files, current }).length;
+    // The cap covers the complete tab, including the earlier word-frequency edits.
+    const size = sessionStorage.getItem('unrattle-tab-draft').length;
     input.value += '字'.repeat(256 * 1024 + 1 - size);
     input.dispatchEvent(new Event('input'));
     files[current] = input.value;
@@ -276,6 +277,7 @@ try {
   assert.ok(await js("document.querySelector('#out').textContent.includes('中文编辑 src/report.rt')"));
   assert.ok(await js("document.querySelector('input[name=mode]:checked').value === 'checked'"));
   assert.ok(await js("!location.hash && sessionStorage.getItem('unrattle-pending-reload') === null"));
+  assert.ok(await js("sessionStorage.getItem('unrattle-tab-draft').includes('Upgraded words:')"));
   assert.deepEqual((await js('caches.keys()')).sort(), [nextCache, 'other-app-cache'].sort());
   console.log('ok - failed storage write paused refresh, retry restored both edits over stale link');
 
