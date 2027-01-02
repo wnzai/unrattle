@@ -212,6 +212,87 @@ fn checked_globs_need_no_binding_and_trivia_keeps_default_output() {
 }
 
 #[test]
+fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
+    let mut reference = None;
+    for expression in [
+        "stringify!(abc).len() * 2",
+        "stringify!(use).len() * 2",
+        "stringify![use].len() * 2",
+        "stringify!{use}.len() * 2",
+        "stringify!((use defs::{*, X}; value)).len() * 2",
+        "tokens!(use).len() * 2",
+        "tokens![use].len() * 2",
+        "tokens!{use}.len() * 2",
+        "tokens!(use x = y * 2).len() * 2",
+        "tokens!(use x: *const u8).len() * 2",
+    ] {
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\nmacro_rules! tokens {{ ($($t:tt)*) => {{ \"abc\" }} }}\n\
+                     pub const N: usize = {expression};\npub fn f() -> u32 ensures {{ result ≡ 7 }} {{ 7 }}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write, "{expression}: {}", result.report);
+        let lowered = result.files[0].1.lines().last().unwrap();
+        assert!(lowered.contains("let value:"), "{expression}: {lowered}");
+        assert_eq!(reference.get_or_insert_with(|| lowered.to_owned()), lowered);
+    }
+}
+
+#[test]
+fn checked_globs_survive_nested_groups_visibility_and_block_scope() {
+    let mut files = vec![SourceFile {
+        path: "src/defs.rt".into(),
+        text: Ok("pub mod b { #[allow(non_upper_case_globals)] pub const value:u32=7; pub const X:u32=1; } pub const C:u32=2;".into()),
+    }];
+    let mut root = String::from("#![dialect(Rust)]\npub mod defs;\n");
+    let checked = "fn f() -> u32 ensures { result ≡ 7 } { 7 }";
+    for (module, source) in [
+        (
+            "local",
+            format!("pub fn run()->u32 {{ use crate::defs::b::*; {checked} f()+X }}"),
+        ),
+        (
+            "visible",
+            format!("pub(crate) use crate::defs::b::*; {checked} pub fn run()->u32 {{ f()+X }}"),
+        ),
+        (
+            "nested",
+            format!("pub use crate::defs::{{b::*, C}}; pub {checked}"),
+        ),
+        (
+            "group",
+            format!("pub use crate::defs::b::{{*, X}}; pub {checked}"),
+        ),
+    ] {
+        root.push_str(&format!("pub mod {module};\n"));
+        files.push(SourceFile {
+            path: format!("src/{module}.rt").into(),
+            text: Ok(source),
+        });
+    }
+    files.push(SourceFile {
+        path: "src/lib.rt".into(),
+        text: Ok(root),
+    });
+    let result = migrate(project(files), Mode::Checked);
+    assert!(result.write, "{}", result.report);
+    assert_eq!(
+        result
+            .files
+            .iter()
+            .filter(|(_, rust)| rust.contains("::core::convert::identity"))
+            .count(),
+        4
+    );
+    verify_generated(result, true);
+}
+
+#[test]
 fn checked_binding_does_not_search_numbered_suffixes() {
     let mut names = String::from("value");
     for i in 1..=16_000 {

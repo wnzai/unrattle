@@ -2399,7 +2399,8 @@ fn analyze_source(
     // Constants and unit constructors turn `let value` into a pattern. A glob
     // can introduce one even when the identifier never occurs in this file.
     let mut binding_risk = false;
-    let mut in_use = false;
+    let mut use_depth = None;
+    let mut stringify_depth = None;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     // Only a non-leading inner attribute can require closure disambiguation.
@@ -2637,19 +2638,51 @@ fn analyze_source(
         last_open = (kind == TokenKind::OpenBrace).then_some(start);
         plain_body =
             matches!(previous, "async" | "try") || (previous == "move" && penultimate == "async");
+        let cur_delim_depth = depth.delim_depth();
+        // stringify! consumes text, including complete-looking import trees.
+        // Keep scanning other macros conservatively since they may emit items.
+        if stringify_depth.is_none()
+            && penultimate == "stringify"
+            && previous == "!"
+            && matches!(
+                kind,
+                TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
+            )
+        {
+            stringify_depth = Some(cur_delim_depth);
+            use_depth = None;
+        }
         penultimate = previous;
         previous = &source[start..end];
-        match kind {
-            TokenKind::Ident if previous == "use" => in_use = true,
-            TokenKind::Semi => in_use = false,
-            TokenKind::Star if in_use => binding_risk = true,
-            TokenKind::Ident | TokenKind::RawIdent if matches!(previous, "value" | "r#value") => {
-                binding_risk = true;
+        if let Some(outer) = stringify_depth {
+            if cur_delim_depth == outer + 1
+                && matches!(
+                    kind,
+                    TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+                )
+            {
+                stringify_depth = None;
             }
-            _ => {}
+        } else {
+            // Only a path separator or a group boundary can precede a glob.
+            // Invalid import tokens and exits from the original scope end the tree.
+            match kind {
+                TokenKind::Ident if previous == "use" => use_depth = Some(cur_delim_depth),
+                TokenKind::Ident | TokenKind::RawIdent => {
+                    binding_risk |= matches!(previous, "value" | "r#value");
+                }
+                TokenKind::Colon | TokenKind::OpenBrace => {}
+                TokenKind::Comma | TokenKind::CloseBrace
+                    if use_depth.is_some_and(|base| cur_delim_depth > base) => {}
+                TokenKind::Star if use_depth.is_some() => {
+                    binding_risk |= matches!(penultimate, "{" | ",")
+                        || (penultimate == ":" && depth.s.prev2_kind == TokenKind::Colon);
+                    use_depth = None;
+                }
+                _ => use_depth = None,
+            }
         }
         leading = false;
-        let cur_delim_depth = depth.delim_depth();
         let prev_was_expr_end = depth.s.prev_was_expr_end;
         let is_return_arrow = kind == TokenKind::Gt
             && depth.s.prev_kind == TokenKind::Minus
