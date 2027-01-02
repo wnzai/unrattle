@@ -21,7 +21,7 @@ async function noOverflow(page, desc) {
 }
 
 try {
-  const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 900 } });
+  const context = await browser.newContext({ serviceWorkers: 'block', hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 900 } });
   const page = await context.newPage();
   const home = await context.newPage();
 
@@ -46,7 +46,7 @@ try {
   const response = await page.goto(playground, { waitUntil: 'domcontentloaded' });
   assert.ok(response.ok(), `Playground ${playground} returned HTTP ${response.status()}`);
   await wasmStarted;
-  await page.locator('#tab-source').click();
+  await page.locator('#tab-source').tap();
   await page.locator('#input').fill(draft);
   await page.clock.fastForward(8_000);
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, TEXT.en.wasmSlow);
@@ -54,7 +54,7 @@ try {
   await page.clock.fastForward(12_000);
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, TEXT.en.wasmTimeout);
   unblockInitialWasm();
-  await page.locator('#retry').click();
+  await page.locator('#retry').tap();
   await page.waitForFunction((message) => document.querySelector('#status').textContent === message, FIRST.en.failed);
   assert.equal(await page.locator('#input').inputValue(), draft);
   assert.equal(await page.locator('#download').isDisabled(), true);
@@ -85,10 +85,10 @@ try {
     }
   }
   await page.locator('#lang').selectOption('en');
-  await page.locator('#retry').click();
+  await page.locator('#retry').tap();
   await page.waitForSelector('#status.ok');
   assert.equal(await page.locator('#input').inputValue(), draft);
-  await page.locator('#tab-rust').click();
+  await page.locator('#tab-rust').tap();
   assert.match(await page.locator('#out').textContent(), /RESILIENCE_DRAFT/);
   assert.equal(await page.locator('#download').isEnabled(), true);
   console.log('ok - WASM slow, timeout, HTTP failure and retry preserve edits');
@@ -115,27 +115,27 @@ try {
     if (requests === 1) await pendingRaw;
     await route.fulfill({ headers, body: imported }).catch(() => {});
   });
-  await page.locator('#import-tools summary').click();
+  await page.locator('#import-tools summary').tap();
   await page.locator('#url').fill('https://github.com/example/project/tree/main/nested');
   const rawStarted = page.waitForRequest(raw);
-  await page.locator('#imports [type=submit]').click();
+  await page.locator('#imports [type=submit]').tap();
   await rawStarted;
   await page.clock.fastForward(8_000);
   await page.waitForSelector('#import-slow');
   await noOverflow(page, 'GitHub import at 320px');
   await contrast(page, ['#import-slow', '#cancel']);
   const aborted = page.waitForEvent('requestfailed', { predicate: (request) => request.url() === raw });
-  await page.locator('#cancel').click();
+  await page.locator('#cancel').tap();
   await aborted;
   unblockRaw();
   assert.equal(await page.locator('#input').inputValue(), draft);
 
-  await page.locator('#imports [type=submit]').click();
+  await page.locator('#imports [type=submit]').tap();
   await page.waitForSelector('#import-retry');
   assert.match(await page.locator('#status').textContent(), /429/);
   assert.equal(await page.locator('#input').inputValue(), draft);
   await contrast(page, ['#status', '#import-retry']);
-  await page.locator('#import-retry').click();
+  await page.locator('#import-retry').tap();
   await page.waitForFunction(() => document.querySelector('#input').value.includes('IMPORTED'));
   await page.locator('#example').selectOption('samples/structs_traits');
   assert.equal(await page.locator('#input').inputValue(), draft);
@@ -245,7 +245,7 @@ try {
     });
     await p.reload();
     await p.waitForSelector('#status.bad');
-    await p.click('#retry');
+    await p.press('#retry', 'Enter');
     await p.waitForSelector('#status.ok');
     await ctx.setOffline(true);
     await p.reload();
@@ -258,11 +258,11 @@ try {
   // is downloading. No Playground code runs, so boot.js must still show the
   // localized failure notice and a Retry that recovers without losing the draft.
   {
-    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 320, height: 900 } });
+    const ctx = await browser.newContext({ serviceWorkers: 'block', hasTouch: true, viewport: { width: 320, height: 900 } });
     const p = await ctx.newPage();
     await p.goto(playground);
     await p.waitForSelector('#status.ok');
-    await p.locator('#tab-source').click();
+    await p.locator('#tab-source').tap();
     await p.locator('#input').fill(draft);
     await p.waitForFunction(() => (sessionStorage.getItem('unrattle-tab-draft') || '').includes('RESILIENCE_DRAFT'));
     const moduleUrl = /\/playground\/(?:v\/)?playground(?:\.[0-9a-f]{12})?\.js(?:\?|$)/;
@@ -273,7 +273,7 @@ try {
     await noOverflow(p, 'module load failure at 320px');
     await contrast(p, ['#status', '#retry']);
     await p.unroute(moduleUrl);
-    await p.locator('#retry').click();
+    await p.locator('#retry').tap();
     await p.waitForSelector('#status.ok');
     assert.equal(await p.locator('#input').inputValue(), draft);
     assert.match(await p.locator('#out').textContent(), /RESILIENCE_DRAFT/);

@@ -35,12 +35,14 @@ let wasmAttempt = 0;
 let engineStatus = 'loading';
 let engineController;
 let updater = null;
+let flushLanguage;
 let pendingConvert = 0;
 let cancelActiveImport = () => {};
 const exampleDrafts = new Map();
 let importedDraft = null;
 let importBannerDismissed = false;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
+const VIEW_PREFIX = 'view-v1:';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
 const PARKED_DRAFT_KEY = 'unrattle-parked-draft';
 const RELOAD_KEY = 'unrattle-tab-reload';
@@ -138,6 +140,13 @@ function renderImportBanner() {
   banner.hidden = false;
 }
 
+function returnFocus(banner, explicit = false) {
+  // WebKit can blur the previous control on pointer down without focusing the button.
+  if (!banner.contains(document.activeElement) && !(explicit && document.activeElement === document.body)) return;
+  const target = $('input').getClientRects().length ? $('input') : $('example');
+  target.focus({ preventScroll: true });
+}
+
 function renderDraftBanner() {
   const banner = $('draft-banner');
   if (!banner) return;
@@ -155,6 +164,7 @@ function renderDraftBanner() {
     if ($('draft-save')) $('draft-save').hidden = false;
     banner.hidden = false;
   } else {
+    returnFocus(banner);
     banner.hidden = true;
   }
 }
@@ -242,6 +252,8 @@ function saveTabDraft() {
         migratingPendingDraft = false;
       }
       tabDraftUnsaved = false;
+      if (!$('storage-status').hidden) retryPreferences();
+      updater.onDraftSaved();
       draftUnsavedDismissed = false;
       if (draftBannerMode === 'cap' || draftBannerMode === 'quota') {
         draftBannerMode = null;
@@ -1610,7 +1622,24 @@ function downloadZip(filename, entries) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+function retryPreferences() {
+  // A successful session write alone says nothing about localStorage.
+  // Retry the actual pending writes before dismissing the warning.
+  const languageSaved = flushLanguage();
+  const prefsSaved = updater.flushPrefs();
+  $('storage-status').hidden = languageSaved && prefsSaved;
+}
+
 function savePendingReloadState() {
+  // A pristine built-in needs only transient navigation state. Never create
+  // a durable draft for a user who has not edited or imported anything.
+  if (!tabDraftDirty && state.example && !importedDraft && !exampleDrafts.size) {
+    const { example, mode, current } = state;
+    try {
+      sessionStorage.setItem(PENDING_RELOAD_KEY, VIEW_PREFIX + JSON.stringify({ example, mode, current }));
+    } catch {} // The example can be reopened without storage.
+    return true;
+  }
   // Reuse the verified tab snapshot. A second full copy may not fit and
   // used to drop other examples when the combined payload hit the cap.
   tabDraftDirty = true;
@@ -1628,6 +1657,16 @@ function consumePendingReloadState() {
   try {
     const pending = sessionStorage.getItem(PENDING_RELOAD_KEY);
     if (!pending) return null;
+    if (pending.startsWith(VIEW_PREFIX) && pending.length <= DRAFT_STORAGE_LIMIT) {
+      sessionStorage.removeItem(PENDING_RELOAD_KEY);
+      const view = JSON.parse(pending.slice(VIEW_PREFIX.length));
+      const example = EXAMPLES.find(ex => ex.id === view?.example);
+      if (example && typeof view.current === 'string' && Object.hasOwn(example.files, view.current)
+          && ['strict', 'checked', 'audit'].includes(view.mode)) {
+        return { ...example, example: example.id, current: view.current, mode: view.mode, drafts: [] };
+      }
+      return null;
+    }
     const draft = pending === 'tab-v1' ? readDraft(TAB_DRAFT_KEY) : readDraft(PENDING_RELOAD_KEY);
     // Keep an older client's only copy until its replacement has been verified.
     migratingPendingDraft = !!draft && pending !== 'tab-v1';
@@ -1645,9 +1684,18 @@ async function main() {
     $('single').removeAttribute('accept');
     document.querySelector('.brand').removeAttribute('href');
   }
-  const onStorageFailure = () => { if (!android) $('storage-status').hidden = false; };
+  function onStorageChange(saved) {
+    if (android) return;
+    if (!saved) {
+      $('storage-status').hidden = false;
+      return;
+    }
+    if (!$('storage-status').hidden && flushLanguage) retryPreferences();
+    if (tabDraftUnsaved) saveTabDraft();
+  }
   updater = initPlaygroundUpdates({
-    onStorageFailure,
+    onStorageChange,
+    returnFocus,
     android,
     getVersion: () => wasm?.version?.() || '',
     getText: t,
@@ -1666,7 +1714,7 @@ async function main() {
       statusEl: $('update-status'),
     },
   });
-  languageMenu((lang) => { state.lang = lang; applyLanguage(); }, onStorageFailure);
+  flushLanguage = languageMenu((lang) => { state.lang = lang; applyLanguage(); }, onStorageChange);
   const wantImport = !android && location.hash === '#import';
   if (!android && !wantImport && matchMedia('(max-width: 860px)').matches) $('import-tools').open = false;
   if (wantImport) {
@@ -1728,8 +1776,15 @@ async function main() {
     importedDraft = tabDraft.example === null
       ? snapshotImportedProject(state, tabDraft.importedDirty)
       : (tabDraft.imported ?? null);
-    tabDraftDirty = true;
-    if (migratingPendingDraft) saveTabDraft();
+    tabDraftDirty = !!(exampleDrafts.size || importedDraft || state.crates?.length);
+    if (!tabDraftDirty) {
+      // Older builds left an unmodified built-in after upgrading.
+      try {
+        sessionStorage.removeItem(TAB_DRAFT_KEY);
+        sessionStorage.removeItem(PENDING_RELOAD_KEY);
+      } catch {}
+      migratingPendingDraft = false;
+    } else if (migratingPendingDraft) saveTabDraft();
     else if (!restored) {
       draftBannerMode = 'restored';
       renderDraftBanner();
@@ -1762,6 +1817,7 @@ async function main() {
   $('storage-save')?.addEventListener('click', saveSourceZip);
   $('draft-save')?.addEventListener('click', saveSourceZip);
   $('draft-dismiss')?.addEventListener('click', () => {
+    returnFocus($('draft-banner'), true);
     if (draftBannerMode === 'cap' || draftBannerMode === 'quota') draftUnsavedDismissed = true;
     else draftBannerMode = null;
     renderDraftBanner();

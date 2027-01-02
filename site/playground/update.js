@@ -159,7 +159,8 @@ export function initPlaygroundUpdates({
   android,
   getVersion,
   getText,
-  onStorageFailure,
+  onStorageChange,
+  returnFocus,
   onBeforeReload,
   onSaveSource,
   elements,
@@ -197,11 +198,16 @@ export function initPlaygroundUpdates({
   // Merge only the changed fields. A slow version check in another tab
   // must not undo a newer opt-out or skipped release.
   let unsaved = {};
+  function flushPrefs() {
+    if (!Object.keys(unsaved).length) return true;
+    prefs = { ...loadUpdatePrefs(), ...unsaved };
+    if (!saveUpdatePrefs(prefs)) return false;
+    unsaved = {};
+    return true;
+  }
   function patchPrefs(change) {
     unsaved = { ...unsaved, ...change };
-    prefs = { ...loadUpdatePrefs(), ...unsaved };
-    if (saveUpdatePrefs(prefs)) unsaved = {};
-    else onStorageFailure();
+    onStorageChange(flushPrefs());
   }
   window.addEventListener('storage', event => {
     if (event.key !== PREFS_KEY && event.key !== null) return;
@@ -230,6 +236,7 @@ export function initPlaygroundUpdates({
     const hasSwUpdate = !!swWaiting && !dismissed && prefs.skippedSw !== swKey(swWaiting);
 
     if (!hasSwUpdate && !hasNewRelease) {
+      returnFocus(banner);
       banner.hidden = true;
       return;
     }
@@ -434,12 +441,14 @@ export function initPlaygroundUpdates({
       skippedVersion: prefs.latestVersion || prefs.skippedVersion,
       skippedSw: swWaiting ? swKey(swWaiting) : prefs.skippedSw,
     });
+    returnFocus(banner, true);
     banner.hidden = true;
     setStatus(getText().updateSkipped);
   };
 
   dismissBtn.onclick = () => {
     dismissed = true;
+    returnFocus(banner, true);
     banner.hidden = true;
   };
 
@@ -465,6 +474,12 @@ export function initPlaygroundUpdates({
       link.textContent = t.updateNotes;
       skipBtn.textContent = t.updateSkip;
       dismissBtn.setAttribute('aria-label', t.updateDismiss);
+      renderBanner();
+    },
+    flushPrefs,
+    onDraftSaved() {
+      if (!saveRequired) return;
+      saveRequired = false;
       renderBanner();
     },
     repairOfflineShell,

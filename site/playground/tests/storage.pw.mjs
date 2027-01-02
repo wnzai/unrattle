@@ -38,7 +38,7 @@ const value = page => page.inputValue('#input');
 
 async function run(type) {
   const name = type.name();
-  const context = await type.launchPersistentContext('', { viewport: { width: 1440, height: 900 } });
+  const context = await type.launchPersistentContext('', { hasTouch: true, viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(15000);
   const errors = [];
   context.on('weberror', error => errors.push(error.error().message));
@@ -131,10 +131,16 @@ async function run(type) {
           await a.selectOption('#lang', lang);
           assert.equal(await a.textContent('#storage-status span'), text.storageLimited);
           assert.ok(await a.isVisible('#storage-save'));
-          assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          assert.ok(await a.evaluate(() => {
+            const notice = document.querySelector('#storage-status');
+            const [message, action] = [...notice.children].map(el => el.getBoundingClientRect());
+            return getComputedStyle(notice).display === 'flex' && document.documentElement.scrollWidth <= innerWidth
+              && action.right <= innerWidth
+              && (message.right <= action.left || message.bottom < action.top);
+          }));
           await blocked.selectOption('#lang', lang);
+          await contrast(a, ['#storage-status span', '#storage-save']);
           if (lang === 'de') {
-            await contrast(a, ['#storage-status span', '#storage-save']);
             await contrast(blocked, ['#draft-message', '#draft-save', '#update-message', '#update-save']);
           }
           assert.equal(await blocked.textContent('#draft-message'), text.draftUnsaved);
@@ -158,6 +164,7 @@ async function run(type) {
           });
           assert.deepEqual(issues, [], [name, colorScheme, width, lang, ...issues].join(' '));
           if (process.env.RUN32_SHOTS && width === 320 && lang === 'de') {
+            await a.screenshot({ path: join(process.env.RUN32_SHOTS, name + '-notice-' + colorScheme + '.png') });
             await blocked.screenshot({ path: join(process.env.RUN32_SHOTS, name + '-' + colorScheme + '.png') });
           }
           layouts++;
@@ -227,8 +234,118 @@ async function run(type) {
     await d.fill('#input', source('LEGACY_RECOVERED'));
     assert.equal(await d.evaluate(() => sessionStorage.getItem('unrattle-pending-reload')), null);
     assert.ok((await saved(d)).includes('LEGACY_RECOVERED'));
-    assert.deepEqual(errors, []);
     console.log(name, 'ok 8-10 truncated, oversized and legacy recovery');
+    await d.close();
+    await peer.close();
+    await a.close();
+
+    // One deployment with three different states. A clean example needs no
+    // durable draft, but a newly imported ZIP is already user data.
+    const clean = await open();
+    const original = await value(clean);
+    const imported = await open();
+    await imported.setInputFiles('#single', project);
+    await imported.waitForFunction(() => document.querySelector('#input').value.includes('ZIP_MAIN'));
+    const recovering = await open();
+    await upgrade(clean, imported, recovering);
+    const normal = await recovering.textContent('#update-message');
+    await recovering.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      window.full = 'both';
+      Storage.prototype.setItem = function (k, v) {
+        if (window.full === 'both' || (window.full === 'local' && this === localStorage)) {
+          throw new DOMException('Full', 'QuotaExceededError');
+        }
+        return write.call(this, k, v);
+      };
+    });
+    await recovering.selectOption('#lang', 'fr');
+    const toggle = () => recovering.evaluate(() => {
+      const auto = document.querySelector('#update-auto');
+      auto.click();
+      return auto.checked;
+    });
+    const expectedAuto = await toggle();
+    await recovering.fill('#input', source('FULL'));
+    await recovering.press('#update-refresh', 'Enter');
+    await recovering.waitForSelector('#update-save');
+    assert.ok(await recovering.isHidden('#storage-status'));
+    await recovering.evaluate(() => { window.full = ''; });
+    await recovering.fill('#input', source('RECOVERED'));
+    assert.ok((await saved(recovering)).includes('RECOVERED'));
+    assert.ok(await recovering.isHidden('#draft-banner'));
+    assert.ok(await recovering.isHidden('#storage-status'));
+    assert.ok(await recovering.isHidden('#update-save'));
+    assert.equal(await recovering.textContent('#update-message'), TEXT.fr.updateSwReady);
+    const autoSaved = () => recovering.evaluate(() => JSON.parse(localStorage.getItem('unrattle-update-prefs')).autoCheck);
+    assert.equal(await autoSaved(), expectedAuto);
+    assert.equal(await recovering.evaluate(() => localStorage.getItem('unrattle-lang')), 'fr');
+    assert.equal(await focus(recovering), 'input');
+    console.log(name, 'ok 11-12 recovered quota flushes preferences and clears both stale notices');
+
+    await recovering.evaluate(() => { window.full = 'local'; });
+    const pendingAuto = await toggle();
+    assert.ok(await recovering.isVisible('#storage-status'));
+    await recovering.evaluate(() => { window.full = ''; });
+    await recovering.selectOption('#lang', 'en');
+    assert.equal(await autoSaved(), pendingAuto);
+    assert.ok(await recovering.isHidden('#storage-status'));
+    assert.equal(await recovering.textContent('#update-message'), normal);
+    await recovering.evaluate(() => { window.full = 'local'; });
+    await recovering.selectOption('#lang', 'ja');
+    assert.ok(await recovering.isVisible('#storage-status'));
+    await recovering.evaluate(() => { window.full = ''; });
+    await toggle();
+    assert.ok(await recovering.isHidden('#storage-status'));
+    console.log(name, 'ok 13 local-only recovery through language and update controls');
+
+    async function dismiss(page, button, banner) {
+      await page.press(button, 'Enter');
+      assert.ok(await page.isHidden(banner));
+      assert.ok(['input', 'example'].includes(await focus(page)), button + ' returns focus to a visible control');
+      assert.ok(await page.locator(':focus').isVisible());
+    }
+    await dismiss(recovering, '#update-dismiss', '#update-banner');
+    await recovering.evaluate(() => { window.full = 'both'; });
+    await recovering.selectOption('#lang', 'de');
+    await recovering.fill('#input', source('SECOND_FAILURE'));
+    await recovering.evaluate(() => { window.full = ''; });
+    await recovering.selectOption('#lang', 'es');
+    assert.ok(await recovering.isHidden('#draft-banner'));
+    assert.ok(await recovering.isHidden('#storage-status'));
+    assert.ok((await saved(recovering)).includes('SECOND_FAILURE'));
+    await Promise.all([refresh(clean, original), refresh(imported, source('ZIP_MAIN'))]);
+    assert.equal(await saved(clean), null);
+    await clean.reload();
+    await ready(clean);
+    assert.ok(await clean.isHidden('#draft-banner'));
+    assert.equal(await saved(clean), null);
+    // Simulate an old build that incorrectly left its pristine tab snapshot behind.
+    await clean.evaluate(k => {
+      const example = document.querySelector('#example').value;
+      const current = document.querySelector('#file').value;
+      sessionStorage.setItem(k, JSON.stringify({ v: 1, example, current, files: { [current]: document.querySelector('#input').value } }));
+    }, key);
+    await clean.reload();
+    await ready(clean);
+    assert.ok(await clean.isHidden('#draft-banner'));
+    assert.equal(await saved(clean), null);
+    await imported.reload();
+    await ready(imported);
+    assert.equal(await value(imported), source('ZIP_MAIN'));
+    assert.ok((await saved(imported)).includes('helper'));
+    console.log(name, 'ok 14-15 pristine example and unedited import across upgrade and manual reload');
+    await imported.setViewportSize({ width: 320, height: 844 });
+    await dismiss(imported, '#draft-dismiss', '#draft-banner');
+    await imported.reload();
+    await ready(imported);
+    await imported.bringToFront();
+    await imported.tap('#draft-dismiss');
+    assert.equal(await focus(imported), 'example');
+    await upgrade(imported);
+    await dismiss(imported, '#update-skip', '#update-banner');
+    assert.deepEqual(errors, []);
+    console.log(name, 'ok 16-18 keyboard dismissal, skip and narrow-screen focus');
   } finally { await context.close(); }
 }
 try {
