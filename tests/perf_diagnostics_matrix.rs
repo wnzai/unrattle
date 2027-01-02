@@ -218,24 +218,27 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
         "stringify!(abc).len() * 2",
         "stringify!(use).len() * 2",
         "core::stringify!(use).len() * 2",
-        "r#stringify!(value).len() * 2",
-        "stringify!{use}.len() + stringify!(value).len()",
-        "std::stringify!(value).len()",
-        "{ macro_rules! stringify { () => { 1 } } ::core::stringify!(value).len() + stringify!() }",
+        "r#stringify!(use).len() * 2",
+        "tokens!(bar(use)) * 2",
+        "tokens!(use foo(bar)) * 2",
         "stringify![use].len() * 2",
         "stringify!{use}.len() * 2",
-        "stringify!((use defs::{*, X}; value)).len() * 2",
-        "tokens!(use).len() * 2",
-        "tokens![use].len() * 2",
-        "tokens!{use}.len() * 2",
-        "tokens!(use x = y * 2).len() * 2",
-        "tokens!(use x: *const u8).len() * 2",
+        "tokens!(use) * 2",
+        "tokens![use] * 2",
+        "tokens!{use} * 2",
+        "tokens!(use x = y * 2) * 2",
+        "tokens!(use x: *const u8) * 2",
     ] {
+        let definition = if expression.starts_with("tokens!") {
+            "macro_rules! tokens { ($($t:tt)*) => { 3usize } }"
+        } else {
+            ""
+        };
         let result = migrate(
             project(vec![SourceFile {
                 path: "src/lib.rt".into(),
                 text: Ok(format!(
-                    "#![dialect(Rust)]\nmacro_rules! tokens {{ ($($t:tt)*) => {{ \"abc\" }} }}\n\
+                    "#![dialect(Rust)]\n{definition}\n\
                      pub const N: usize = {expression};\npub fn f() -> u32 ensures {{ result ≡ 7 }} {{ 7 }}"
                 )),
             }]),
@@ -245,6 +248,35 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
         let lowered = result.files[0].1.lines().last().unwrap();
         assert!(lowered.contains("let value:"), "{expression}: {lowered}");
         assert_eq!(reference.get_or_insert_with(|| lowered.to_owned()), lowered);
+        verify_generated(result, true);
+    }
+}
+
+#[test]
+fn builtin_macro_text_with_binding_risk_is_checked_conservatively() {
+    for expression in [
+        "stringify!(value)",
+        "r#stringify!(value)",
+        "stringify!(use a::*;)",
+        "std::stringify!(value)",
+        "::core::stringify!((use defs::{*, X}; value))",
+    ] {
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\npub const S: &str = {expression};\n\
+                     pub fn f()->u32 ensures {{ result ≡ 7 }} {{7}}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write, "{}", result.report);
+        assert!(
+            result.files[0].1.contains("::core::convert::identity"),
+            "{expression}"
+        );
+        verify_generated(result, true);
     }
 }
 
@@ -301,7 +333,25 @@ fn checked_globs_survive_nested_groups_visibility_and_block_scope() {
 fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
     let constant = "#[allow(non_upper_case_globals)] pub const value:u32=7;";
     let passthrough = "macro_rules! stringify { ($i:item) => { $i } }";
+    let exported = "macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;";
     for (source, defs) in [
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p)::+::*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            format!("use crate::defs as core; core::r#stringify!{{{constant}}}"),
+            Some(exported),
+        ),
+        (
+            format!("use crate::defs as std; std::r#stringify!{{{constant}}}"),
+            Some(exported),
+        ),
+        (
+            format!("pub mod core {{ {exported} }} core::stringify!{{{constant}}}"),
+            None,
+        ),
         (
             "macro_rules! import { ($p:ident) => { pub use $p::*; } } import!(defs);".into(),
             Some(constant),
@@ -321,12 +371,9 @@ fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
         ),
         (
             format!("use crate::defs::stringify; r#stringify!{{{constant}}}"),
-            Some("macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;"),
+            Some(exported),
         ),
-        (
-            format!("defs::stringify!{{{constant}}}"),
-            Some("macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;"),
-        ),
+        (format!("defs::stringify!{{{constant}}}"), Some(exported)),
     ] {
         let mut files = Vec::new();
         let mut root = String::from("#![dialect(Rust)]\n");
@@ -354,6 +401,28 @@ fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
         );
         verify_generated(result, true);
     }
+}
+
+#[test]
+fn macro_use_can_shadow_raw_stringify_across_files() {
+    let result = migrate(
+        project(vec![
+            SourceFile {
+                path: "src/macs.rt".into(),
+                text: Ok("macro_rules! stringify { ($i:item) => { $i } }".into()),
+            },
+            SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok("#![dialect(Rust)]\n#[macro_use] mod macs;\n\
+                    r#stringify!{#[allow(non_upper_case_globals)] pub const value:u32=7;}\n\
+                    pub fn f()->u32 ensures { result ≡ 7 } {7}"
+                    .into()),
+            },
+        ]),
+        Mode::Checked,
+    );
+    assert!(result.write, "{}", result.report);
+    verify_generated(result, true);
 }
 
 #[test]
