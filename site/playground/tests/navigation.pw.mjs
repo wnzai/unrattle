@@ -89,7 +89,7 @@ for (const engine of [chromium, webkit, firefox]) {
     await check('ja');
     await page.goto(home + '?lang=de');
     await page.evaluate(() => {
-      Object.defineProperty(navigator, 'clipboard', { value: {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
         writeText: async text => {
           if (text !== document.getElementById('try-cmd').textContent) throw new Error('Denied');
         },
@@ -105,6 +105,27 @@ for (const engine of [chromium, webkit, firefox]) {
       assert.equal((await button.boundingBox()).width, width);
       assert.equal(await button.textContent(), TEXT.de.copy);
     }
+
+    const race = async (first, second, status, expected) => {
+      await page.evaluate(() => {
+        let calls = 0;
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+          writeText: () => ++calls === 1
+            ? new Promise((_, reject) => { window.rejectOld = reject; })
+            : Promise.resolve(),
+        } });
+      });
+      await page.press(first, 'Enter');
+      await page.press(second, 'Enter');
+      assert.equal(await page.textContent(status), expected);
+      await page.evaluate(() => window.rejectOld(new Error('Late rejection')));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+      assert.equal(await page.textContent(status), expected);
+      assert.ok(await page.locator(second).evaluate(el => el.classList.contains('copied') && !el.classList.contains('copy-error')));
+    };
+    const install = '[data-copy="install-cmd"]';
+    await race(install, install, '#copy-status', TEXT.de.copied);
+    await race('[data-copy="try-cmd"]', install, '#copy-status', TEXT.de.copied);
 
     // With motion enabled a separate horizontal reveal can cancel vertical centering.
     await page.setViewportSize({ width: 1024, height: 768 });
@@ -130,10 +151,31 @@ for (const engine of [chromium, webkit, firefox]) {
           col.top >= 0 && col.bottom <= innerHeight &&
           Math.abs(col.y + col.height / 2 - editor.y - editor.height / 2) < 3;
       });
-      await page.press('#sjb-dismiss', 'Enter');
-      assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart]),
-        ['input', source.indexOf('#[total]')]);
+      assert.equal(await page.locator('#input').evaluate(el => el.selectionStart), source.indexOf('#[total]'));
+      if (mobile) {
+        await race('#sjb-copy-fix', '#sjb-copy-fix', '#toast', TEXT.de.copiedFix);
+        await page.selectOption('#lang', 'fr');
+        assert.equal(await page.textContent('#toast'), '');
+        await page.evaluate(() => {
+          navigator.clipboard.writeText = () => new Promise(resolve => { window.finishOld = resolve; });
+        });
+        await page.press('#sjb-copy-fix', 'Enter');
+        await page.selectOption('#lang', 'de');
+        await page.evaluate(() => window.finishOld());
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+        assert.equal(await page.textContent('#toast'), '');
+        assert.equal(await page.textContent('#sjb-copy-fix'), TEXT.de.copyFix);
+      }
+      if (mobile) await page.tap('#sjb-dismiss');
+      else await page.press('#sjb-dismiss', 'Enter');
+      assert.ok(await item.evaluate(el => el === document.activeElement && !el.hasAttribute('aria-current') &&
+        el.getBoundingClientRect().bottom > 0 && el.getBoundingClientRect().top < innerHeight));
     }
+    // A diagnostic may disappear while the source pane is open.
+    await page.press('#problems li[data-code=UR2002]', 'Enter');
+    await page.locator('#problems li.selected').evaluate(el => el.remove());
+    await page.press('#sjb-dismiss', 'Enter');
+    assert.ok(await page.locator('#input:focus').isVisible());
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'same-tab draft, explicit links, private storage, language recovery, copy feedback and long diagnostic jumps ok');
   } finally {

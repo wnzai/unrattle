@@ -92,10 +92,11 @@ nav a:hover{color:var(--ink)}
 .copy:hover{border-color:var(--acc);transform:translateY(-1px)}
 .copy:active{transform:translateY(0)}
 #copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.copy.copy-error{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
-.copy.copied::after,.copy.copy-error::after{content:"✓" / "";position:absolute;inset:0;display:grid;place-items:center;background:inherit;border-radius:inherit;font-size:1rem}
-.copy.copy-error::after{content:"×" / ""}
-.copy.copied{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
+.copy:is(.copied,.copy-error){color:transparent;transition:none}
+.copy.copy-error{border-color:var(--bad);background:var(--bad-soft)}
+.copy.copied::after,.copy.copy-error::after{content:"✓" / "";position:absolute;inset:0;display:grid;place-items:center;color:var(--ok);font-size:1rem}
+.copy.copy-error::after{content:"×" / "";color:var(--bad)}
+.copy.copied{border-color:var(--ok);background:var(--ok-soft)}
 .hero-links{display:flex;flex-wrap:wrap;gap:0 1.1rem;font-size:.82rem}
 .hero-links a{color:var(--mut);min-height:30px;align-content:center;text-decoration:none;font-weight:500}
 .hero-links a:hover{color:var(--ink)}

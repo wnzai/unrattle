@@ -8,8 +8,7 @@ const { chromium, webkit, firefox } = createRequire(import.meta.url)('playwright
 const root = new URL(process.argv[2] || 'http://127.0.0.1:8770/');
 const viewports = [[1440, 900], [1024, 768], [390, 844], [320, 640], [320, 568]];
 const themes = ['light', 'dark'];
-const primaryLocales = ['en', 'zh-CN', 'ja', 'de'];
-const extraLocales = ['zh-TW', 'ko', 'es', 'fr'];
+const locales = ['en', 'zh-CN', 'ja', 'de', 'zh-TW', 'ko', 'es', 'fr'];
 const pages = [['home', ''], ['playground', 'playground/']];
 const { AUDIT_DIR: screenshots, AUDIT_PHASE: phase, AUDIT_ENGINE: onlyEngine } = process.env;
 const warm = ([r, g, b]) => r - b >= 5 && r > g && g >= b && (g - b) / (r - b) >= 0.3;
@@ -24,7 +23,6 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox }
   const browser = await browserType.launch();
   try {
     for (const [name, path] of pages) for (const [width, height] of viewports) for (const theme of themes) {
-      const locales = height === 568 ? [...primaryLocales, ...extraLocales] : primaryLocales;
       const states = name === 'playground' ? ['fresh', 'draft'] : ['fresh'];
       for (const lang of locales) for (const state of states) {
         const context = await browser.newContext({
@@ -54,7 +52,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox }
         await page.goto(new URL(`${path}?lang=${lang}`, root).href);
         if (name === 'playground') await page.waitForSelector('#version:not(:empty)');
         await page.waitForFunction(lang => document.documentElement.lang === lang, lang);
-        const measurePage = ({ name, width }) => {
+        const measurePage = ({ name, width, feedback }) => {
           const canvas = document.createElement('canvas');
           canvas.width = canvas.height = 1;
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -84,6 +82,17 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox }
             const b = luminance(bg);
             return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
           };
+          if (feedback) {
+            const button = document.querySelector(feedback);
+            const icon = getComputedStyle(button, '::after');
+            const bg = background(button);
+            return {
+              labelAlpha: rgba(getComputedStyle(button).color)[3],
+              symbol: icon.content,
+              contrast: ratio(over(rgba(icon.color), bg), bg),
+              width: button.getBoundingClientRect().width,
+            };
+          }
           const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
           const label = el => el.id ? '#' + el.id : el.classList[0] ? '.' + el.classList[0] : el.localName;
           const measure = (elements, pairs) => elements.filter(visible).map(el => {
@@ -117,9 +126,24 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox }
             const box = el.getBoundingClientRect();
             return box.width < 44 || box.height < 44;
           }).map(label) : [];
-          // Firefox reports scroll dimensions for inline links with no client box.
-          const clipped = controls.filter(el => getComputedStyle(el).display !== 'inline' &&
-            (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2)).map(label);
+          const clipped = controls.filter(el => {
+            if (getComputedStyle(el).display !== 'inline') {
+              return el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2;
+            }
+            // Inline links have no client box. Check each wrapped fragment against clipping ancestors.
+            const fragments = [...el.getClientRects()];
+            for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+              const style = getComputedStyle(parent);
+              if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+              const rect = parent.getBoundingClientRect();
+              const left = rect.left + parent.clientLeft;
+              const top = rect.top + parent.clientTop;
+              if (fragments.some(box =>
+                (style.overflowX !== 'visible' && (box.left < left - 2 || box.right > left + parent.clientWidth + 2)) ||
+                (style.overflowY !== 'visible' && (box.top < top - 2 || box.bottom > top + parent.clientHeight + 2)))) return true;
+            }
+            return false;
+          }).map(label);
           const navHidden = query('nav a').filter(el => el.getBoundingClientRect().right > width).length;
           const warm = query('body, header, main, .pane, .stage, .entry-tag, .pill').some(el => {
             const [r, g, b] = background(el);
@@ -190,6 +214,33 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit, firefox }
           metrics.returnFocus = await jump.evaluate(el => el === document.activeElement && el.matches(':focus-visible'));
           await page.tap('#tab-rust');
           assert.ok(await page.isVisible('#output-pane'));
+        }
+        if (state === 'fresh') {
+          if (name === 'playground') {
+            await page.selectOption('#example', 'rejected/contract');
+            await page.locator('#problems li[data-code=UR2002]').first().press('Enter');
+          }
+          const feedback = name === 'home' ? '[data-copy="install-cmd"]' : '#sjb-copy-fix';
+          const button = page.locator(feedback);
+          const original = await button.evaluate(el => el.getBoundingClientRect().width);
+          for (const ok of [true, false]) {
+            await page.evaluate(ok => {
+              Object.defineProperty(navigator, 'clipboard', {
+                configurable: true, value: { writeText: async () => { if (!ok) throw new Error('Denied'); } },
+              });
+            }, ok);
+            await button.press('Enter');
+            const result = await page.evaluate(measurePage, { feedback });
+            assert.equal(result.labelAlpha, 0, feedback + ' label must not overlap the icon');
+            assert.ok(result.symbol.includes(ok ? '✓' : '×'), feedback + ' feedback icon');
+            assert.equal(result.width, original, feedback + ' stable width');
+            assert.ok(result.contrast >= 4.5, feedback + ' icon contrast ' + result.contrast);
+            metrics[ok ? 'successContrast' : 'errorContrast'] = result.contrast;
+          }
+          if (name === 'playground') {
+            await page.press('#sjb-dismiss', 'Enter');
+            assert.ok(await page.locator('#problems li[data-code=UR2002]:focus').isVisible());
+          }
         }
         results.push({ engine, name, width, height, theme, lang, state, ...metrics, focus, errors });
         await context.close();

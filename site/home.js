@@ -1,5 +1,5 @@
 import { FIRST, TEXT } from './playground/messages.js';
-import { languageMenu } from './language.js';
+import { languageMenu, localizedFeedback } from './language.js';
 import './stage.js';
 
 const translations = {
@@ -684,29 +684,11 @@ const translations = {
   }
 };
 
-let homeLangEpoch = 0;
-const copyStatus = document.getElementById('copy-status');
+const feedback = localizedFeedback(document.getElementById('copy-status'));
 for (const button of document.querySelectorAll('[data-copy]')) {
-  button.addEventListener('click', async () => {
-    const epoch = homeLangEpoch;
-    copyStatus.textContent = '';
-    clearTimeout(Number(button.dataset.copyTimer || 0));
-    let ok = true;
-    try {
-      await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
-    } catch {
-      ok = false;
-    }
-    if (epoch !== homeLangEpoch) return;
+  button.addEventListener('click', () => {
     const labels = TEXT[document.documentElement.lang] ?? TEXT.en;
-    copyStatus.textContent = ok ? labels.copied : labels.copyError;
-    button.classList.toggle('copied', ok);
-    button.classList.toggle('copy-error', !ok);
-    button.dataset.copyTimer = String(setTimeout(() => {
-      if (epoch !== homeLangEpoch) return;
-      delete button.dataset.copyTimer;
-      button.classList.remove('copied', 'copy-error');
-    }, 1400));
+    feedback.copy(button, document.getElementById(button.dataset.copy).textContent, labels.copied, labels.copyError);
   });
 }
 
@@ -830,14 +812,8 @@ syncAllTables();
 const elements = [...document.querySelectorAll('[data-text]')];
 const english = elements.map(el => el.innerHTML);
 languageMenu(lang => {
-  homeLangEpoch++;
-  copyStatus.textContent = '';
+  feedback.reset();
   const text = translations[lang];
-  for (const button of document.querySelectorAll('[data-copy]')) {
-    clearTimeout(Number(button.dataset.copyTimer || 0));
-    delete button.dataset.copyTimer;
-    button.classList.remove('copied', 'copy-error');
-  }
   document.querySelectorAll('[data-first]').forEach(el => {
     const value = FIRST[lang][el.dataset.first];
     if (el.id === 'hero-title') {
