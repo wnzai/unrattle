@@ -117,6 +117,55 @@ fn checked_modules_are_deterministic_and_warning_free() {
     verify_generated(a, true);
 }
 
+#[test]
+fn checked_contracts_avoid_imported_constants_in_nested_modules() {
+    let mut source = String::from(
+        "\u{feff}#![dialect(Rust)]\r\npub mod inner {\r\n\
+         pub const SEVEN: u32 = 7;\r\npub const EIGHT: u32 = 8;\r\n\
+         use self::{SEVEN as value, EIGHT as value_1};\r\n\
+         pub fn eight() -> u32 ensures { result ≡ 8 } {value_1}\r\n",
+    );
+    let prefix = "pub fn 雪(r#type: u32) -> u32 ";
+    source.push_str(prefix);
+    source.push_str("ensures { result ≡ 7 } requires { r#type ≡ 7 } {r#type}\r\n");
+    for i in 0..256 {
+        source.push_str(&format!(
+            "/// Checked identity {i}\r\npub fn f{i}() -> u32 ensures {{ result ≡ 7 }} {{value}}\r\n"
+        ));
+    }
+    source.push_str("}\r\n");
+    let migration = migrate(
+        project(vec![SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok(source),
+        }]),
+        Mode::Checked,
+    );
+    assert!(migration.write, "{}", migration.summary);
+    let edits: Vec<_> = migration
+        .entries
+        .iter()
+        .filter(|e| e.code == "UR2102")
+        .collect();
+    assert_eq!(edits.len(), 259);
+    assert_eq!(
+        (edits[1].line, edits[1].col),
+        (Some(7), Some(prefix.chars().count() + 1))
+    );
+    assert!(edits[1].message.contains("ensures"));
+    assert!(edits[2].message.contains("requires"));
+    let rust = &migration.files[0].1;
+    let body = rust
+        .split_once(prefix)
+        .unwrap()
+        .1
+        .split_once("///")
+        .unwrap()
+        .0;
+    assert!(body.find("requires failed").unwrap() < body.find("ensures failed").unwrap());
+    verify_generated(migration, true);
+}
+
 fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")

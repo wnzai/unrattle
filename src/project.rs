@@ -3536,15 +3536,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             }
         }
         // Resolution can reject an attribute provisionally retained by the lexer.
-        let rejected_paths: std::collections::BTreeSet<_> = converted
-            .findings
-            .iter()
-            .filter(|f| f.code == "UR4006")
-            .map(|f| (f.line, f.col))
-            .collect();
-        converted
-            .findings
-            .retain(|f| f.code != "UR5101" || !rejected_paths.contains(&(f.line, f.col)));
+        convert::remove_rejected_attribute_notes(&mut converted.findings, "UR4006");
         sort_by_stable(&mut converted.findings, |a, b| {
             (
                 a.line,
@@ -3918,19 +3910,19 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
             }
         }
     }
-    let readiness_line = format!(
-        "Diagnostics: {blocker_total} blocker(s), {degraded_total} degraded proof/contract check(s) (runtime-only, formal proofs NOT preserved), {review_total} semantic review item(s)."
-    );
-    let report = format!(
-        "# UnRattle migration\n\nMode: {mode_name}.\n\n{summary}\n{readiness_line}\n\n\
+    // Reuse the entries allocation instead of keeping two complete reports alive.
+    let header = format!(
+        "# UnRattle migration\n\nMode: {mode_name}.\n\n{summary}\n\
+         Diagnostics: {blocker_total} blocker(s), {degraded_total} degraded proof/contract check(s) (runtime-only, formal proofs NOT preserved), {review_total} semantic review item(s).\n\n\
          Source root: {source_root}. Input paths are relative to the input directory or shown as the input filename. \
          Retained and lowered entries describe eligible edits, including in audits and failed conversions.\n\n\
          Formal proofs and verification guarantees do not carry over to Rust. \
          Runtime assertions only check the listed subset on executed calls. \
          UnRattle checks Rust syntax. Review dependencies, module resolution, Rattle's \
          standard-library behavior, and target-specific assumptions in the generated project.\n\n\
-         ## Files\n\n{entries}"
+         ## Files\n\n"
     );
+    entries.insert_str(0, &header);
     sort_by_stable(&mut source_files_seen, String::cmp);
     source_files_seen.dedup();
     // Canonical deterministic ordering across multi-file crates so CLI `--json`,
@@ -3957,7 +3949,7 @@ fn migrate_inner(input: Input, mode: Mode, depth: usize) -> Migration {
         write,
         summary,
         counts: [migrated, blocked, proof_files, project_issues],
-        report,
+        report: entries,
         manifest,
         files: output,
         extra_files: project_extra_files,

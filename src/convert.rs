@@ -2922,7 +2922,7 @@ fn analyze_source(
     enum ClauseMatch {
         Unmatched,
         Ineligible,
-        Lowered(Range<usize>, Vec<(Range<usize>, String)>),
+        Lowered(Range<usize>, ContractEdit),
     }
 
     let mut parse_err: Option<(usize, String)> = None;
@@ -2964,6 +2964,9 @@ fn analyze_source(
         let mut inline_buf = Vec::new();
         let mut steps_buf = Vec::new();
         let mut clause_cursor = 0usize;
+        // A constant named value makes `let value` a refutable pattern.
+        // Select one fresh binding for all isolated assertion blocks in this file.
+        let mut binding = None;
 
         let stream_res = syn::parse::Parser::parse_str(
             |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
@@ -3079,24 +3082,31 @@ fn analyze_source(
                                     function.sig.paren_token.span.close().byte_range().end;
                                 let block_open =
                                     function.block.brace_token.span.open().byte_range().start;
-                                for (rel_idx, clause) in clauses[clause_cursor..].iter().enumerate()
+                                // Inline modules can contain hundreds of functions. Search
+                                // only the sorted clauses between this signature and body.
+                                let first = clause_cursor
+                                    + clauses[clause_cursor..]
+                                        .partition_point(|c| c.range.start < sig_close);
+                                for (clause, matched) in
+                                    clauses[first..].iter().zip(&mut clause_matches[first..])
                                 {
-                                    if clause.range.start >= item_end {
+                                    if clause.range.end > block_open {
                                         break;
                                     }
-                                    let idx = clause_cursor + rel_idx;
-                                    if matches!(clause_matches[idx], ClauseMatch::Unmatched)
-                                        && sig_close <= clause.range.start
-                                        && clause.range.end <= block_open
-                                    {
-                                        clause_matches[idx] =
-                                            match check_clause(source, function, clause) {
-                                                Some(edits) => ClauseMatch::Lowered(
-                                                    item_start..item_end,
-                                                    edits,
-                                                ),
-                                                None => ClauseMatch::Ineligible,
-                                            };
+                                    if matches!(matched, ClauseMatch::Unmatched) {
+                                        *matched = match check_clause(
+                                            source,
+                                            function,
+                                            clause,
+                                            binding.get_or_insert_with(|| {
+                                                unique_ident(source, "value")
+                                            }),
+                                        ) {
+                                            Some(edits) => {
+                                                ClauseMatch::Lowered(item_start..item_end, edits)
+                                            }
+                                            None => ClauseMatch::Ineligible,
+                                        };
                                     }
                                 }
                             }
@@ -3143,33 +3153,28 @@ fn analyze_source(
                 }
                 // Entry assertions must precede tail rewrites even if the tail starts
                 // immediately after the opening brace and the clauses appear reversed.
-                if !clauses.is_empty() {
-                    let mut paired: Vec<_> = std::mem::take(&mut clauses)
-                        .into_iter()
-                        .zip(clause_matches)
-                        .collect();
-                    // Partition `requires` before `ensures` without pulling in a full sort.
-                    let mut ordered = Vec::with_capacity(paired.len());
-                    let mut rest = Vec::new();
-                    for item in paired.drain(..) {
-                        if item.0.kind == "requires" {
-                            ordered.push(item);
-                        } else {
-                            rest.push(item);
+                // Two borrowed passes preserve order without moving clauses and
+                // their edits through temporary partition buffers.
+                for requires in [true, false] {
+                    for (clause, matched) in clauses.iter().zip(&mut clause_matches) {
+                        if (clause.kind == "requires") != requires {
+                            continue;
                         }
-                    }
-                    ordered.append(&mut rest);
-                    for (clause, matched) in ordered {
                         let start = clause.range.start;
                         if mode == Mode::Checked
-                            && let ClauseMatch::Lowered(item_range, mut edits) = matched
+                            && let ClauseMatch::Lowered(item_range, edit) = matched
                         {
                             changes.push((
-                                clause.range,
+                                clause.range.clone(),
                                 format!("/* UnRattle: {} checked at runtime. */", clause.kind),
                             ));
-                            changes.append(&mut edits);
-                            edited_item_ranges.push(item_range);
+                            changes
+                                .push((edit.start..edit.start, std::mem::take(&mut edit.prefix)));
+                            if !edit.suffix.is_empty() {
+                                changes
+                                    .push((edit.end..edit.end, std::mem::take(&mut edit.suffix)));
+                            }
+                            edited_item_ranges.push(item_range.clone());
                             findings.push(finding(
                                 source,
                                 lines.get(source),
@@ -3739,8 +3744,8 @@ fn malformed_module_cfg(
     )
 }
 
-fn remove_rejected_attribute_notes(findings: &mut Vec<Finding>, code: &str) {
-    let rejected: Vec<_> = findings
+pub(crate) fn remove_rejected_attribute_notes(findings: &mut Vec<Finding>, code: &str) {
+    let rejected: std::collections::BTreeSet<_> = findings
         .iter()
         .filter(|finding| finding.code == code)
         .map(|finding| (finding.line, finding.col))
@@ -4678,11 +4683,21 @@ fn is_safe_checked_attr(attr: &syn::Attribute) -> bool {
         || p.is_ident("deny")
 }
 
+// Entry checks need one insertion, tail checks wrap the expression in two.
+// Store both inline instead of allocating a vector per clause.
+struct ContractEdit {
+    start: usize,
+    end: usize,
+    prefix: String,
+    suffix: String,
+}
+
 fn check_clause(
     source: &str,
     function: &syn::ItemFn,
     clause: &Clause<'_>,
-) -> Option<Vec<(Range<usize>, String)>> {
+    binding: &str,
+) -> Option<ContractEdit> {
     if !clause.qualifier.is_empty() || !matches!(clause.kind, "requires" | "ensures") {
         return None;
     }
@@ -4708,7 +4723,7 @@ fn check_clause(
         return None;
     };
     let number = parse_decimal_u128(decimal)?;
-    let message = format!("UnRattle {} failed", clause.kind);
+
     if clause.kind == "requires" {
         let ty = sig.inputs.iter().find_map(|arg| {
             let syn::FnArg::Typed(arg) = arg else {
@@ -4740,15 +4755,16 @@ fn check_clause(
         } else {
             open_end
         };
-        let lhs = if ty == "u128" {
-            "value"
-        } else {
-            "value as ::core::primitive::u128"
-        };
-        let assertion = format!(
-            "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!({lhs} == {number}u128, {message:?}); }}\n"
+        let cast = contract_cast(&ty);
+        let prefix = format!(
+            "\n    {{ let {binding}: ::core::primitive::{ty} = {name}; ::core::assert!({binding}{cast} == {number}u128, \"UnRattle requires failed\"); }}\n"
         );
-        return Some(vec![(at..at, assertion)]);
+        return Some(ContractEdit {
+            start: at,
+            end: at,
+            prefix,
+            suffix: String::new(),
+        });
     }
 
     // Restrict postconditions to one scalar tail expression, so early returns,
@@ -4779,14 +4795,25 @@ fn check_clause(
     };
     let start = expr_range.start;
     let end = expr_range.end;
-    let lhs = if ty == "u128" {
-        "value"
+    let cast = contract_cast(&ty);
+    let prefix = format!("{{ let {binding}: ::core::primitive::{ty} = ");
+    let suffix = format!(
+        "; ::core::assert!({binding}{cast} == {number}u128, \"UnRattle ensures failed\"); {binding} }}"
+    );
+    Some(ContractEdit {
+        start,
+        end,
+        prefix,
+        suffix,
+    })
+}
+
+fn contract_cast(ty: &str) -> &'static str {
+    if ty == "u128" {
+        ""
     } else {
-        "value as ::core::primitive::u128"
-    };
-    let prefix = format!("{{ let value: ::core::primitive::{ty} = ");
-    let suffix = format!("; ::core::assert!({lhs} == {number}u128, {message:?}); value }}");
-    Some(vec![(start..start, prefix), (end..end, suffix)])
+        " as ::core::primitive::u128"
+    }
 }
 
 fn is_ident(text: &str) -> bool {
