@@ -10,6 +10,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.35] - 2027-01-02
+
+### Fixed
+
+- Returning to the Playground in the same tab restores edits, even after visiting the homepage. Opening an explicit example or share keeps the previous draft available for a plain visit.
+- Rapid language changes keep the menu, interface and diagnostic suggestions in sync even when the browser limits history updates.
+
 ## [0.6.34] - 2027-01-02
 
 ### Fixed

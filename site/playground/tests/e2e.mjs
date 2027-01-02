@@ -957,7 +957,7 @@ try {
 
   // Built-in example edits stay in this tab (sessionStorage): kept across example
   // switches and reloads, flagged with a restrained indicator, reset in one click,
-  // and never carried into a clean navigation.
+  // and kept separate from explicit example links.
   await send('Page.navigate', { url: url + '?lang=en&example=samples/structs_traits' });
   await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/structs_traits' && document.getElementById('example-reset').hidden", 'built-in draft example');
   await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// BUILTIN_LOCAL_DRAFT\\n'; a.dispatchEvent(new Event('input')); })()`);
@@ -987,6 +987,10 @@ try {
   await js(`(() => { const a = document.getElementById('input'); a.value += '\\n// NOT_ON_CLEAN_NAV\\n'; a.dispatchEvent(new Event('input')); })()`);
   await send('Page.navigate', { url: url + '?lang=en&example=samples/modules' });
   await until("document.querySelector('#status.ok') && document.querySelector('#example').value === 'samples/modules' && !document.getElementById('input').value.includes('NOT_ON_CLEAN_NAV') && document.getElementById('example-reset').hidden && document.getElementById('draft-banner').hidden", 'clean ?example= navigation starts from pristine source');
+
+  await send('Page.navigate', { url: url + '?lang=en' });
+  await until("document.querySelector('#status.ok') && document.getElementById('input').value.includes('NOT_ON_CLEAN_NAV') && !document.getElementById('draft-banner').hidden", 'plain return recovers the draft from before the explicit link');
+  await js("document.getElementById('draft-reset').click()");
 
   // Two tabs in the same browser profile editing the same example isolate drafts across reloads.
   await send('Page.navigate', { url: url + '?lang=en' });
