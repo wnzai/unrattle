@@ -188,7 +188,7 @@ const CLOSE = new Set([')', ']', '}']);
 const is = (tok, v) => tok?.k === 'p' && tok.v === v;
 const id = (tok, v) => tok?.k === 'id' && (v === undefined || tok.v === v);
 
-function groups(toks, file) {
+export function groups(toks, file) {
   const parent = new Array(toks.length).fill(-1);
   const close = new Map();
   const stack = [];
@@ -206,7 +206,7 @@ function groups(toks, file) {
 }
 
 // Split [start, end) at top-level commas. Empty trailing parts are dropped.
-function split(toks, start, end, close) {
+export function split(toks, start, end, close) {
   const parts = [];
   let from = start;
   for (let j = start; j < end; j++) {
