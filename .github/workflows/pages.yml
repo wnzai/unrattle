@@ -90,6 +90,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/word_frequency"
           cp -R tests/fixtures/official/first_programs/word_frequency/src "$RUNNER_TEMP/word_frequency/"
           node site/playground/pack.mjs "$RUNNER_TEMP/word_frequency" site/playground/pkg/word_frequency-rs.zip
+      # Keep the build pinned to the release commit. Final archive sizes
+      # (including the separately signed APK) are only known after packaging.
+      - name: Render sizes from the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: python3 scripts/sync-release-sizes.py --apply --from-release "$TAG"
       - name: Stage static files
         # Same script ci.yml tests: copies the site, adds 404.html, hashes
         # JS/CSS/WASM with exact immutable _headers rules, stamps the worker
