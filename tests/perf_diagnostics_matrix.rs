@@ -118,6 +118,32 @@ fn checked_modules_are_deterministic_and_warning_free() {
 }
 
 #[test]
+fn checked_contracts_compile_across_macro_and_import_scopes() {
+    let definition = "macro_rules! def_value { () => { #[allow(non_upper_case_globals)] pub const value:u32=7; } }";
+    for (setup, defs) in [
+        ("#[macro_use] mod defs;\ndef_value!();".to_owned(), Some(definition)),
+        ("mod defs; pub use defs::value;".into(), Some("#[allow(non_upper_case_globals)] pub const value:u32=7;")),
+        (format!("{definition}\ndef_value!();"), None),
+        ("#[allow(non_upper_case_globals)] pub const r#value:u32=7;".into(), None),
+        ("#![allow(non_upper_case_globals)]\npub const value:u32=7; pub const result:u32=7; pub const r#requires:u32=7;".into(), None),
+    ] {
+        let mut files = vec![SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok(format!("#![dialect(Rust)]\n{setup}\npub fn f()->u32 ensures {{ result ≡ 7 }} {{7}}\npub fn g(x:u32)->u32 requires {{ x ≡ 7 }} {{x}}")),
+        }];
+        if let Some(defs) = defs {
+            files.push(SourceFile { path: "src/defs.rt".into(), text: Ok(defs.into()) });
+        }
+        let migration = migrate(project(files), Mode::Checked);
+        assert!(migration.write, "{setup}: {}", migration.report);
+        let rust = &migration.files.iter().find(|(p, _)| p.ends_with("lib.rs")).unwrap().1;
+        assert!(rust.contains("UnRattle ensures failed") && rust.contains("UnRattle requires failed"), "{rust}");
+        assert!(!rust.contains("let "), "{rust}");
+        verify_generated(migration, true);
+    }
+}
+
+#[test]
 fn checked_contracts_compile_with_local_value_and_requires_constants() {
     let migration = migrate(
         project(vec![SourceFile {
@@ -223,10 +249,12 @@ fn checked_globs_need_no_binding_and_trivia_keeps_default_output() {
     let migration = migrate(project(files), Mode::Checked);
     assert!(migration.write, "{}", migration.report);
     for (path, rust) in &migration.files {
-        match path.to_str().unwrap() {
-            "literal.rs" | "comment.rs" => assert_eq!(rust.matches("let value:").count(), 3),
-            "plain.rs" | "suffix.rs" | "raw.rs" => assert!(!rust.contains("let value")),
-            _ => {}
+        if matches!(
+            path.to_str(),
+            Some("literal.rs" | "comment.rs" | "plain.rs" | "suffix.rs" | "raw.rs")
+        ) {
+            assert_eq!(rust.matches("::core::convert::identity").count(), 3);
+            assert!(!rust.contains("let value"));
         }
     }
     verify_generated(migration, true);
@@ -273,14 +301,17 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
         );
         assert!(result.write, "{expression}: {}", result.report);
         let lowered = result.files[0].1.lines().last().unwrap();
-        assert!(lowered.contains("let value:"), "{expression}: {lowered}");
+        assert!(
+            lowered.contains("::core::convert::identity"),
+            "{expression}: {lowered}"
+        );
         assert_eq!(reference.get_or_insert_with(|| lowered.to_owned()), lowered);
         verify_generated(result, true);
     }
 }
 
 #[test]
-fn builtin_macro_text_with_binding_risk_is_checked_conservatively() {
+fn builtin_macro_text_does_not_change_checked_output() {
     for expression in [
         "stringify!(value)",
         "r#stringify!(value)",
@@ -478,9 +509,9 @@ fn checked_binding_does_not_search_numbered_suffixes() {
     for i in 1..=16_000 {
         names.push_str(&format!(",value_{i}"));
     }
-    for (source, default_binding) in [
-        (format!("// {names}"), true),
-        (format!("pub enum Names {{ {names} }}"), false),
+    for source in [
+        format!("// {names}"),
+        format!("pub enum Names {{ {names} }}"),
     ] {
         let result = migrate(
             project(vec![SourceFile {
@@ -493,7 +524,7 @@ fn checked_binding_does_not_search_numbered_suffixes() {
         );
         assert!(result.write);
         let rust = &result.files[0].1;
-        assert_eq!(rust.contains("let value:"), default_binding);
+        assert!(!rust.contains("let value:"));
         assert!(!rust.contains("let value_"));
     }
 }

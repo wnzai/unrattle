@@ -10,6 +10,12 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.37] - 2027-01-02
+
+### Fixed
+
+- Checked `requires` and `ensures` assertions no longer introduce local bindings. This prevents Rust E0005 when a macro defined in another file expands to a constant named `value`. Supported unsigned equality checks still evaluate the expression once with its original type.
+
 ## [0.6.36] - 2027-01-02
 
 ### Fixed

@@ -130,12 +130,12 @@ fn only_seven(x: u8) -&gt; u8
     /* UnRattle: requires checked at runtime. */
     /* UnRattle: ensures checked at runtime. */
 {
-    { let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle requires failed&quot;); }
-{ let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle ensures failed&quot;); value }}
+    { ::core::assert!(::core::convert::identity::&lt;::core::primitive::u8&gt;(x) == 7u8, &quot;UnRattle requires failed&quot;); }
+{ ::core::assert!(::core::convert::identity::&lt;::core::primitive::u8&gt;(x) == 7u8, &quot;UnRattle ensures failed&quot;); 7u8 }}
 
 fn broken(x: u8) -&gt; u8
     /* UnRattle: ensures checked at runtime. */
-{{ let value: ::core::primitive::u8 = x; ::core::assert!(value as ::core::primitive::u128 == 7u128, &quot;UnRattle ensures failed&quot;); value }}
+{{ ::core::assert!(::core::convert::identity::&lt;::core::primitive::u8&gt;(x) == 7u8, &quot;UnRattle ensures failed&quot;); 7u8 }}
 
 fn main() {
     match std::env::args().nth(1).as_deref() {

@@ -975,7 +975,7 @@ mod tests {
         .unwrap();
         assert!(
             digit_sep.contains("\"write\":true")
-                && digit_sep.contains("== 1000u128")
+                && digit_sep.contains("== 1000u32")
                 && digit_sep.contains("ExitCode::from"),
             "{digit_sep}"
         );
