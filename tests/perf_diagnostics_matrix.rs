@@ -117,6 +117,366 @@ fn checked_modules_are_deterministic_and_warning_free() {
     verify_generated(a, true);
 }
 
+#[test]
+fn checked_contracts_avoid_imported_constants_in_nested_modules() {
+    let mut source = String::from(
+        "\u{feff}#![dialect(Rust)]\r\npub mod inner {\r\n\
+         pub const SEVEN: u32 = 7;\r\npub const EIGHT: u32 = 8;\r\n\
+         use self::{SEVEN as value, EIGHT as value_1};\r\n\
+         pub fn eight() -> u32 ensures { result ≡ 8 } {value_1}\r\n",
+    );
+    let prefix = "pub fn 雪(r#type: u32) -> u32 ";
+    source.push_str(prefix);
+    source.push_str("ensures { result ≡ 7 } requires { r#type ≡ 7 } {r#type}\r\n");
+    for i in 0..256 {
+        source.push_str(&format!(
+            "/// Checked identity {i}\r\npub fn f{i}() -> u32 ensures {{ result ≡ 7 }} {{value}}\r\n"
+        ));
+    }
+    source.push_str("}\r\n");
+    let migration = migrate(
+        project(vec![SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok(source),
+        }]),
+        Mode::Checked,
+    );
+    assert!(migration.write, "{}", migration.summary);
+    let edits: Vec<_> = migration
+        .entries
+        .iter()
+        .filter(|e| e.code == "UR2102")
+        .collect();
+    assert_eq!(edits.len(), 259);
+    assert_eq!(
+        (edits[1].line, edits[1].col),
+        (Some(7), Some(prefix.chars().count() + 1))
+    );
+    assert!(edits[1].message.contains("ensures"));
+    assert!(edits[2].message.contains("requires"));
+    let rust = &migration.files[0].1;
+    let body = rust
+        .split_once(prefix)
+        .unwrap()
+        .1
+        .split_once("///")
+        .unwrap()
+        .0;
+    assert!(body.find("requires failed").unwrap() < body.find("ensures failed").unwrap());
+    verify_generated(migration, true);
+}
+
+#[test]
+fn checked_globs_need_no_binding_and_trivia_keeps_default_output() {
+    let mut files = Vec::new();
+    let mut root = String::from("#![dialect(Rust)]\n");
+    let checked = "pub fn f(x:u32)->u32 ensures { result ≡ 7 } requires { x ≡ 7 } {x}\n";
+    for (module, import, extra) in [
+        ("suffix", "pub use crate::defs::suffix::*;", "// value"),
+        ("plain", "pub use crate::defs::{plain::*};", ""),
+        ("literal", "", r#"pub const S: &str = "devalued";"#),
+        ("comment", "", "/* value */ // value"),
+        ("raw", "", "pub use crate::defs::plain::value as r#value;"),
+    ] {
+        root.push_str(&format!("pub mod {module};\n"));
+        files.push(SourceFile {
+            path: format!("src/{module}.rt").into(),
+            text: Ok(format!(
+                "{import}\n{extra}\n{checked}pub fn g()->u32 ensures {{ result ≡ 7 }} {{7}}"
+            )),
+        });
+    }
+    files.push(SourceFile {
+        path: "src/defs.rt".into(),
+        text: Ok(
+            "pub mod suffix { #[allow(non_upper_case_globals)] pub const value_1:u32=7; }\n\
+                  pub mod plain { #[allow(non_upper_case_globals)] pub const value:u32=7; }"
+                .into(),
+        ),
+    });
+    root.push_str("pub mod defs;\n");
+    files.push(SourceFile {
+        path: "src/lib.rt".into(),
+        text: Ok(root),
+    });
+    let migration = migrate(project(files), Mode::Checked);
+    assert!(migration.write, "{}", migration.report);
+    for (path, rust) in &migration.files {
+        match path.to_str().unwrap() {
+            "literal.rs" | "comment.rs" => assert_eq!(rust.matches("let value:").count(), 3),
+            "plain.rs" | "suffix.rs" | "raw.rs" => assert!(!rust.contains("let value")),
+            _ => {}
+        }
+    }
+    verify_generated(migration, true);
+}
+
+#[test]
+fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
+    let mut reference = None;
+    for expression in [
+        "stringify!(abc).len() * 2",
+        "stringify!(use).len() * 2",
+        "core::stringify!(use).len() * 2",
+        "r#stringify!(use).len() * 2",
+        "bar!(use $(x)) * 2",
+        "bar!(use $(x)+) * 2",
+        "bar!(use $(x)*) * 2",
+        "bar!(use $(x)?) * 2",
+        "tokens!(bar(use)) * 2",
+        "tokens!(use foo(bar)) * 2",
+        "stringify![use].len() * 2",
+        "stringify!{use}.len() * 2",
+        "tokens!(use) * 2",
+        "tokens![use] * 2",
+        "tokens!{use} * 2",
+        "tokens!(use x = y * 2) * 2",
+        "tokens!(use x: *const u8) * 2",
+    ] {
+        let definition = if expression.starts_with("bar!") {
+            "macro_rules! bar { ($($t:tt)*) => { 3usize } }"
+        } else if expression.starts_with("tokens!") {
+            "macro_rules! tokens { ($($t:tt)*) => { 3usize } }"
+        } else {
+            ""
+        };
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\n{definition}\n\
+                     pub const N: usize = {expression};\npub fn f() -> u32 ensures {{ result ≡ 7 }} {{ 7 }}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write, "{expression}: {}", result.report);
+        let lowered = result.files[0].1.lines().last().unwrap();
+        assert!(lowered.contains("let value:"), "{expression}: {lowered}");
+        assert_eq!(reference.get_or_insert_with(|| lowered.to_owned()), lowered);
+        verify_generated(result, true);
+    }
+}
+
+#[test]
+fn builtin_macro_text_with_binding_risk_is_checked_conservatively() {
+    for expression in [
+        "stringify!(value)",
+        "r#stringify!(value)",
+        "stringify!(use a::*;)",
+        "std::stringify!(value)",
+        "::core::stringify!((use defs::{*, X}; value))",
+    ] {
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\npub const S: &str = {expression};\n\
+                     pub fn f()->u32 ensures {{ result ≡ 7 }} {{7}}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write, "{}", result.report);
+        assert!(
+            result.files[0].1.contains("::core::convert::identity"),
+            "{expression}"
+        );
+        verify_generated(result, true);
+    }
+}
+
+#[test]
+fn checked_globs_survive_nested_groups_visibility_and_block_scope() {
+    let mut files = vec![SourceFile {
+        path: "src/defs.rt".into(),
+        text: Ok("pub mod b { #[allow(non_upper_case_globals)] pub const value:u32=7; pub const X:u32=1; } pub const C:u32=2;".into()),
+    }];
+    let mut root = String::from("#![dialect(Rust)]\npub mod defs;\n");
+    let checked = "fn f() -> u32 ensures { result ≡ 7 } { 7 }";
+    for (module, source) in [
+        (
+            "local",
+            format!("pub fn run()->u32 {{ use crate::defs::b::*; {checked} f()+X }}"),
+        ),
+        (
+            "visible",
+            format!("pub(crate) use crate::defs::b::*; {checked} pub fn run()->u32 {{ f()+X }}"),
+        ),
+        (
+            "nested",
+            format!("pub use crate::defs::{{b::*, C}}; pub {checked}"),
+        ),
+        (
+            "group",
+            format!("pub use crate::defs::b::{{*, X}}; pub {checked}"),
+        ),
+    ] {
+        root.push_str(&format!("pub mod {module};\n"));
+        files.push(SourceFile {
+            path: format!("src/{module}.rt").into(),
+            text: Ok(source),
+        });
+    }
+    files.push(SourceFile {
+        path: "src/lib.rt".into(),
+        text: Ok(root),
+    });
+    let result = migrate(project(files), Mode::Checked);
+    assert!(result.write, "{}", result.report);
+    assert_eq!(
+        result
+            .files
+            .iter()
+            .filter(|(_, rust)| rust.contains("::core::convert::identity"))
+            .count(),
+        4
+    );
+    verify_generated(result, true);
+}
+
+#[test]
+fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
+    let constant = "#[allow(non_upper_case_globals)] pub const value:u32=7;";
+    let passthrough = "macro_rules! stringify { ($i:item) => { $i } }";
+    let exported = "macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;";
+    for (source, defs) in [
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p::)+*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p::)* *; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($p:ident)?) => { pub use $($p::)?*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($x:ident),*) => { pub use defs::{$($x,)* *}; } } import!(X);"
+                .into(),
+            Some("#[allow(non_upper_case_globals)] pub const value:u32=7; pub const X:u32=7;"),
+        ),
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p)::+::*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            format!("use crate::defs as core; core::r#stringify!{{{constant}}}"),
+            Some(exported),
+        ),
+        (
+            format!("use crate::defs as std; std::r#stringify!{{{constant}}}"),
+            Some(exported),
+        ),
+        (
+            format!("pub mod core {{ {exported} }} core::stringify!{{{constant}}}"),
+            None,
+        ),
+        (
+            "macro_rules! import { ($p:ident) => { pub use $p::*; } } import!(defs);".into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { () => { pub use $crate::defs::*; } } import!();".into(),
+            Some(constant),
+        ),
+        (format!("{passthrough} stringify!{{{constant}}}"), None),
+        (
+            format!("{passthrough} stringify!{{pub use defs::*;}}"),
+            Some(constant),
+        ),
+        (
+            format!("stringify!{{{constant}}} use crate::defs::emit as stringify;"),
+            Some("macro_rules! emit { ($i:item) => { $i } } pub(crate) use emit;"),
+        ),
+        (
+            format!("use crate::defs::stringify; r#stringify!{{{constant}}}"),
+            Some(exported),
+        ),
+        (format!("defs::stringify!{{{constant}}}"), Some(exported)),
+    ] {
+        let mut files = Vec::new();
+        let mut root = String::from("#![dialect(Rust)]\n");
+        if let Some(text) = defs {
+            root.push_str("pub mod defs;\n");
+            files.push(SourceFile {
+                path: "src/defs.rt".into(),
+                text: Ok(text.into()),
+            });
+        }
+        root.push_str(&source);
+        root.push_str("\npub fn f()->u32 ensures { result ≡ 7 } {7}\n");
+        files.push(SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok(root),
+        });
+        let result = migrate(project(files), Mode::Checked);
+        assert!(result.write, "{source}: {}", result.report);
+        assert!(
+            result
+                .files
+                .iter()
+                .any(|(_, rust)| rust.contains("::core::convert::identity")),
+            "{source}"
+        );
+        verify_generated(result, true);
+    }
+}
+
+#[test]
+fn macro_use_can_shadow_raw_stringify_across_files() {
+    let result = migrate(
+        project(vec![
+            SourceFile {
+                path: "src/macs.rt".into(),
+                text: Ok("macro_rules! stringify { ($i:item) => { $i } }".into()),
+            },
+            SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok("#![dialect(Rust)]\n#[macro_use] mod macs;\n\
+                    r#stringify!{#[allow(non_upper_case_globals)] pub const value:u32=7;}\n\
+                    pub fn f()->u32 ensures { result ≡ 7 } {7}"
+                    .into()),
+            },
+        ]),
+        Mode::Checked,
+    );
+    assert!(result.write, "{}", result.report);
+    verify_generated(result, true);
+}
+
+#[test]
+fn checked_binding_does_not_search_numbered_suffixes() {
+    let mut names = String::from("value");
+    for i in 1..=16_000 {
+        names.push_str(&format!(",value_{i}"));
+    }
+    for (source, default_binding) in [
+        (format!("// {names}"), true),
+        (format!("pub enum Names {{ {names} }}"), false),
+    ] {
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\n{source}\npub fn f()->u32 ensures {{ result ≡ 7 }} {{7}}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write);
+        let rust = &result.files[0].1;
+        assert_eq!(rust.contains("let value:"), default_binding);
+        assert!(!rust.contains("let value_"));
+    }
+}
+
 fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")
