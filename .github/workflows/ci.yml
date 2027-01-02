@@ -27,6 +27,18 @@ jobs:
           python3 scripts/sync-release-sizes.py --check
           python3 scripts/sync-release-sizes.py --self-test
           python3 scripts/merge-sha256sums.py --self-test
+      - name: Check documented sizes against published assets
+        if: github.repository == 'wnzai/unrattle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release view --json tagName --jq .tagName)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [[ "$latest" == "v$version" ]]; then
+            python3 scripts/sync-release-sizes.py --check --from-release "$latest"
+          else
+            echo "No comparison to $latest for a different version (v$version)."
+          fi
       - name: Playground locale strings stay in sync
         run: |
           node site/playground/tests/rejected-codes.mjs --self-test

@@ -272,6 +272,11 @@ def self_test(root: Path) -> None:
             assert f"documented {platform} size" in stale.stderr, stale.stderr
         apply_sizes(tmp, read_sizes_from_dist(dist))
         subprocess.run(check, check=True, capture_output=True)
+
+        # A missing APK must not turn a four-platform check into a partial one.
+        next(dist.glob("*.apk")).unlink()
+        incomplete = subprocess.run(check, capture_output=True, text=True)
+        assert incomplete.returncode == 1 and "missing: apk" in incomplete.stderr, incomplete
     print("ok - sync-release-sizes.py self-test passed")
 
 
@@ -304,6 +309,10 @@ def main() -> None:
         target.update(read_sizes_from_dist(args.from_dist))
     if args.from_release:
         target.update(read_sizes_from_release(args.from_release, args.repo))
+    if args.from_dist or args.from_release:
+        missing = sorted({"linux", "macos", "windows", "apk"} - target.keys())
+        if missing:
+            raise SystemExit(f"FAIL: incomplete release assets; missing: {', '.join(missing)}")
     for key in ("linux", "macos", "windows", "apk"):
         bval = getattr(args, f"{key}_bytes")
         kval = getattr(args, f"{key}_kb")
