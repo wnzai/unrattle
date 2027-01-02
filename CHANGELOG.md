@@ -10,6 +10,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.36] - 2027-01-02
+
+### Fixed
+
+- Checked contracts compile even when a constant named `value` is in scope. Contract matching now bounds repeated work and reports reuse memory.
+- The Playground scrolls distant diagnostics into view and preserves keyboard focus.
+- Pinned site builds display package sizes from the corresponding release assets.
+
 ## [0.6.35] - 2027-01-02
 
 ### Fixed
