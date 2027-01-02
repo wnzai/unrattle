@@ -10,7 +10,7 @@ function resolve(tag) {
   if (Object.prototype.hasOwnProperty.call(languages, code)) return code;
 }
 
-export function languageMenu(apply) {
+export function languageMenu(apply, onStorageFailure = () => {}) {
   const select = document.getElementById('lang');
   select.replaceChildren();
   for (const [code, name] of Object.entries(languages)) {
@@ -20,12 +20,12 @@ export function languageMenu(apply) {
   }
   const query = resolve(new URL(location.href).searchParams.get('lang'));
   let stored;
-  try { stored = resolve(localStorage.getItem('unrattle-lang')); } catch {}
+  try { stored = resolve(localStorage.getItem('unrattle-lang')); } catch { onStorageFailure(); }
   function set(code, remember) {
     select.value = document.documentElement.lang = code;
     select.setAttribute('aria-label', languages[code]);
     if (remember) {
-      try { localStorage.setItem('unrattle-lang', code); } catch {}
+      try { localStorage.setItem('unrattle-lang', code); } catch { onStorageFailure(); }
     }
     apply(code);
   }
@@ -65,7 +65,9 @@ export function languageMenu(apply) {
     clearTimeout(timer);
     syncUrl();
   };
-  set(pending || query || stored || resolve(navigator.language) || 'en', !!(pending || query));
+  // Replaying a tab's URL during an update must not undo another tab's choice.
+  const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  set(pending || query || stored || resolve(navigator.language) || 'en', !!query && !reload);
   if (pending) syncUrl();
 }
 

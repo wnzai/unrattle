@@ -64,7 +64,7 @@ export function loadUpdatePrefs(storage) {
   try {
     const store = resolveStorage(storage);
     const raw = store?.getItem(PREFS_KEY);
-    if (!raw) return defaults;
+    if (!raw || raw.length > 8192) return defaults;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaults;
     return {
@@ -159,6 +159,7 @@ export function initPlaygroundUpdates({
   android,
   getVersion,
   getText,
+  onStorageFailure,
   onBeforeReload,
   onSaveSource,
   elements,
@@ -193,6 +194,20 @@ export function initPlaygroundUpdates({
   }
 
   let prefs = loadUpdatePrefs();
+  // Merge only the changed fields. A slow version check in another tab
+  // must not undo a newer opt-out or skipped release.
+  let unsaved = {};
+  function patchPrefs(change) {
+    unsaved = { ...unsaved, ...change };
+    prefs = { ...loadUpdatePrefs(), ...unsaved };
+    if (saveUpdatePrefs(prefs)) unsaved = {};
+    else onStorageFailure();
+  }
+  window.addEventListener('storage', event => {
+    if (event.key !== PREFS_KEY && event.key !== null) return;
+    prefs = { ...loadUpdatePrefs(), ...unsaved };
+    renderBanner();
+  });
   let swReg = null;
   let swWaiting = null;
   let dismissed = false;
@@ -347,13 +362,7 @@ export function initPlaygroundUpdates({
 
       const now = Date.now();
       if (res.kind === 'ok') {
-        prefs = {
-          ...prefs,
-          lastChecked: now,
-          latestVersion: res.version,
-          latestUrl: res.url,
-        };
-        saveUpdatePrefs(prefs);
+        patchPrefs({ lastChecked: now, latestVersion: res.version, latestUrl: res.url });
         if (isNewerVersion(res.version, currentVersion) && !manual) {
           await probeSwUpdate(true);
         }
@@ -361,8 +370,7 @@ export function initPlaygroundUpdates({
           dismissed = false;
           if (isNewerVersion(res.version, currentVersion)) {
             if (prefs.skippedVersion === res.version) {
-              prefs = { ...prefs, skippedVersion: '' };
-              saveUpdatePrefs(prefs);
+              patchPrefs({ skippedVersion: '' });
             }
             setStatus(fmt(t.updateAvailable, [res.version, currentVersion]));
           } else if (swWaiting) {
@@ -373,8 +381,7 @@ export function initPlaygroundUpdates({
         }
       } else {
         if (!manual) {
-          prefs = { ...prefs, lastChecked: now };
-          saveUpdatePrefs(prefs);
+          patchPrefs({ lastChecked: now });
         } else if (res.kind === 'no_stable') {
           setStatus(fmt(t.updateUpToDate, [currentVersion]));
         } else if (res.kind === 'offline') {
@@ -409,20 +416,24 @@ export function initPlaygroundUpdates({
     // The first install also claims this page. Reload only on an explicit refresh.
     const reload = () => {
       clearTimeout(timeout);
+      navigator.serviceWorker.removeEventListener('controllerchange', reload);
       location.reload();
     };
+    // Another tab may already have activated this worker.
+    if (swWaiting.state === 'activated') {
+      location.reload();
+      return;
+    }
     const timeout = setTimeout(reload, 1500);
     navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-    swWaiting.postMessage({ type: 'SKIP_WAITING' });
+    if (swWaiting.state === 'installed') swWaiting.postMessage({ type: 'SKIP_WAITING' });
   };
 
   skipBtn.onclick = () => {
-    prefs = {
-      ...prefs,
+    patchPrefs({
       skippedVersion: prefs.latestVersion || prefs.skippedVersion,
       skippedSw: swWaiting ? swKey(swWaiting) : prefs.skippedSw,
-    };
-    saveUpdatePrefs(prefs);
+    });
     banner.hidden = true;
     setStatus(getText().updateSkipped);
   };
@@ -433,8 +444,7 @@ export function initPlaygroundUpdates({
   };
 
   autoCheckbox.onchange = () => {
-    prefs = { ...prefs, autoCheck: autoCheckbox.checked };
-    saveUpdatePrefs(prefs);
+    patchPrefs({ autoCheck: autoCheckbox.checked });
     if (!prefs.autoCheck) {
       setStatus(getText().updateAutoOff);
     } else {
