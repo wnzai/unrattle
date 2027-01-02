@@ -42,6 +42,7 @@ let importedDraft = null;
 let importBannerDismissed = false;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
+const PARKED_DRAFT_KEY = 'unrattle-parked-draft';
 const RELOAD_KEY = 'unrattle-tab-reload';
 const DRAFT_STORAGE_LIMIT = 256 * 1024;
 let tabDraftDirty = false;
@@ -157,13 +158,33 @@ function renderDraftBanner() {
   }
 }
 
+// Explicit links start clean, including on reload. Keep the previous
+// snapshot in this tab for a later visit without an example or share.
+function parkTabDraft() {
+  try {
+    const raw = sessionStorage.getItem(TAB_DRAFT_KEY);
+    if (raw) {
+      sessionStorage.setItem(PARKED_DRAFT_KEY, raw);
+      sessionStorage.removeItem(TAB_DRAFT_KEY);
+    }
+  } catch {}
+  resetDraftFlags();
+}
+
 function clearTabDraft() {
+  resetDraftFlags();
+  try {
+    sessionStorage.removeItem(TAB_DRAFT_KEY);
+    sessionStorage.removeItem(PARKED_DRAFT_KEY);
+  } catch {}
+}
+
+function resetDraftFlags() {
   tabDraftDirty = false;
   tabDraftUnsaved = false;
   draftBannerMode = null;
   draftUnsavedDismissed = false;
   renderDraftBanner();
-  try { sessionStorage.removeItem(TAB_DRAFT_KEY); } catch {}
 }
 
 function markDraftUnsaved(reason) {
@@ -255,9 +276,10 @@ function parseCrates(rawCrates) {
   return out;
 }
 
-function loadTabDraft() {
+function loadTabDraft(plainVisit) {
   try {
-    const raw = sessionStorage.getItem(TAB_DRAFT_KEY);
+    const raw = sessionStorage.getItem(TAB_DRAFT_KEY)
+      || (plainVisit && sessionStorage.getItem(PARKED_DRAFT_KEY));
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data || data.v !== 1 || !data.files || typeof data.files !== 'object') return null;
@@ -1748,7 +1770,7 @@ async function main() {
   function loadShare(shared) {
     cancelActiveImport();
     cancelPendingConvert();
-    clearTabDraft();
+    parkTabDraft();
     exampleDrafts.clear();
     try {
       sessionStorage.removeItem(RELOAD_KEY);
@@ -1767,9 +1789,13 @@ async function main() {
   }
   const restored = !android && consumePendingReloadState();
   const isReload = !android && isReloadNavigation();
-  const tabDraft = !android && !restored && isReload ? loadTabDraft() : null;
+  const param = !android ? new URLSearchParams(location.search).get('example') : null;
+  const explicit = param === 'word_frequency' || EXAMPLES.some(ex => ex.id === param);
+  const incoming = restored ? null : decodeHash();
+  const plainVisit = !explicit && !incoming;
+  const tabDraft = !android && !restored && (isReload || plainVisit) ? loadTabDraft(plainVisit) : null;
   // A share link can predate edits made in the current tab.
-  const shared = (restored || tabDraft) ? null : decodeHash();
+  const shared = tabDraft ? null : incoming;
   if (shared) {
     loadShare(shared);
   } else if (restored) {
@@ -1824,8 +1850,7 @@ async function main() {
     draftBannerMode = 'restored';
     renderDraftBanner();
   } else {
-    if (!android && !isReload) clearTabDraft();
-    const param = !android ? new URLSearchParams(location.search).get('example') : null;
+    if (explicit && !isReload) parkTabDraft();
     const requested = param === 'word_frequency' ? 'upstream/word_frequency'
       : (param && EXAMPLES.some((e) => e.id === param) ? param : 'samples/structs_traits');
     loadExample(requested);

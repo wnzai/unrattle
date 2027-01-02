@@ -29,11 +29,42 @@ export function languageMenu(apply) {
     }
     apply(code);
   }
-  select.onchange = () => {
+  // A throttled history write must not undo a selection on immediate reload.
+  const pendingKey = 'unrattle-pending-lang';
+  let pending;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey));
+    sessionStorage.removeItem(pendingKey);
+    if (saved?.path === location.pathname + location.search
+        && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+      pending = resolve(saved.code);
+    }
+  } catch {}
+  let timer, nextWrite = 0, retry = 150;
+  function syncUrl() {
     const url = new URL(location.href);
     url.searchParams.set('lang', select.value);
-    history.replaceState(null, '', url);
+    if (url.href !== location.href && performance.now() >= nextWrite) {
+      nextWrite = performance.now() + retry;
+      try { history.replaceState(null, '', url); } catch {}
+      retry = url.href === location.href ? 150 : Math.min(retry * 2, 2000);
+    }
+    if (url.href === location.href) {
+      try { sessionStorage.removeItem(pendingKey); } catch {}
+      return;
+    }
+    try {
+      sessionStorage.setItem(pendingKey, JSON.stringify({
+        path: location.pathname + location.search, code: select.value,
+      }));
+    } catch {}
+    timer = setTimeout(syncUrl, Math.max(1, nextWrite - performance.now()));
+  }
+  select.onchange = () => {
     set(select.value, true);
+    clearTimeout(timer);
+    syncUrl();
   };
-  set(query || stored || resolve(navigator.language) || 'en', !!query);
+  set(pending || query || stored || resolve(navigator.language) || 'en', !!(pending || query));
+  if (pending) syncUrl();
 }
