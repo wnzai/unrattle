@@ -72,6 +72,7 @@ jobs:
             tests/fixtures/edges/* tests/fixtures/project tests/fixtures/relative-entry tests/fixtures/proof.antt
           node wasm/tests/cross-validate.mjs site/playground/pkg target/release/unrattle
           node site/playground/tests/pack-parity.mjs site/playground/pkg/word_frequency-rs.zip "$RUNNER_TEMP/word_frequency" target/release/unrattle
+          node site/playground/tests/contract-parity.mjs site/playground/pkg target/release/unrattle
       - name: Install Playwright for weak-network and layout tests
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright@1.66.1

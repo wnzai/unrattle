@@ -166,6 +166,77 @@ fn checked_contracts_avoid_imported_constants_in_nested_modules() {
     verify_generated(migration, true);
 }
 
+#[test]
+fn checked_globs_need_no_binding_and_trivia_keeps_default_output() {
+    let mut files = Vec::new();
+    let mut root = String::from("#![dialect(Rust)]\n");
+    let checked = "pub fn f(x:u32)->u32 ensures { result ≡ 7 } requires { x ≡ 7 } {x}\n";
+    for (module, import, extra) in [
+        ("suffix", "pub use crate::defs::suffix::*;", "// value"),
+        ("plain", "pub use crate::defs::{plain::*};", ""),
+        ("literal", "", r#"pub const S: &str = "devalued";"#),
+        ("comment", "", "/* value */ // value"),
+        ("raw", "", "pub use crate::defs::plain::value as r#value;"),
+    ] {
+        root.push_str(&format!("pub mod {module};\n"));
+        files.push(SourceFile {
+            path: format!("src/{module}.rt").into(),
+            text: Ok(format!(
+                "{import}\n{extra}\n{checked}pub fn g()->u32 ensures {{ result ≡ 7 }} {{7}}"
+            )),
+        });
+    }
+    files.push(SourceFile {
+        path: "src/defs.rt".into(),
+        text: Ok(
+            "pub mod suffix { #[allow(non_upper_case_globals)] pub const value_1:u32=7; }\n\
+                  pub mod plain { #[allow(non_upper_case_globals)] pub const value:u32=7; }"
+                .into(),
+        ),
+    });
+    root.push_str("pub mod defs;\n");
+    files.push(SourceFile {
+        path: "src/lib.rt".into(),
+        text: Ok(root),
+    });
+    let migration = migrate(project(files), Mode::Checked);
+    assert!(migration.write, "{}", migration.report);
+    for (path, rust) in &migration.files {
+        match path.to_str().unwrap() {
+            "literal.rs" | "comment.rs" => assert_eq!(rust.matches("let value:").count(), 3),
+            "plain.rs" | "suffix.rs" | "raw.rs" => assert!(!rust.contains("let value")),
+            _ => {}
+        }
+    }
+    verify_generated(migration, true);
+}
+
+#[test]
+fn checked_binding_does_not_search_numbered_suffixes() {
+    let mut names = String::from("value");
+    for i in 1..=16_000 {
+        names.push_str(&format!(",value_{i}"));
+    }
+    for (source, default_binding) in [
+        (format!("// {names}"), true),
+        (format!("pub enum Names {{ {names} }}"), false),
+    ] {
+        let result = migrate(
+            project(vec![SourceFile {
+                path: "src/lib.rt".into(),
+                text: Ok(format!(
+                    "#![dialect(Rust)]\n{source}\npub fn f()->u32 ensures {{ result ≡ 7 }} {{7}}"
+                )),
+            }]),
+            Mode::Checked,
+        );
+        assert!(result.write);
+        let rust = &result.files[0].1;
+        assert_eq!(rust.contains("let value:"), default_binding);
+        assert!(!rust.contains("let value_"));
+    }
+}
+
 fn verify_generated(a: unrattle::project::Migration, lint: bool) {
     let tmp = Command::new("mktemp")
         .arg("-d")

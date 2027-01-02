@@ -2396,6 +2396,10 @@ fn analyze_source(
     let mut unclosed_bracket = false;
     let mut unclosed_brace = false;
     let mut saw_nested_cfg = false;
+    // Constants and unit constructors turn `let value` into a pattern. A glob
+    // can introduce one even when the identifier never occurs in this file.
+    let mut binding_risk = false;
+    let mut in_use = false;
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     // Only a non-leading inner attribute can require closure disambiguation.
@@ -2635,6 +2639,15 @@ fn analyze_source(
             matches!(previous, "async" | "try") || (previous == "move" && penultimate == "async");
         penultimate = previous;
         previous = &source[start..end];
+        match kind {
+            TokenKind::Ident if previous == "use" => in_use = true,
+            TokenKind::Semi => in_use = false,
+            TokenKind::Star if in_use => binding_risk = true,
+            TokenKind::Ident | TokenKind::RawIdent if matches!(previous, "value" | "r#value") => {
+                binding_risk = true;
+            }
+            _ => {}
+        }
         leading = false;
         let cur_delim_depth = depth.delim_depth();
         let prev_was_expr_end = depth.s.prev_was_expr_end;
@@ -2964,10 +2977,6 @@ fn analyze_source(
         let mut inline_buf = Vec::new();
         let mut steps_buf = Vec::new();
         let mut clause_cursor = 0usize;
-        // A constant named value makes `let value` a refutable pattern.
-        // Select one fresh binding for all isolated assertion blocks in this file.
-        let mut binding = None;
-
         let stream_res = syn::parse::Parser::parse_str(
             |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
                 let attrs = input.call(syn::Attribute::parse_inner)?;
@@ -3098,9 +3107,7 @@ fn analyze_source(
                                             source,
                                             function,
                                             clause,
-                                            binding.get_or_insert_with(|| {
-                                                unique_ident(source, "value")
-                                            }),
+                                            binding_risk,
                                         ) {
                                             Some(edits) => {
                                                 ClauseMatch::Lowered(item_start..item_end, edits)
@@ -4696,7 +4703,7 @@ fn check_clause(
     source: &str,
     function: &syn::ItemFn,
     clause: &Clause<'_>,
-    binding: &str,
+    binding_risk: bool,
 ) -> Option<ContractEdit> {
     if !clause.qualifier.is_empty() || !matches!(clause.kind, "requires" | "ensures") {
         return None;
@@ -4755,10 +4762,16 @@ fn check_clause(
         } else {
             open_end
         };
-        let cast = contract_cast(&ty);
-        let prefix = format!(
-            "\n    {{ let {binding}: ::core::primitive::{ty} = {name}; ::core::assert!({binding}{cast} == {number}u128, \"UnRattle requires failed\"); }}\n"
-        );
+        let prefix = if binding_risk {
+            format!(
+                "\n    {{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>({name}) == {number}{ty}, \"UnRattle requires failed\"); }}\n"
+            )
+        } else {
+            let cast = contract_cast(&ty);
+            format!(
+                "\n    {{ let value: ::core::primitive::{ty} = {name}; ::core::assert!(value{cast} == {number}u128, \"UnRattle requires failed\"); }}\n"
+            )
+        };
         return Some(ContractEdit {
             start: at,
             end: at,
@@ -4795,11 +4808,22 @@ fn check_clause(
     };
     let start = expr_range.start;
     let end = expr_range.end;
-    let cast = contract_cast(&ty);
-    let prefix = format!("{{ let {binding}: ::core::primitive::{ty} = ");
-    let suffix = format!(
-        "; ::core::assert!({binding}{cast} == {number}u128, \"UnRattle ensures failed\"); {binding} }}"
-    );
+    // A successful unsigned equality determines the exact return value.
+    // identity supplies the original type context and evaluates the tail once.
+    let (prefix, suffix) = if binding_risk {
+        (
+            format!("{{ ::core::assert!(::core::convert::identity::<::core::primitive::{ty}>("),
+            format!(") == {number}{ty}, \"UnRattle ensures failed\"); {number}{ty} }}"),
+        )
+    } else {
+        let cast = contract_cast(&ty);
+        (
+            format!("{{ let value: ::core::primitive::{ty} = "),
+            format!(
+                "; ::core::assert!(value{cast} == {number}u128, \"UnRattle ensures failed\"); value }}"
+            ),
+        )
+    };
     Some(ContractEdit {
         start,
         end,
