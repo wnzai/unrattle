@@ -118,6 +118,27 @@ fn checked_modules_are_deterministic_and_warning_free() {
 }
 
 #[test]
+fn checked_contracts_compile_with_local_value_and_requires_constants() {
+    let migration = migrate(
+        project(vec![SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok("#![dialect(Rust)]\n\
+                #[allow(non_upper_case_globals)] pub const value:u32=7;\n\
+                pub fn f()->u32 ensures { result ≡ 7 } {7}\n\
+                #[allow(non_upper_case_globals)] pub const r#requires:u32=7;\n\
+                pub fn g(x:u32)->u32 requires { x ≡ 7 } {x}"
+                .into()),
+        }]),
+        Mode::Checked,
+    );
+    assert!(migration.write, "{}", migration.summary);
+    let rust = &migration.files[0].1;
+    assert!(rust.contains("UnRattle ensures failed"));
+    assert!(rust.contains("UnRattle requires failed"));
+    verify_generated(migration, true);
+}
+
+#[test]
 fn checked_contracts_avoid_imported_constants_in_nested_modules() {
     let mut source = String::from(
         "\u{feff}#![dialect(Rust)]\r\npub mod inner {\r\n\
