@@ -2338,6 +2338,39 @@ fn numeric_tail_edits(source: &str, block: &syn::Block) -> Vec<Range<usize>> {
     }
 }
 
+// Imports can follow the invocation they shadow. Check once per file, only
+// for unqualified stringify!, without treating comments or literals as names.
+fn shadows_stringify(source: &str) -> bool {
+    let mut offset = skip_shebang(source);
+    let mut in_import = false;
+    let mut prev = "";
+    let mut prev2 = "";
+    while let Some((kind, start, end)) = next_non_trivia(source, &mut offset) {
+        let text = &source[start..end];
+        match kind {
+            TokenKind::Ident if text == "use" => in_import = true,
+            TokenKind::Ident | TokenKind::RawIdent
+                if matches!(text, "stringify" | "r#stringify")
+                    && ((in_import && matches!(prev, "use" | "as" | ":" | "{" | ","))
+                        || (prev2 == "macro_rules" && prev == "!")) =>
+            {
+                return true;
+            }
+            TokenKind::Ident
+            | TokenKind::RawIdent
+            | TokenKind::Colon
+            | TokenKind::Dollar
+            | TokenKind::OpenBrace
+            | TokenKind::CloseBrace
+            | TokenKind::Comma => {}
+            _ => in_import = false,
+        }
+        prev2 = prev;
+        prev = text;
+    }
+    false
+}
+
 struct CoreAnalysis {
     traits: TraitUses,
     changes: Vec<(Range<usize>, String)>,
@@ -2401,6 +2434,9 @@ fn analyze_source(
     let mut binding_risk = false;
     let mut use_depth = None;
     let mut stringify_depth = None;
+    let mut stringify_shadowed = None;
+    let mut stringify_qualifier = None;
+    let mut before_pair = "";
     let mut prev_tok_end = 0usize;
     let mut saw_fn_main_arrow = false;
     // Only a non-leading inner attribute can require closure disambiguation.
@@ -2641,17 +2677,25 @@ fn analyze_source(
         let cur_delim_depth = depth.delim_depth();
         // stringify! consumes text, including complete-looking import trees.
         // Keep scanning other macros conservatively since they may emit items.
+        if matches!(&source[start..end], "stringify" | "r#stringify") {
+            stringify_qualifier = (previous == ":" && penultimate == ":").then_some(before_pair);
+        }
         if stringify_depth.is_none()
-            && penultimate == "stringify"
+            && matches!(penultimate, "stringify" | "r#stringify")
             && previous == "!"
             && matches!(
                 kind,
                 TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
             )
+            && match stringify_qualifier {
+                Some(path) => matches!(path, "core" | "std"),
+                None => !*stringify_shadowed.get_or_insert_with(|| shadows_stringify(source)),
+            }
         {
             stringify_depth = Some(cur_delim_depth);
             use_depth = None;
         }
+        before_pair = penultimate;
         penultimate = previous;
         previous = &source[start..end];
         if let Some(outer) = stringify_depth {
@@ -2671,7 +2715,8 @@ fn analyze_source(
                 TokenKind::Ident | TokenKind::RawIdent => {
                     binding_risk |= matches!(previous, "value" | "r#value");
                 }
-                TokenKind::Colon | TokenKind::OpenBrace => {}
+                // Macro transcribers can emit `use $crate::defs::*` or `use $p::*`.
+                TokenKind::Colon | TokenKind::OpenBrace | TokenKind::Dollar => {}
                 TokenKind::Comma | TokenKind::CloseBrace
                     if use_depth.is_some_and(|base| cur_delim_depth > base) => {}
                 TokenKind::Star if use_depth.is_some() => {

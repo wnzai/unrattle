@@ -217,6 +217,11 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
     for expression in [
         "stringify!(abc).len() * 2",
         "stringify!(use).len() * 2",
+        "core::stringify!(use).len() * 2",
+        "r#stringify!(value).len() * 2",
+        "stringify!{use}.len() + stringify!(value).len()",
+        "std::stringify!(value).len()",
+        "{ macro_rules! stringify { () => { 1 } } ::core::stringify!(value).len() + stringify!() }",
         "stringify![use].len() * 2",
         "stringify!{use}.len() * 2",
         "stringify!((use defs::{*, X}; value)).len() * 2",
@@ -290,6 +295,65 @@ fn checked_globs_survive_nested_groups_visibility_and_block_scope() {
         4
     );
     verify_generated(result, true);
+}
+
+#[test]
+fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
+    let constant = "#[allow(non_upper_case_globals)] pub const value:u32=7;";
+    let passthrough = "macro_rules! stringify { ($i:item) => { $i } }";
+    for (source, defs) in [
+        (
+            "macro_rules! import { ($p:ident) => { pub use $p::*; } } import!(defs);".into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { () => { pub use $crate::defs::*; } } import!();".into(),
+            Some(constant),
+        ),
+        (format!("{passthrough} stringify!{{{constant}}}"), None),
+        (
+            format!("{passthrough} stringify!{{pub use defs::*;}}"),
+            Some(constant),
+        ),
+        (
+            format!("stringify!{{{constant}}} use crate::defs::emit as stringify;"),
+            Some("macro_rules! emit { ($i:item) => { $i } } pub(crate) use emit;"),
+        ),
+        (
+            format!("use crate::defs::stringify; r#stringify!{{{constant}}}"),
+            Some("macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;"),
+        ),
+        (
+            format!("defs::stringify!{{{constant}}}"),
+            Some("macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;"),
+        ),
+    ] {
+        let mut files = Vec::new();
+        let mut root = String::from("#![dialect(Rust)]\n");
+        if let Some(text) = defs {
+            root.push_str("pub mod defs;\n");
+            files.push(SourceFile {
+                path: "src/defs.rt".into(),
+                text: Ok(text.into()),
+            });
+        }
+        root.push_str(&source);
+        root.push_str("\npub fn f()->u32 ensures { result ≡ 7 } {7}\n");
+        files.push(SourceFile {
+            path: "src/lib.rt".into(),
+            text: Ok(root),
+        });
+        let result = migrate(project(files), Mode::Checked);
+        assert!(result.write, "{source}: {}", result.report);
+        assert!(
+            result
+                .files
+                .iter()
+                .any(|(_, rust)| rust.contains("::core::convert::identity")),
+            "{source}"
+        );
+        verify_generated(result, true);
+    }
 }
 
 #[test]
