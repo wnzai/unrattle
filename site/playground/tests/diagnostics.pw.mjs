@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { zip } from '../zip.js';
+import { TEXT } from '../messages.js';
 
 const { chromium, webkit } = createRequire(import.meta.url)('playwright');
 const url = new URL('playground/?lang=en', process.argv[2] || 'http://127.0.0.1:8770/');
@@ -310,6 +311,76 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       assert.match(await page.textContent('#out'), /latest edit/);
       row.immediateEscape = true;
       assert.deepEqual(errors, []);
+      collect.push(row);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+// Wide screens show the problem list and the jump bar together. Load a German
+// multi-file project with Bazel and module blockers through the ZIP importer.
+const mixed = zip([
+  ['mixed/BUILD.bazel', 'rattle_library(\n    name = "mixed",\n    deps = ["//third_party/serde"],\n    debug_assertions = False,\n)\n'],
+  ['mixed/src/main.rt', '#![dialect(Rust)]\nmod helper;\nmod missing;\nfn main() { helper::f(); }\n'],
+  ['mixed/src/helper.rt', 'pub fn f() {}\n'],
+]);
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  if (onlyEngine && onlyEngine !== engine) continue;
+  const browser = await browserType.launch();
+  try {
+    for (const [width, height] of [[1440, 900], [1024, 768]]) {
+      const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('console', msg => {
+        if (msg.type() === 'error') errors.push(msg.text());
+      });
+      await page.goto(new URL('?lang=de', url).href);
+      await page.waitForSelector('#version:not(:empty)');
+      await page.setInputFiles('#single', { name: 'mixed.zip', mimeType: 'application/zip', buffer: Buffer.from(mixed) });
+      await page.waitForSelector('#problems [data-code=UR4001]');
+      const row = { engine, width, theme: 'light' };
+      // Each blocker keeps a code-specific translation instead of the generic
+      // "Manuelle Migration erforderlich" line.
+      const generic = TEXT.de.manual;
+      const messages = await page.$$eval('#problems li', items => items.map(li =>
+        [li.dataset.code, li.querySelector('.entry-msg').textContent]));
+      const codes = messages.map(([code]) => code).sort();
+      assert.deepEqual(codes, ['UR4001', 'UR5002', 'UR5003'], `${engine} ${width}: blocker codes`);
+      row.localizedBlockers = messages.every(([, text]) => text !== generic && text.trim().length > 0);
+      row.genericBlockers = messages.filter(([, text]) => text === generic).map(([code]) => code);
+      // Enter on a list item opens the jump bar; Escape returns to that item.
+      const item = page.locator('#problems li[data-code=UR4001]');
+      await item.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.sjb-main:focus');
+      assert.equal(await page.textContent('.sjb-loc'), 'src/main.rt:3:5');
+      row.jumpBarMessageLocalized = (await page.textContent('.sjb-msg')) !== generic;
+      await page.keyboard.press('Escape');
+      row.escapeReturnsToItem = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el.matches('#problems li.selected') && el.dataset.code === 'UR4001';
+      });
+      // Tab into the jump bar actions, then Escape from a button.
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.sjb-main:focus');
+      await page.locator('#sjb-copy-fix').focus();
+      await page.keyboard.press('Escape');
+      row.escapeFromActionReturnsToItem = await page.evaluate(() =>
+        document.activeElement.matches('#problems li.selected[data-code=UR4001]'));
+      // Escape in the editor itself must not steal the caret.
+      await page.locator('#input').focus();
+      await page.keyboard.press('Escape');
+      row.editorEscapeKeepsCaret = await page.evaluate(() => document.activeElement.id === 'input');
+      row.overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) === 0;
+      row.noErrors = errors.length === 0;
+      if (screenshots && engine === 'chromium' && width === 1440) {
+        await item.focus();
+        await page.screenshot({ path: join(screenshots, `${phase}-${engine}-desktop-de-blockers-${width}.png`) });
+      }
       collect.push(row);
       await context.close();
     }
