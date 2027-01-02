@@ -219,6 +219,10 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
         "stringify!(use).len() * 2",
         "core::stringify!(use).len() * 2",
         "r#stringify!(use).len() * 2",
+        "bar!(use $(x)) * 2",
+        "bar!(use $(x)+) * 2",
+        "bar!(use $(x)*) * 2",
+        "bar!(use $(x)?) * 2",
         "tokens!(bar(use)) * 2",
         "tokens!(use foo(bar)) * 2",
         "stringify![use].len() * 2",
@@ -229,7 +233,9 @@ fn macro_tokens_do_not_turn_multiplication_into_a_glob() {
         "tokens!(use x = y * 2) * 2",
         "tokens!(use x: *const u8) * 2",
     ] {
-        let definition = if expression.starts_with("tokens!") {
+        let definition = if expression.starts_with("bar!") {
+            "macro_rules! bar { ($($t:tt)*) => { 3usize } }"
+        } else if expression.starts_with("tokens!") {
             "macro_rules! tokens { ($($t:tt)*) => { 3usize } }"
         } else {
             ""
@@ -335,6 +341,26 @@ fn checked_macro_imports_and_shadowed_stringify_avoid_constant_patterns() {
     let passthrough = "macro_rules! stringify { ($i:item) => { $i } }";
     let exported = "macro_rules! stringify { ($i:item) => { $i } } pub(crate) use stringify;";
     for (source, defs) in [
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p::)+*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($p:ident)::+) => { pub use $($p::)* *; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($p:ident)?) => { pub use $($p::)?*; } } import!(defs);"
+                .into(),
+            Some(constant),
+        ),
+        (
+            "macro_rules! import { ($($x:ident),*) => { pub use defs::{$($x,)* *}; } } import!(X);"
+                .into(),
+            Some("#[allow(non_upper_case_globals)] pub const value:u32=7; pub const X:u32=7;"),
+        ),
         (
             "macro_rules! import { ($($p:ident)::+) => { pub use $($p)::+::*; } } import!(defs);"
                 .into(),

@@ -2664,7 +2664,9 @@ fn analyze_source(
             TokenKind::Comma | TokenKind::CloseBrace
                 if use_depth.is_some_and(|base| cur_delim_depth > base) => {}
             TokenKind::Star if use_depth.is_some() => {
-                binding_risk |= matches!(penultimate, "{" | ",")
+                // A repetition can supply the separator itself: `$($p::)+*`
+                // or `{$($x,)* *}`. Only quantifiers keep the import active.
+                binding_risk |= matches!(penultimate, "{" | "," | "+" | "*" | "?")
                     || (penultimate == ":" && depth.s.prev2_kind == TokenKind::Colon);
                 use_depth = None;
             }
