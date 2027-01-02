@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { zip } from '../zip.js';
-import { TEXT } from '../messages.js';
+import { SUGGESTIONS, TEXT } from '../messages.js';
 
 const { chromium, webkit } = createRequire(import.meta.url)('playwright');
 const url = new URL('playground/?lang=en', process.argv[2] || 'http://127.0.0.1:8770/');
@@ -384,6 +384,72 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       collect.push(row);
       await context.close();
     }
+  } finally {
+    await browser.close();
+  }
+}
+// Switching the interface language translates the fix suggestion in the
+// problem list, the jump bar and Copy fix. MIGRATION.md keeps the CLI text.
+const totalFix = 'Remove `{0}` and cover its guarantees with `#[test]` unit/property tests or an external verifier (e.g. Kani).';
+const englishFix = totalFix.replace('{0}', '#[total]');
+for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  if (onlyEngine && onlyEngine !== engine) continue;
+  const browser = await browserType.launch();
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 }, hasTouch: engine === 'webkit', reducedMotion: 'reduce', serviceWorkers: 'block',
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', msg => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copiedText = text; } } });
+    });
+    await page.goto(url.href);
+    await page.waitForSelector('#version:not(:empty)');
+    await page.selectOption('#example', 'rejected/contract');
+    const fixText = '#problems li[data-code=UR2002] .entry-fix-text';
+    await page.waitForSelector(fixText);
+    const row = { engine, width: 1280, theme: 'suggestions' };
+    const label = async () => page.textContent('#problems li[data-code=UR2002] .entry-fix-label');
+    row.englishFix = (await page.textContent(fixText)) === (await label()) + englishFix;
+    for (const locale of Object.keys(TEXT).filter(code => code !== 'en')) {
+      await page.selectOption('#lang', locale);
+      await page.waitForFunction(lang => document.documentElement.lang === lang, locale);
+      const want = SUGGESTIONS[totalFix][locale].replace('{0}', '#[total]');
+      row[`list_${locale}`] = (await page.textContent(fixText)) === TEXT[locale].fixLabel + want;
+    }
+    await page.selectOption('#lang', 'es');
+    const esFix = SUGGESTIONS[totalFix].es.replace('{0}', '#[total]');
+    await page.waitForFunction(text => document.querySelector('#problems li[data-code=UR2002] .entry-fix-text')?.textContent.endsWith(text), esFix);
+    // WebKit taps the jump button; Chromium opens the jump bar with Enter.
+    if (engine === 'webkit') await page.tap('#problems li[data-code=UR2002] .entry-jump');
+    else {
+      await page.locator('#problems li[data-code=UR2002]').focus();
+      await page.keyboard.press('Enter');
+    }
+    await page.waitForSelector('#source-jump-bar:not([hidden]) .sjb-fix');
+    row.jumpBarLoc = (await page.textContent('.sjb-loc')) === 'contract.rt:3:1';
+    row.jumpBarFix = (await page.textContent('.sjb-fix')) === TEXT.es.fixLabel + esFix;
+    if (engine === 'webkit') await page.tap('#sjb-copy-fix');
+    else {
+      await page.locator('#sjb-copy-fix').focus();
+      await page.keyboard.press('Enter');
+    }
+    await page.waitForFunction(() => Boolean(window.copiedText));
+    row.copyFix = (await page.evaluate(() => window.copiedText)) === esFix;
+    if (engine === 'webkit') await page.tap('#tab-report');
+    else await page.click('#tab-report');
+    await page.waitForFunction(() => document.querySelector('#out')?.textContent.includes('fix:'));
+    const report = await page.textContent('#out');
+    row.reportKeepsCliText = report.includes(`fix: ${englishFix}`) && !report.includes(esFix);
+    row.noErrors = errors.length === 0;
+    collect.push(row);
+    await context.close();
   } finally {
     await browser.close();
   }

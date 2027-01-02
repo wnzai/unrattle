@@ -46,3 +46,43 @@ for (const [code, key] of Object.entries(codeMessages)) {
   }
 }
 console.log(`messages: ${rejected.size} rejected codes map to localized text in ${Object.keys(expected).length - 1} translated locales`);
+
+// Fix suggestions: every template the converter can produce needs an entry
+// for every translated locale. A string is a translation; null is an
+// explicit fallback to the English text. Translations keep each {n}
+// placeholder and every `code span` unchanged, and each template must match
+// only its own instances so the page never picks the wrong translation.
+const { SUGGESTIONS, localizeSuggestion } = await import('../messages.js');
+const { scanSuggestionTemplates } = await import('./suggestion-templates.mjs');
+const suggestionFor = (table, text, locale) => localizeSuggestion(text, locale, table);
+const templates = [...new Set(scanSuggestionTemplates().map(site => site.template))];
+if (templates.length < 70) throw new Error(`Found only ${templates.length} suggestion templates; the scan is broken`);
+const spans = text => (text.match(/`[^`]*`/g) ?? []).sort().join('\n');
+const holes = text => (text.match(/\{\d+\}/g) ?? []).sort().join();
+for (const template of templates) {
+  const row = SUGGESTIONS[template];
+  if (!row) throw new Error(`Suggestion without a SUGGESTIONS entry: ${template}`);
+  for (const locale of Object.keys(expected).filter(locale => locale !== 'en')) {
+    if (!Object.hasOwn(row, locale)) throw new Error(`Suggestion missing ${locale} (use null to keep English): ${template}`);
+    const text = row[locale];
+    if (text === null) continue;
+    if (typeof text !== 'string' || !text.trim()) throw new Error(`Empty ${locale} suggestion: ${template}`);
+    if (text === template) throw new Error(`Untranslated ${locale} suggestion (use null to keep English): ${template}`);
+    if (holes(text) !== holes(template)) throw new Error(`${locale} suggestion changes placeholders: ${template}`);
+    if (spans(text) !== spans(template)) throw new Error(`${locale} suggestion changes code spans: ${template}`);
+  }
+  // Fill placeholders with text that could look like template text.
+  const sample = template.replace(/\{(\d+)\}/g, (_, n) => `x${n} with \`y\``);
+  for (const locale of Object.keys(expected)) {
+    const shown = suggestionFor(SUGGESTIONS, sample, locale);
+    const want = locale === 'en' || SUGGESTIONS[template][locale] === null ? sample
+      : SUGGESTIONS[template][locale].replace(/\{(\d+)\}/g, (_, n) => `x${n} with \`y\``);
+    if (shown !== want) throw new Error(`${locale} shows the wrong suggestion for: ${template}\n  got ${shown}`);
+  }
+}
+const stale = Object.keys(SUGGESTIONS).filter(key => !templates.includes(key));
+if (stale.length) throw new Error(`SUGGESTIONS entries the converter no longer emits:\n  ${stale.join('\n  ')}`);
+const unknown = 'A suggestion the table does not know.';
+if (suggestionFor(SUGGESTIONS, unknown, 'es') !== unknown) throw new Error('Unknown suggestions must stay in English');
+if (suggestionFor({ [templates[0]]: {} }, templates[0].replace(/\{\d+\}/g, 'x'), 'fr') !== templates[0].replace(/\{\d+\}/g, 'x')) throw new Error('A missing locale must fall back to English');
+console.log(`messages: ${templates.length} fix suggestions localized or explicitly English in ${Object.keys(expected).length - 1} translated locales`);

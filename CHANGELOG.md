@@ -10,6 +10,12 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.33] - 2027-01-02
+
+### Fixed
+
+- Playground fix suggestions now follow the interface language in the problem list, the jump bar and Copy fix, for every suggestion the converter emits. Names, paths and code such as `#[total]` stay unchanged. MIGRATION.md, downloads and the CLI keep the English text.
+
 ## [0.6.32] - 2027-01-02
 
 ### Fixed

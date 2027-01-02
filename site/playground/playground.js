@@ -7,7 +7,7 @@ import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
 import { languageMenu } from '../language.js';
-import { CODE_MESSAGES, FIRST, TEXT } from './messages.js';
+import { CODE_MESSAGES, FIRST, TEXT, localizeSuggestion } from './messages.js';
 import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
@@ -590,7 +590,7 @@ function renderSourceJumpBar() {
   const hasFix = typeof sel.suggestion === 'string' && sel.suggestion.trim().length > 0;
   const fixHeading = isReview ? (t().nextLabel || 'Next') : (t().fixLabel || 'Fix');
   const fixHtml = hasFix
-    ? `<span class="sjb-fix"><span class="sjb-fix-label">${escape(fixHeading)}</span>${escape(sel.suggestion)}</span>`
+    ? `<span class="sjb-fix"><span class="sjb-fix-label">${escape(fixHeading)}</span>${escape(suggestion(sel.suggestion))}</span>`
     : '';
   const copyFixBtn = hasFix
     ? `<button type="button" id="sjb-copy-fix" class="sjb-btn">${escape(t().copyFix || 'Copy fix')}</button>`
@@ -666,6 +666,10 @@ function diagnostic(entryOrMsg) {
   if (message.includes('#![dialect(Rust)]')) return t().dialect;
   return t().manual;
 }
+
+// Fix suggestions keep the converter's English in MIGRATION.md and
+// downloads; on screen they follow the interface language.
+const suggestion = (text) => localizeSuggestion(text, state.lang);
 
 function computeReadiness(result) {
   if (result.readiness && typeof result.readiness.convertible_pct === 'number') {
@@ -885,10 +889,11 @@ function renderProblemsAndReadiness() {
     const snippetHtml = e.snippet ? `<code class="entry-snippet">${escape(e.snippet)}</code>` : '';
     let fixHtml = '';
     if (typeof e.suggestion === 'string' && e.suggestion.trim()) {
-      problemSuggestions.set(String(idx), e.suggestion);
+      const fixText = suggestion(e.suggestion);
+      problemSuggestions.set(String(idx), fixText);
       const fixHeading = isReview ? (t().nextLabel || 'Next') : (t().fixLabel || 'Fix');
       const copyLabel = t().copyFix || 'Copy fix';
-      fixHtml = `<div class="entry-fix"><span class="entry-fix-text"><span class="entry-fix-label">${escape(fixHeading)}</span>${escape(e.suggestion)}</span><button type="button" class="entry-fix-copy" data-fix-idx="${idx}">${escape(copyLabel)}</button></div>`;
+      fixHtml = `<div class="entry-fix"><span class="entry-fix-text"><span class="entry-fix-label">${escape(fixHeading)}</span>${escape(fixText)}</span><button type="button" class="entry-fix-copy" data-fix-idx="${idx}">${escape(copyLabel)}</button></div>`;
     }
     const colAttr = Number.isInteger(e.col) && e.col > 0 ? ` data-col="${e.col}"` : '';
     const codeAttr = e.code ? ` data-code="${escape(e.code)}"` : '';
@@ -2143,7 +2148,7 @@ async function main() {
     if (copyBtn && state.selectedProblem?.suggestion) {
       const epoch = langEpoch;
       try {
-        await navigator.clipboard.writeText(state.selectedProblem.suggestion);
+        await navigator.clipboard.writeText(suggestion(state.selectedProblem.suggestion));
         flashButton(copyBtn, t().copiedFix || t().copied, true, epoch);
       } catch {
         flashButton(copyBtn, t().copyError, false, epoch);
