@@ -6,7 +6,7 @@ import { ImportError } from './archive.js';
 import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
-import { languageMenu } from '../language.js';
+import { languageMenu, localizedFeedback } from '../language.js';
 import { CODE_MESSAGES, FIRST, TEXT, localizeSuggestion } from './messages.js';
 import { initPlaygroundUpdates } from './update.js';
 
@@ -753,7 +753,13 @@ function markJump(code, gutter, line, scroll = false) {
       const sRect = scroller.getBoundingClientRect();
       const tRect = target.getBoundingClientRect();
       const top = scroller.scrollTop + (tRect.top - sRect.top) - Math.max(0, (scroller.clientHeight - tRect.height) / 2);
-      scroller.scrollTop = Math.max(0, top);
+      // A second smooth scroll on the other axis cancels the first on long lines.
+      const col = target.querySelector('.col-target')?.getBoundingClientRect();
+      let left = scroller.scrollLeft;
+      if (col && (col.left < sRect.left + 64 || col.right > sRect.right - 24)) {
+        left += col.left - sRect.left - Math.max(64, sRect.width * 0.3);
+      }
+      scroller.scrollTo({ top, left });
     } else {
       target.scrollIntoView({ block: 'center' });
     }
@@ -1191,10 +1197,9 @@ function decodeHash() {
 }
 
 // ---------- UI ----------
-let langEpoch = 0;
+const feedback = localizedFeedback($('toast'));
 function applyLanguage() {
-  langEpoch++;
-  clearFlashButtons();
+  feedback.reset();
   document.title = 'UnRattle · ' + t().title;
   $('file').setAttribute('aria-label', t().file);
   $('input').setAttribute('aria-label', t().source);
@@ -1380,42 +1385,6 @@ function flash(message) {
   const status = $('status');
   status.textContent = message;
   status.className = 'status';
-}
-function announce(message) {
-  const toast = $('toast');
-  if (!toast) return;
-  toast.textContent = '';
-  requestAnimationFrame(() => { toast.textContent = message; });
-}
-const activeFlashButtons = new Set();
-function clearFlashButtons() {
-  for (const btn of activeFlashButtons) {
-    clearTimeout(Number(btn.dataset.flashTimer || 0));
-    if (btn.dataset.i18n) btn.textContent = t()[btn.dataset.i18n] ?? btn.dataset.origLabel ?? btn.textContent;
-    else if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
-    delete btn.dataset.origLabel;
-    delete btn.dataset.flashTimer;
-    btn.classList.remove('copied');
-  }
-  activeFlashButtons.clear();
-}
-function flashButton(btn, message, ok = true, epoch = langEpoch) {
-  if (message) announce(message);
-  if (!btn || epoch !== langEpoch) return;
-  if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
-  clearTimeout(Number(btn.dataset.flashTimer || 0));
-  activeFlashButtons.add(btn);
-  btn.textContent = ok ? '✓' : '×';
-  btn.classList.toggle('copied', ok);
-  btn.dataset.flashTimer = String(setTimeout(() => {
-    activeFlashButtons.delete(btn);
-    if (epoch !== langEpoch) return;
-    if (btn.dataset.i18n) btn.textContent = t()[btn.dataset.i18n] ?? btn.dataset.origLabel ?? btn.textContent;
-    else if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
-    delete btn.dataset.origLabel;
-    delete btn.dataset.flashTimer;
-    btn.classList.remove('copied');
-  }, 1300));
 }
 function downloadText(filename, content, mime = 'text/markdown;charset=utf-8') {
   const link = document.createElement('a');
@@ -2014,16 +1983,8 @@ async function main() {
     markJump('highlight', 'gutter', safeLine, true);
     const lineEl = $('highlight').querySelector('.jump-target');
     lineEl?.classList.add('jump-pulse');
-    const colEl = lineEl?.querySelector('.col-target');
-    if (colEl) {
-      const editor = document.querySelector('#source-pane .editor');
-      if (editor) {
-        const edRect = editor.getBoundingClientRect();
-        const colRect = colEl.getBoundingClientRect();
-        if (colRect.left < edRect.left + 64 || colRect.right > edRect.right - 24) {
-          editor.scrollLeft += (colRect.left - edRect.left) - Math.max(64, edRect.width * 0.3);
-        }
-      }
+    if (matchMedia('(max-width: 860px)').matches) {
+      $('source-jump-bar').scrollIntoView({ block: 'start' });
     }
     const input = $('input');
     if (input) {
@@ -2119,7 +2080,7 @@ async function main() {
     e.preventDefault();
     $('sjb-back')?.click();
   });
-  $('source-jump-bar')?.addEventListener('click', async (e) => {
+  $('source-jump-bar')?.addEventListener('click', (e) => {
     if (e.target.closest('#sjb-prev') || e.target.closest('#sjb-next')) {
       const seq = diagnosticSequenceFor(state.selectedProblem);
       const curIdx = seq.indexOf(state.selectedProblem);
@@ -2130,6 +2091,8 @@ async function main() {
       return;
     }
     if (e.target.closest('#sjb-dismiss')) {
+      const item = document.querySelector('#problems li.selected');
+      const narrow = matchMedia('(max-width: 860px)').matches;
       reportOrigin = null;
       state.selectedProblem = null;
       document.querySelectorAll('#problems li.selected').forEach((el) => {
@@ -2138,6 +2101,14 @@ async function main() {
       });
       renderCurrentSource();
       showOutput();
+      if (item && narrow) $('tab-' + returnTab).click();
+      if (item?.getClientRects().length && getComputedStyle(item).visibility === 'visible') {
+        item.scrollIntoView({ block: 'nearest' });
+        item.focus({ preventScroll: true });
+      } else {
+        if (narrow) $('tab-source').click();
+        $('input').focus({ preventScroll: true });
+      }
       return;
     }
     if (e.target.closest('#sjb-back')) {
@@ -2175,42 +2146,24 @@ async function main() {
     }
     const copyBtn = e.target.closest('#sjb-copy-fix');
     if (copyBtn && state.selectedProblem?.suggestion) {
-      const epoch = langEpoch;
-      try {
-        await navigator.clipboard.writeText(suggestion(state.selectedProblem.suggestion));
-        flashButton(copyBtn, t().copiedFix || t().copied, true, epoch);
-      } catch {
-        flashButton(copyBtn, t().copyError, false, epoch);
-      }
+      feedback.copy(copyBtn, suggestion(state.selectedProblem.suggestion), t().copiedFix || t().copied, t().copyError);
     }
   });
-  $('copy-source')?.addEventListener('click', async () => {
-    const epoch = langEpoch;
+  $('copy-source')?.addEventListener('click', () => {
     const text = state.files[state.current] ?? '';
-    try {
-      await navigator.clipboard.writeText(text);
-      flashButton($('copy-source'), t().copiedSource || t().copied, true, epoch);
-    } catch {
-      flashButton($('copy-source'), t().copyError, false, epoch);
-    }
+    feedback.copy($('copy-source'), text, t().copiedSource || t().copied, t().copyError);
   });
   $('out').addEventListener('click', e => {
     const button = e.target.closest('.report-jump');
     if (button) activateProblem(button, true);
   });
-  $('problems').addEventListener('click', async (e) => {
+  $('problems').addEventListener('click', (e) => {
     const copyBtn = e.target.closest('button.entry-fix-copy');
     if (copyBtn) {
       e.stopPropagation();
       const fixText = problemSuggestions.get(copyBtn.dataset.fixIdx);
       if (!fixText) return;
-      const epoch = langEpoch;
-      try {
-        await navigator.clipboard.writeText(fixText);
-        flashButton(copyBtn, t().copiedFix || t().copied, true, epoch);
-      } catch {
-        flashButton(copyBtn, t().copyError, false, epoch);
-      }
+      feedback.copy(copyBtn, fixText, t().copiedFix || t().copied, t().copyError);
       return;
     }
     activateProblem(e.target.closest('li'), e.detail === 0);
@@ -2265,33 +2218,21 @@ async function main() {
     first?.focus({ preventScroll: true });
     first?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  $('copy-report')?.addEventListener('click', async () => {
+  $('copy-report')?.addEventListener('click', () => {
     if (!state.result) return;
-    const epoch = langEpoch;
     const md = computeReadiness(state.result).markdown || state.result.report;
-    try {
-      await navigator.clipboard.writeText(md);
-      flashButton($('copy-report'), t().copiedReport, true, epoch);
-    } catch {
-      flashButton($('copy-report'), t().copyError, false, epoch);
-    }
+    feedback.copy($('copy-report'), md, t().copiedReport, t().copyError);
   });
   $('export-report')?.addEventListener('click', () => {
     if (!state.result) return;
     const md = computeReadiness(state.result).markdown || state.result.report;
     const filename = `${safeArchiveRoot(state.name)}-readiness.md`;
     downloadText(filename, md);
-    flashButton($('export-report'), `${t().exportedReport || t().downloaded} ${filename}`, true);
+    feedback.begin($('export-report'))(`${t().exportedReport || t().downloaded} ${filename}`);
   });
-  $('copy').addEventListener('click', async () => {
-    const epoch = langEpoch;
+  $('copy').addEventListener('click', () => {
     const text = $('out').textContent;
-    try {
-      await navigator.clipboard.writeText(text);
-      flashButton($('copy'), t().copied, true, epoch);
-    } catch {
-      flashButton($('copy'), t().copyError, false, epoch);
-    }
+    feedback.copy($('copy'), text, t().copied, t().copyError);
   });
   $('download').addEventListener('click', () => {
     const r = state.result;
@@ -2317,20 +2258,14 @@ async function main() {
       return;
     }
     downloadZip(`${root}.zip`, entries);
-    const feedback = $('download-feedback');
-    feedback.hidden = false;
-    feedback.textContent = `${t().downloaded} ${displayPath(root)}.zip`;
-    announce(feedback.textContent);
+    const downloadStatus = $('download-feedback');
+    downloadStatus.hidden = false;
+    downloadStatus.textContent = `${t().downloaded} ${displayPath(root)}.zip`;
+    feedback.announce(downloadStatus.textContent);
   });
-  $('share').addEventListener('click', async () => {
-    const epoch = langEpoch;
+  $('share').addEventListener('click', () => {
     history.replaceState(null, '', encodeState());
-    try {
-      await navigator.clipboard.writeText(location.href);
-      flashButton($('share'), t().shared, true, epoch);
-    } catch {
-      flashButton($('share'), t().shareFallback, false, epoch);
-    }
+    feedback.copy($('share'), location.href, t().shared, t().shareFallback);
   });
   window.addEventListener('hashchange', () => {
     const shared = decodeHash();

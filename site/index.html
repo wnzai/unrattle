@@ -256,7 +256,7 @@
     <p data-text="need">You need <code>cargo</code> (Rust 1.88 or later) to compile and test the generated project.</p>
     <div class="install" role="group" aria-label="Install command">
       <span class="p" aria-hidden="true">$</span>
-      <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.35/scripts/install.sh | sh -s -- v0.6.35</code>
+      <code id="install-cmd" tabindex="0">curl -fsSL https://raw.githubusercontent.com/wnzai/unrattle/v0.6.35/scripts/install.sh | sh -s -- v0.6.35</code>
       <button type="button" class="copy" data-copy="install-cmd" data-text="copyCmd">Copy</button>
     </div>
     <p class="note" data-text="installPath">Installs to <code>~/.local/bin</code>. Run <code>export PATH="$HOME/.local/bin:$PATH"</code> (and add it to your shell config such as <code>~/.zshrc</code> or <code>~/.bashrc</code> to keep it on <code>PATH</code>).</p>
@@ -317,6 +317,7 @@ unrattle --help</code></pre></div>
       <p><a href="https://github.com/wnzai/unrattle/blob/main/docs/support-matrix.md" data-text="matrix">Support matrix</a> · <a href="https://github.com/wnzai/unrattle/blob/main/docs/migration-guide.md" data-text="guide">Migration guide</a></p>
     </div>
   </section>
+  <div id="copy-status" role="status"></div>
 </main>
 
 <footer class="wrap">

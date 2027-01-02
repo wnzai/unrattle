@@ -68,3 +68,52 @@ export function languageMenu(apply) {
   set(pending || query || stored || resolve(navigator.language) || 'en', !!(pending || query));
   if (pending) syncUrl();
 }
+
+// Buttons have independent feedback, but only the latest action owns the live region.
+export function localizedFeedback(status) {
+  let epoch = 0;
+  let sequence = 0;
+  const latest = new WeakMap();
+  const timers = new Map();
+
+  function clear(button) {
+    clearTimeout(timers.get(button));
+    timers.delete(button);
+    button.classList.remove('copied', 'copy-error');
+  }
+  function begin(button) {
+    const request = ++sequence;
+    const language = epoch;
+    latest.set(button, request);
+    clear(button);
+    status.textContent = '';
+    return (message, ok = true) => {
+      if (language !== epoch || latest.get(button) !== request || !button.isConnected) return;
+      if (request === sequence) status.textContent = message;
+      button.classList.add(ok ? 'copied' : 'copy-error');
+      timers.set(button, setTimeout(() => clear(button), 1300));
+    };
+  }
+  return {
+    reset() {
+      epoch++;
+      status.textContent = '';
+      for (const button of timers.keys()) clear(button);
+    },
+    announce(message) {
+      sequence++;
+      status.textContent = message;
+    },
+    begin,
+    async copy(button, text, success, failure) {
+      const finish = begin(button);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        finish(failure, false);
+        return;
+      }
+      finish(success);
+    },
+  };
+}

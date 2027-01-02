@@ -88,10 +88,15 @@ nav a:hover{color:var(--ink)}
 .install code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;color:var(--code-fg);padding-right:.65rem}
 .install code:focus-visible{outline-offset:-2px}
 .install .p{color:var(--acc);user-select:none;font-weight:700}
-.copy{flex:none;font:600 .72rem system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--control);border-radius:999px;padding:.3rem .72rem;cursor:pointer;min-height:30px;transition:border-color .16s ease,color .16s ease,background-color .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
+.copy{position:relative;flex:none;font:600 .72rem system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--control);border-radius:999px;padding:.3rem .72rem;cursor:pointer;min-height:30px;transition:border-color .16s ease,color .16s ease,background-color .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
 .copy:hover{border-color:var(--acc);transform:translateY(-1px)}
 .copy:active{transform:translateY(0)}
-.copy.copied{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
+#copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.copy:is(.copied,.copy-error){color:transparent;transition:none}
+.copy.copy-error{border-color:var(--bad);background:var(--bad-soft)}
+.copy.copied::after,.copy.copy-error::after{content:"✓" / "";position:absolute;inset:0;display:grid;place-items:center;color:var(--ok);font-size:1rem}
+.copy.copy-error::after{content:"×" / "";color:var(--bad)}
+.copy.copied{border-color:var(--ok);background:var(--ok-soft)}
 .hero-links{display:flex;flex-wrap:wrap;gap:0 1.1rem;font-size:.82rem}
 .hero-links a{color:var(--mut);min-height:30px;align-content:center;text-decoration:none;font-weight:500}
 .hero-links a:hover{color:var(--ink)}
