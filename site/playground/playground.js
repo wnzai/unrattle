@@ -7,7 +7,7 @@ import { EXAMPLES } from './examples.js';
 import { zip } from './zip.js';
 
 import { languageMenu } from '../language.js';
-import { FIRST, TEXT } from './messages.js';
+import { CODE_MESSAGES, FIRST, TEXT } from './messages.js';
 import { initPlaygroundUpdates } from './update.js';
 
 const groups = { 'UnRattle samples': 'samples', 'Upstream first_programs': 'upstream', 'Rejected on purpose': 'reject' };
@@ -638,19 +638,6 @@ function renderCurrentSource() {
 
 // ---------- conversion ----------
 // Keep the original diagnostic in the downloadable, CLI-identical report.
-const CODE_MESSAGES = {
-  UR1002: 'dialect', UR1003: 'dialect',
-  UR2001: 'antt', UR2002: 'attribute', UR2003: 'ghostCode',
-  UR2101: 'contract', UR2103: 'contract',
-  UR3001: 'unsafeCode', UR3002: 'unsafeCode',
-  UR3101: 'dynAsync', UR3102: 'asyncSend',
-  UR3201: 'dropDerive', UR3202: 'pin', UR3203: 'namedImpl',
-  UR3205: 'exitStatus', UR3206: 'attribute', UR3207: 'nestingLimit', UR3208: 'syntax',
-  UR4001: 'module', UR4002: 'ambiguousModule', UR4003: 'circularModule',
-  UR4005: 'pathAttr', UR4006: 'pathAttr', UR4008: 'noEntry',
-  UR4012: 'duplicateModule', UR4013: 'invalidModuleCfg',
-  UR5001: 'buildMacro', UR5005: 'edition',
-};
 function diagnostic(entryOrMsg) {
   const isObj = entryOrMsg && typeof entryOrMsg === 'object';
   const message = isObj ? entryOrMsg.message : String(entryOrMsg ?? '');
@@ -2087,8 +2074,10 @@ async function main() {
   }
   $('source-pane').addEventListener('keydown', e => {
     if (e.key !== 'Escape' || e.isComposing) return;
-    // On wide screens the editor and the report are visible together.
-    if (state.tab !== 'source' && !(state.tab === 'report' && reportOrigin)) return;
+    // On wide screens the editor and the report are visible together. Focus
+    // inside the jump bar always came from a diagnostic, so return it there.
+    const inBar = $('source-jump-bar').contains(e.target);
+    if (!inBar && state.tab !== 'source' && !(state.tab === 'report' && reportOrigin)) return;
     // The transient result may have hidden the bar. Flush before testing it.
     if (fromReportLink && e.target === $('input') && pendingConvert) convert();
     const bar = $('source-jump-bar');

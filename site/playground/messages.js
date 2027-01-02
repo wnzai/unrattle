@@ -150,6 +150,12 @@ export const TEXT = {
     "circularModule": "Circular module dependency detected; extract shared items into a third module and import with `use`.",
     "duplicateModule": "Duplicate module in this scope. Check for overlapping cfg conditions.",
     "invalidModuleCfg": "Invalid module cfg predicate. Check its arguments and delimiters.",
+    "bazelDeps": "Bazel deps need manual Cargo dependencies. Convert each external crate and add it under [dependencies].",
+    "bazelBuildFlag": "This BUILD.bazel setting is not carried into Cargo. Recreate it in Cargo.toml or build.rs; the fix below names the steps.",
+    "outputCollision": "Two inputs write the same Rust file. Rename or remove one of them.",
+    "separateCrate": "This crate is converted separately. Convert it on its own and add it to Cargo.toml as a path dependency.",
+    "notUtf8": "This file is not valid UTF-8 or is too large. Re-save it as UTF-8 or split it, then retry.",
+    "blockAttribute": "Inner attributes on block expressions are unstable in Rust. Move the attribute to the function or a helper.",
     "androidFailed": "The converter could not start. Update Android System WebView (Chromium 114+ recommended) and tap Retry."
   },
   "zh-CN": {
@@ -319,6 +325,12 @@ export const TEXT = {
     "circularModule": "检测到循环模块依赖；请将共享项提取到独立模块并通过 use 导入。",
     "duplicateModule": "同一作用域内重复声明了模块。请检查 cfg 条件是否重叠。",
     "invalidModuleCfg": "模块的 cfg 条件无效。请检查参数和括号。",
+    "bazelDeps": "Bazel deps 需手动改成 Cargo 依赖。请单独转换每个外部 crate，并加入 [dependencies]。",
+    "bazelBuildFlag": "此 BUILD.bazel 设置不会带入 Cargo。请在 Cargo.toml 或 build.rs 中重新配置，具体步骤见下方修复建议。",
+    "outputCollision": "两个输入文件会生成同一个 Rust 文件。请重命名或删除其中一个。",
+    "separateCrate": "该 crate 需要单独转换。请单独转换后，在 Cargo.toml 中作为 path 依赖加入。",
+    "notUtf8": "该文件不是有效的 UTF-8 或过大。请另存为 UTF-8 或拆分后重试。",
+    "blockAttribute": "块表达式上的内部属性在稳定版 Rust 中不可用。请移到外层函数或提取为辅助函数。",
     "androidFailed": "转换器未能启动，请更新 Android System WebView（建议 Chromium 114+）后点击重试。"
   },
   "zh-TW": {
@@ -488,6 +500,12 @@ export const TEXT = {
     "circularModule": "偵測到循環模組相依；請將共用項目抽離至第三個模組並以 use 匯入。",
     "duplicateModule": "同一作用域內重複宣告了模組。請檢查 cfg 條件是否重疊。",
     "invalidModuleCfg": "模組的 cfg 條件無效。請檢查參數與括號。",
+    "bazelDeps": "Bazel deps 需手動改成 Cargo 依賴。請單獨轉換每個外部 crate，並加入 [dependencies]。",
+    "bazelBuildFlag": "此 BUILD.bazel 設定不會帶入 Cargo。請在 Cargo.toml 或 build.rs 中重新設定，具體步驟見下方修正建議。",
+    "outputCollision": "兩個輸入檔會產生同一個 Rust 檔案。請重新命名或刪除其中一個。",
+    "separateCrate": "該 crate 需要單獨轉換。請單獨轉換後，在 Cargo.toml 中作為 path 依賴加入。",
+    "notUtf8": "該檔案不是有效的 UTF-8 或過大。請另存為 UTF-8 或拆分後重試。",
+    "blockAttribute": "區塊運算式上的內部屬性在穩定版 Rust 中不可用。請移到外層函式或抽出為輔助函式。",
     "androidFailed": "轉換器無法啟動，請更新 Android System WebView（建議 Chromium 114+）後重試。"
   },
   "ja": {
@@ -657,6 +675,12 @@ export const TEXT = {
     "circularModule": "モジュールの循環依存を検出しました。共通項目を別モジュールへ抽出し use で参照してください。",
     "duplicateModule": "同じスコープでモジュールが重複しています。cfg 条件の重なりを確認してください。",
     "invalidModuleCfg": "モジュールの cfg 条件が無効です。引数と括弧を確認してください。",
+    "bazelDeps": "Bazel の deps は Cargo 依存へ手動移行が必要です。外部 crate を個別に変換し、[dependencies] に追加してください。",
+    "bazelBuildFlag": "この BUILD.bazel 設定は Cargo に引き継がれません。Cargo.toml または build.rs で設定し直してください。手順は下の修正案を参照。",
+    "outputCollision": "2 つの入力が同じ Rust ファイルを出力します。どちらかの名前を変えるか削除してください。",
+    "separateCrate": "この crate は別途変換が必要です。個別に変換し、Cargo.toml に path 依存として追加してください。",
+    "notUtf8": "このファイルは有効な UTF-8 でないか、大きすぎます。UTF-8 で保存し直すか分割して再試行してください。",
+    "blockAttribute": "ブロック式の内部属性は安定版 Rust では使えません。外側の関数へ移すか、ヘルパー関数に切り出してください。",
     "androidFailed": "変換ツールを起動できませんでした。Android System WebView（Chromium 114 以上推奨）を更新して再試行してください。"
   },
   "ko": {
@@ -826,6 +850,12 @@ export const TEXT = {
     "circularModule": "순환 모듈 의존성이 감지되었습니다. 공통 항목을 별도 모듈로 분리하고 use로 가져오세요.",
     "duplicateModule": "같은 범위에 모듈이 중복 선언되었습니다. cfg 조건이 겹치는지 확인하세요.",
     "invalidModuleCfg": "모듈의 cfg 조건이 잘못되었습니다. 인수와 괄호를 확인하세요.",
+    "bazelDeps": "Bazel deps는 Cargo 의존성으로 직접 옮겨야 합니다. 외부 crate를 각각 변환해 [dependencies]에 추가하세요.",
+    "bazelBuildFlag": "이 BUILD.bazel 설정은 Cargo로 옮겨지지 않습니다. Cargo.toml이나 build.rs에서 다시 설정하세요. 단계는 아래 수정 제안을 참고하세요.",
+    "outputCollision": "두 입력이 같은 Rust 파일을 만듭니다. 하나의 이름을 바꾸거나 삭제하세요.",
+    "separateCrate": "이 crate는 따로 변환해야 합니다. 각각 변환한 뒤 Cargo.toml에 path 의존성으로 추가하세요.",
+    "notUtf8": "이 파일은 올바른 UTF-8이 아니거나 너무 큽니다. UTF-8로 다시 저장하거나 나눈 뒤 다시 시도하세요.",
+    "blockAttribute": "블록 식의 내부 속성은 안정판 Rust에서 쓸 수 없습니다. 바깥 함수로 옮기거나 도우미 함수로 분리하세요.",
     "androidFailed": "변환기를 시작할 수 없습니다. Android System WebView(Chromium 114+ 권장)를 업데이트한 뒤 다시 시도하세요."
   },
   "es": {
@@ -995,6 +1025,12 @@ export const TEXT = {
     "circularModule": "Dependencia circular de módulos detectada; extrae elementos compartidos a otro módulo e impórtalos con use.",
     "duplicateModule": "Módulo duplicado en este ámbito. Comprueba si se solapan las condiciones cfg.",
     "invalidModuleCfg": "Predicado cfg del módulo no válido. Revisa los argumentos y paréntesis.",
+    "bazelDeps": "Las deps de Bazel requieren dependencias de Cargo manuales. Convierte cada crate externo y añádelo en [dependencies].",
+    "bazelBuildFlag": "Este ajuste de BUILD.bazel no pasa a Cargo. Recréalo en Cargo.toml o build.rs; la corrección indica los pasos.",
+    "outputCollision": "Dos entradas generan el mismo archivo Rust. Renombra o elimina una de ellas.",
+    "separateCrate": "Este crate se convierte por separado. Conviértelo aparte y añádelo a Cargo.toml como dependencia path.",
+    "notUtf8": "El archivo no es UTF-8 válido o es demasiado grande. Guárdalo como UTF-8 o divídelo y vuelve a intentarlo.",
+    "blockAttribute": "Los atributos internos en bloques son inestables en Rust. Muévelo a la función o a una función auxiliar.",
     "androidFailed": "El conversor no pudo iniciarse. Actualiza Android System WebView (se recomienda Chromium 114+) y vuelve a intentarlo."
   },
   "de": {
@@ -1164,6 +1200,12 @@ export const TEXT = {
     "circularModule": "Zyklische Modulabhängigkeit erkannt; gemeinsame Elemente in ein drittes Modul auslagern und per use importieren.",
     "duplicateModule": "Modul im selben Gültigkeitsbereich doppelt deklariert. Prüfe, ob sich die cfg-Bedingungen überschneiden.",
     "invalidModuleCfg": "Ungültige cfg-Bedingung am Modul. Prüfe Argumente und Klammern.",
+    "bazelDeps": "Bazel-deps brauchen manuelle Cargo-Abhängigkeiten. Konvertiere jede externe Crate und trage sie unter [dependencies] ein.",
+    "bazelBuildFlag": "Diese BUILD.bazel-Einstellung wird nicht nach Cargo übernommen. Lege sie in Cargo.toml oder build.rs neu an; der Fix nennt die Schritte.",
+    "outputCollision": "Zwei Eingaben erzeugen dieselbe Rust-Datei. Benenne eine um oder entferne sie.",
+    "separateCrate": "Diese Crate wird separat konvertiert. Konvertiere sie einzeln und trage sie als path-Abhängigkeit in Cargo.toml ein.",
+    "notUtf8": "Die Datei ist kein gültiges UTF-8 oder zu groß. Speichere sie als UTF-8 oder teile sie auf und versuche es erneut.",
+    "blockAttribute": "Innere Attribute an Block-Ausdrücken sind in stabilem Rust instabil. Verschiebe das Attribut in die Funktion oder eine Hilfsfunktion.",
     "androidFailed": "Konverter konnte nicht starten. Bitte Android System WebView aktualisieren (Chromium 114+ empfohlen) und erneut versuchen."
   },
   "fr": {
@@ -1333,6 +1375,12 @@ export const TEXT = {
     "circularModule": "Dépendance circulaire de modules détectée ; extrayez les éléments partagés dans un autre module et importez-les via use.",
     "duplicateModule": "Module déclaré deux fois dans la même portée. Vérifiez si les conditions cfg se chevauchent.",
     "invalidModuleCfg": "Prédicat cfg du module invalide. Vérifiez les arguments et les parenthèses.",
+    "bazelDeps": "Les deps Bazel exigent des dépendances Cargo manuelles. Convertissez chaque crate externe et ajoutez-la dans [dependencies].",
+    "bazelBuildFlag": "Ce réglage BUILD.bazel n'est pas repris dans Cargo. Recréez-le dans Cargo.toml ou build.rs ; le correctif indique les étapes.",
+    "outputCollision": "Deux entrées produisent le même fichier Rust. Renommez ou supprimez l'une d'elles.",
+    "separateCrate": "Cette crate se convertit à part. Convertissez-la séparément et ajoutez-la à Cargo.toml comme dépendance path.",
+    "notUtf8": "Le fichier n'est pas en UTF-8 valide ou est trop volumineux. Réenregistrez-le en UTF-8 ou découpez-le, puis réessayez.",
+    "blockAttribute": "Les attributs internes sur les blocs sont instables en Rust. Déplacez l'attribut vers la fonction ou une fonction auxiliaire.",
     "androidFailed": "Impossible de démarrer le convertisseur. Mettez à jour Android System WebView (Chromium 114+ recommandé) puis réessayez."
   }
 };
@@ -1410,4 +1458,23 @@ export const FIRST = {
     failed: 'La conversion a échoué. Réessayez ici pour conserver vos modifications ou téléchargez le ZIP de l’exemple déjà converti.',
     retry: 'Relancer la conversion',
   },
+};
+
+// Translated pages show TEXT[locale][key] for these diagnostic codes instead
+// of the generic `manual` line. English keeps the converter's message.
+// rejected-codes.mjs requires an entry for every code emitted as rejected.
+export const CODE_MESSAGES = {
+  UR1002: 'dialect', UR1003: 'dialect',
+  UR2001: 'antt', UR2002: 'attribute', UR2003: 'ghostCode',
+  UR2101: 'contract', UR2103: 'contract',
+  UR3001: 'unsafeCode', UR3002: 'unsafeCode',
+  UR3101: 'dynAsync', UR3102: 'asyncSend',
+  UR3201: 'dropDerive', UR3202: 'pin', UR3203: 'namedImpl',
+  UR3205: 'exitStatus', UR3206: 'attribute', UR3207: 'nestingLimit', UR3208: 'syntax',
+  UR4001: 'module', UR4002: 'ambiguousModule', UR4003: 'circularModule',
+  UR4005: 'pathAttr', UR4006: 'pathAttr', UR4008: 'noEntry',
+  UR4007: 'outputCollision', UR4010: 'separateCrate',
+  UR4012: 'duplicateModule', UR4013: 'invalidModuleCfg',
+  UR5001: 'buildMacro', UR5002: 'bazelDeps', UR5003: 'bazelBuildFlag', UR5005: 'edition',
+  UR5006: 'notUtf8', UR5102: 'blockAttribute',
 };
