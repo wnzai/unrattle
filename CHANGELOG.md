@@ -10,6 +10,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.6.34] - 2027-01-02
+
+### Fixed
+
+- The offline Node packer now reports invalid input on one line with the offending path and recovery instructions. It exits nonzero without creating a ZIP.
+- Failed Playground imports dismiss the previous success banner while keeping the open project and its skipped-file report.
+
 ## [0.6.33] - 2027-01-02
 
 ### Fixed

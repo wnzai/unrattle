@@ -39,6 +39,7 @@ let pendingConvert = 0;
 let cancelActiveImport = () => {};
 const exampleDrafts = new Map();
 let importedDraft = null;
+let importBannerDismissed = false;
 const PENDING_RELOAD_KEY = 'unrattle-pending-reload';
 const TAB_DRAFT_KEY = 'unrattle-tab-draft';
 const RELOAD_KEY = 'unrattle-tab-reload';
@@ -113,7 +114,7 @@ function renderImportBanner() {
   const msg = $('import-banner-message');
   if (!banner || !msg) return;
   const info = state.importSummary;
-  if (!info || state.example !== null) {
+  if (importBannerDismissed || !info || state.example !== null) {
     banner.hidden = true;
     msg.textContent = '';
     return;
@@ -1526,6 +1527,7 @@ function enableImports() {
       fillCrates();
       loadFiles(data.files, data.current);
       fillExamples();
+      importBannerDismissed = false;
       renderImportBanner();
       $('generated').value = '';
       $('tab-rust').click();
@@ -1536,6 +1538,8 @@ function enableImports() {
       }
     } catch (cause) {
       if (id !== request) return;
+      importBannerDismissed = true;
+      renderImportBanner();
       if (remoteUrl !== null) {
         retryUrl = remoteUrl;
         $('import-retry').hidden = false;
@@ -1852,7 +1856,7 @@ async function main() {
     renderDraftBanner();
   });
   $('import-banner-dismiss')?.addEventListener('click', () => {
-    state.importSummary = null;
+    importBannerDismissed = true;
     renderImportBanner();
   });
   if (!android) {

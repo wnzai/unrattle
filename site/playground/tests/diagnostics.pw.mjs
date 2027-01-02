@@ -118,8 +118,15 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await check('visibleDownloadFeedback', async () =>
         await page.locator('#download-feedback').isVisible() &&
         (await page.locator('#download-feedback').textContent()).includes('.zip'));
+      assert.match(await page.locator('#import-banner-message').textContent(), /deep\.zip/);
+      const previousSource = await page.inputValue('#input');
       await loadZip('symlink.zip');
       await page.waitForSelector('#status.bad');
+      await check('failedImportKeepsProject', async () =>
+        await page.locator('#import-banner').isHidden() &&
+        await page.textContent('#import-banner-message') === '' &&
+        await page.inputValue('#input') === previousSource &&
+        await page.locator('#file option').count() === excludedPaths.length + 1);
       await check('symlinkNamesEntry', async () => {
         const status = await page.locator('#status').textContent();
         return status.includes('src/link') && status.includes('symbolic link') &&
@@ -129,6 +136,20 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         (await page.locator('#status').textContent()).includes('link\\u{202E}.rt') &&
         !(await page.locator('#status').textContent()).includes('\u202e'));
       await screenshot('symlink');
+      if (width === 390 && theme === 'light') {
+        for (const locale of Object.keys(TEXT)) {
+          await page.selectOption('#lang', locale);
+          await loadZip('deep.zip');
+          await page.waitForSelector('#import-banner:not([hidden])');
+          assert.match(await page.textContent('#import-banner-message'), /deep\.zip/);
+          await loadZip('symlink.zip');
+          const expected = TEXT[locale].symlink.replace('{0}', 'demo/src/link\\u{202E}.rt');
+          await page.waitForFunction(text => document.querySelector('#status.bad')?.textContent === text, expected);
+          assert.ok(await page.isHidden('#import-banner'));
+          assert.equal(await page.inputValue('#input'), previousSource);
+        }
+        await page.selectOption('#lang', 'en');
+      }
       await check('importedGeometry', async () => await page.evaluate(() =>
         document.documentElement.scrollWidth === document.documentElement.clientWidth));
       await check('githubSymlink', async () => {

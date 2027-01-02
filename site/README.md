@@ -38,10 +38,10 @@ only reads the repository; the deploy job alone gets `pages: write` and
 in the repository settings.
 
 **After publishing each stable GitHub Release**, run the workflow from
-`main` with the latest public tag. Replace `v0.6.33` with the new tag.
+`main` with the latest public tag. Replace `v0.6.34` with the new tag.
 
 ```sh
-gh workflow run pages.yml --ref main -f tag=v0.6.33
+gh workflow run pages.yml --ref main -f tag=v0.6.34
 ```
 
 Publishing a release or pushing a tag does not trigger this workflow.
